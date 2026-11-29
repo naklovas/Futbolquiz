@@ -1074,6 +1074,18 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   "gerçek servis", gri "emin değil" + kısa ad; ipucunda açıklama; sıralanır, aramada), süzgeç "AI: hepsi / olası yanlış alarm / gerçek servis / emin değil / yorumsuz"
   (satır: exe'lerden biri gerçekse gerçek, hepsi yanlış alarmsa yanlış alarm), sağ panelde exe yorumu + "🤖 AI ile değerlendir" / "↻ Yeniden değerlendir" (sonuç servis başına
   sayfada tutulur), Excel'de "EXE YORUMU (AI)". Sahte OpenAI uyumlu sunucuyla (``` ve <think> sarmalı JSON) uçtan uca + Playwright'la denendi.
+  AI GÖRÜŞMESİ (kullanıcı: "diğer yaptığımız işlere benzer olarak aynı bağlam içinde AI'a soru sorabileyim, cevap alayım, orada bir görüşme yapabileyim"; topoloji sayfasındaki
+  alttaki "AI'a sor" çubuğu düzeni): `IslevService.ChatAsync(IReadOnlyList<(Rol, Metin)>)` çok mesajlı aşırı yükleme (tek mesajlı ChatAsync ona yönlenir, davranış aynı).
+  POST `/api/diserisim/ai/sohbet {ip?, port?, servisler?: ["ip:port"], mesajlar: [{rol user|assistant, metin}]}` → `SohbetAsync`: bağlam = ip+port verilirse o servis
+  (`ServisBaglamAsync`, servis değerlendirmesiyle ORTAK, `ServisYonerge` ayrı), yoksa `GenelBaglam` (son gün, DMZ asset'i, özet sayılar, exe ön yorumları, servis başına tek satır
+  — son günde görülen, DMZ dışı önce; `DisErisim:AiSohbetMaxKarakter`=24000'de kesilir ve kesildiği yazılır; `servisler` verilirse yalnız ekrandaki süzülmüş liste). Model
+  hatırlamaz: her turda [user: `SohbetYonerge` + BAĞLAM, assistant: "Bağlamı aldım…", …geçmiş] gönderilir (system rolü YOK — kurum modeli desteklemeyebilir); son
+  `AiSohbetMaxMesaj`=20 mesaj, mesaj başına 4000 karakter. Yanıt {cevap, model, sure, baglam, baglamBaslik, baglamKarakter}. Sayfa: Ai:Url varsa altta sabit çubuk (`#sDock`:
+  "Bağlam: tüm liste / ekrandaki liste (N servis) / servis ip:port", soru kutusu Enter gönder / Shift+Enter satır, "Sor", "Görüşmeyi aç"), üstünde görüşme paneli (`#sPanel`,
+  38vh, "⤢ Büyüt" 78vh, "Yeni görüşme", "Kapat"): balonlar, boşken bağlama göre hazır soru düğmeleri, cevabın altında model · süre · bağlam + "gönderilen bağlam" (açılır metin).
+  Görüşme bağlam başına sayfada (`st.gorusme`; liste görüşmesi TEK — süzgeç değişse de sürer, her soruda o anki liste gider; servis açılınca kendi görüşmesi, kapanınca listeye
+  döner). Sağ panel açıkken çubuk / panel solda kalır (`body.drawerAcik`). Panel tabloyu örtmesin: `gridBoy` çubuk + panel yüksekliğini düşer, main'e alt boşluk (canlıya
+  çıkmadan Playwright'ta yakalandı: panel satırları örtüyordu). Sahte AI ile: 2 tur liste (5 mesaj gitti), süzgeç sonrası görüşme sürdü, servis bağlamı, hazır soru, bağlam metni.
 - **Fiziksel envanter** (`FizikselEnvanter.cs`, `wwwroot/fiziksel.js`, sekme "Fiziksel envanter" `data-ui="fiziksel"`, `?fiziksel=1&kabin=&host=`;
   claude.ai sohbetindeki görev tanımı: "Bu kabin kapanırsa hangi uygulamalar etkilenir?"): veri doku DB'de HAZIR — NlyteCollector (nlyte OData →
   dbo.NlyteRaw) + `EXEC dbo.sp_KabinZincirYenile` doldurur; DeltaFlow YALNIZ OKUR (yazmaz, prosedürü çağırmaz). Betik kullanıcıda

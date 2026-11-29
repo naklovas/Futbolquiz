@@ -519,14 +519,17 @@ sealed class IslevService(IConfiguration cfg, IHttpClientFactory factory, Envant
     }
 
     // ---------------- AI çağrısı (OpenAI uyumlu) ----------------
-    public async Task<string> ChatAsync(string prompt, CancellationToken ct)
+    public Task<string> ChatAsync(string prompt, CancellationToken ct) => ChatAsync([("user", prompt)], ct);
+
+    // Çok turlu görüşme (dış erişim sayfası sohbeti): mesajlar sırayla (rol user | assistant); model istekler arası hatırlamaz, geçmiş her seferinde gönderilir
+    public async Task<string> ChatAsync(IReadOnlyList<(string Rol, string Metin)> mesajlar, CancellationToken ct)
     {
         var s = cfg.GetSection("Ai");
         string url = s["Url"] is { Length: > 0 } u ? u : throw new InvalidOperationException("Ai:Url tanımlı değil.");
         var payload = new Dictionary<string, object>
         {
             ["model"] = s["Model"] is { Length: > 0 } m ? m : "zt-ga-small-0",
-            ["messages"] = new[] { new { role = "user", content = prompt } },
+            ["messages"] = mesajlar.Select(m => new { role = m.Rol, content = m.Metin }).ToArray(),
             ["temperature"] = s.GetValue("Temperature", 0.1)
         };
         // Cevap sınırı (kullanıcı: uzun JSON yarıda kesildi, "AI cevabı JSON değil"): Ai:MaxTokens verilirse gönderilir, verilmezse servis varsayılanı

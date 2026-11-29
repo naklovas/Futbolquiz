@@ -11,6 +11,9 @@ using System.Text.Json;
 //  2) Servisi yorumla: tek servis için (sağ panel) tüm bilinenler + dış IP örnekleri → kısa Türkçe değerlendirme; bellekte ip:port + son tarama.
 // ---------------------------------------------------------------------------
 record DeExeAi(string Exe, string? Ne, string? Kategori, string? YanlisAlarm, string? Aciklama, DateTime Zaman);
+record DeSohbetMesaj(string Rol, string Metin);
+// Ip + Port verilirse o servis bağlamı; yoksa Servisler ("ip:port", sayfadaki süzülmüş liste) ya da tüm liste
+record DeSohbetIstek(string? Ip, int? Port, List<string>? Servisler, List<DeSohbetMesaj> Mesajlar);
 record DeAiDurum(bool Acik, bool Calisiyor, int Toplam, int Biten, string? Hata, DateTime? Bitis, string? Model, List<DeExeAi> Exeler);
 
 sealed partial class DisErisimService
@@ -139,15 +142,13 @@ sealed partial class DisErisimService
         lock (_aiKilit)
             if (!yeniden && _servisAi.TryGetValue(anahtar, out var c) && c.Tarama == x.SonTarama)
                 return new { yorum = c.Metin, model = AiModel, zaman = c.Zaman, onbellek = true };
-        var kaynak = await OkuAsync($"""
-            SELECT TOP 25 DIS_IP, TOPLAM_OTURUM, GUN_SAYISI, SON_GORULME FROM {TKaynak} WHERE IP = @ip AND PORT = @p ORDER BY TOPLAM_OTURUM DESC
-            """, r => $"{r.GetString(0)} ({r.GetInt64(1)} oturum, {r.GetInt32(2)} gün)", ct, ("@ip", ip), ("@p", port));
-        int kaynakSay = (await OkuAsync($"SELECT COUNT(*) FROM {TKaynak} WHERE IP = @ip AND PORT = @p", r => r.GetInt32(0), ct, ("@ip", ip), ("@p", port)))[0];
-        List<DeExeAi> exeAi;
-        lock (_aiKilit) exeAi = ExeAdlari(x.Exe).Select(a => _exeAi.GetValueOrDefault(a)).OfType<DeExeAi>().ToList();
-        string D2(DateTime? d) => d?.ToString("dd.MM.yyyy HH:mm") ?? "-";
-        var sb = new StringBuilder();
-        sb.AppendLine("""
+        string metin = await islev.ChatAsync(ServisYonerge + await ServisBaglamAsync(x, ct), ct);
+        var simdi = DateTime.Now;
+        lock (_aiKilit) _servisAi[anahtar] = (x.SonTarama, metin, simdi);
+        return new { yorum = metin, model = AiModel, zaman = simdi, onbellek = false };
+    }
+
+    const string ServisYonerge = """
             Sen bir kurumsal ağ güvenliği uzmanısın. Aşağıdaki iç servis (IP:port), firewall (Palo Alto) ve/veya Carbon Black kayıtlarına göre KAYNAĞI PUBLIC (internet) IP olan
             bağlantılar almış. Kısa ve net bir Türkçe değerlendirme yaz (en çok 10 satır, madde işaretli):
             1) Bu ne tür bir servis / süreç?
@@ -157,7 +158,20 @@ sealed partial class DisErisimService
             Emin olmadığın yerde "emin değilim" de; bilmediğin ürün adı uydurma. Yalnız verilen bilgiye dayan.
 
             Bilgiler:
-            """);
+            """;
+
+    // Tek servisin AI'a giden bağlamı (servis değerlendirmesi ve sohbet ortak): tüm alanlar + exe ön yorumu + dış IP örnekleri
+    async Task<string> ServisBaglamAsync(DeServis x, CancellationToken ct)
+    {
+        string ip = x.Ip; int port = x.Port;
+        var kaynak = await OkuAsync($"""
+            SELECT TOP 25 DIS_IP, TOPLAM_OTURUM, GUN_SAYISI, SON_GORULME FROM {TKaynak} WHERE IP = @ip AND PORT = @p ORDER BY TOPLAM_OTURUM DESC
+            """, r => $"{r.GetString(0)} ({r.GetInt64(1)} oturum, {r.GetInt32(2)} gün)", ct, ("@ip", ip), ("@p", port));
+        int kaynakSay = (await OkuAsync($"SELECT COUNT(*) FROM {TKaynak} WHERE IP = @ip AND PORT = @p", r => r.GetInt32(0), ct, ("@ip", ip), ("@p", port)))[0];
+        List<DeExeAi> exeAi;
+        lock (_aiKilit) exeAi = ExeAdlari(x.Exe).Select(a => _exeAi.GetValueOrDefault(a)).OfType<DeExeAi>().ToList();
+        string D2(DateTime? d) => d?.ToString("dd.MM.yyyy HH:mm") ?? "-";
+        var sb = new StringBuilder();
         sb.AppendLine($"- Servis: {ip}:{port}");
         sb.AppendLine($"- Kaynak: {(x.Kaynak ?? "-").Replace("FW", "firewall").Replace("CB", "Carbon Black")} (firewall'da izinli oturum varsa bağlantı dışarıdan başlatılmıştır)");
         sb.AppendLine($"- İlk / son görülme: {D2(x.Ilk)} / {D2(x.Son)} · görüldüğü gün: {x.Gun} · toplam izinli oturum: {x.Toplam}");
@@ -175,9 +189,81 @@ sealed partial class DisErisimService
         sb.AppendLine($"- Nessus DMZ asset'inde: {(x.Dmz == true ? "evet" : x.Dmz == false ? "HAYIR" : "bilinmiyor")}{(x.DmzNot != null ? " (" + x.DmzNot + ")" : "")}");
         foreach (var e in exeAi) sb.AppendLine($"- Exe ön yorumu ({e.Exe}): {e.Ne} · {e.Kategori} · olası yanlış alarm: {e.YanlisAlarm} · {e.Aciklama}");
         sb.AppendLine($"- Farklı dış IP sayısı (kümülatif): {kaynakSay}; en çok oturum açanlar: {(kaynak.Count > 0 ? string.Join(", ", kaynak) : "kayıt yok")}");
-        string metin = await islev.ChatAsync(sb.ToString(), ct);
-        var simdi = DateTime.Now;
-        lock (_aiKilit) _servisAi[anahtar] = (x.SonTarama, metin, simdi);
-        return new { yorum = metin, model = AiModel, zaman = simdi, onbellek = false };
+        return sb.ToString();
     }
+
+    // ---------------- Sohbet (kullanıcı: "aynı bağlam içinde AI'a soru sorabileyim, görüşme yapabileyim") ----------------
+    // Model istekler arası hatırlamaz: her turda bağlam + tüm geçmiş gönderilir. Bağlam ilk kullanıcı mesajına yazılır (system rolü kullanılmaz;
+    // kurumdaki model desteklemeyebilir), ardından "anladım" yanıtı ve görüşme gelir.
+    const string SohbetYonerge = """
+        Sen bir kurumsal ağ güvenliği uzmanısın ve DeltaFlow'un "İnternetten erişilen servisler" raporu üzerinde bir kullanıcıyla görüşüyorsun.
+        Rapor: her gece bir önceki gün taranır; Palo Alto firewall (izinli / engellenen) ve Carbon Black (gelen bağlantı) kayıtlarına göre KAYNAĞI PUBLIC (internet) IP,
+        hedefi iç ağ olan servisler (IP:port). Firewall'da izinli oturum = bağlantı dışarıdan başlatılmış; yalnız Carbon Black'te görülen ve süreci ajan / tünel olanlar
+        (ör. Zscaler, VPN, EDR) çoğu zaman gerçek dış erişim değildir. "Nessus DMZ" = Tenable'daki DMZ asset'inde olup olmadığı; DMZ dışında internetten erişilen servis risklidir.
+        Kurallar: Türkçe ve kısa cevap ver; YALNIZ aşağıdaki bağlamdaki veriye dayan, bağlamda olmayan bir şeyi biliyormuş gibi yazma ("bağlamda yok" de);
+        ürün / exe tanımıyorsan uydurma; sayı verirken bağlamdaki sayıları kullan; gerekirse madde işareti kullan.
+        """;
+
+    public async Task<object> SohbetAsync(DeSohbetIstek istek, CancellationToken ct)
+    {
+        if (!AiAcik) throw new InvalidOperationException("AI bağlantısı tanımlı değil (Ai:Url).");
+        var mesajlar = (istek.Mesajlar ?? []).Where(m => !string.IsNullOrWhiteSpace(m.Metin))
+            .Select(m => (Rol: m.Rol == "assistant" ? "assistant" : "user", Metin: m.Metin.Length > 4000 ? m.Metin[..4000] : m.Metin)).ToList();
+        if (mesajlar.Count == 0 || mesajlar[^1].Rol != "user") throw new InvalidOperationException("Soru boş.");
+        int maxTur = D.GetValue("AiSohbetMaxMesaj", 20);
+        if (mesajlar.Count > maxTur) mesajlar = mesajlar[^maxTur..];
+        if (mesajlar[0].Rol != "user") mesajlar = mesajlar.Skip(1).ToList();
+        var l = await ListeAsync(14, ct);
+        string baglam, baslik;
+        if (istek.Ip is { Length: > 0 } ip && istek.Port is int port)
+        {
+            var x = l.Servisler.FirstOrDefault(s => s.Ip == ip && s.Port == port) ?? throw new InvalidOperationException("Servis bulunamadı.");
+            baglam = "TEK SERVİS (kullanıcı bu servisi inceliyor):\n" + await ServisBaglamAsync(x, ct);
+            baslik = $"{ip}:{port}";
+        }
+        else (baglam, baslik) = GenelBaglam(l, istek.Servisler);
+        var gonder = new List<(string, string)>
+        {
+            ("user", SohbetYonerge + "\nBAĞLAM:\n" + baglam + "\nBu bağlamı aklında tut; şimdi kullanıcının sorularını cevaplayacaksın."),
+            ("assistant", "Bağlamı aldım. Sorunuzu bekliyorum.")
+        };
+        gonder.AddRange(mesajlar);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        string cevap = await islev.ChatAsync(gonder, ct);
+        return new { cevap, model = AiModel, sure = sw.ElapsedMilliseconds, baglam, baglamBaslik = baslik, baglamKarakter = baglam.Length };
+    }
+
+    // Sayfadaki (süzülmüş) liste: özet sayılar + servis başına tek satır; DisErisim:AiSohbetMaxKarakter (24000) sınırında kesilir
+    (string Metin, string Baslik) GenelBaglam(DeListe l, List<string>? anahtarlar)
+    {
+        var secim = anahtarlar is { Count: > 0 } ? anahtarlar.ToHashSet() : null;
+        var sv = secim == null ? l.Servisler : l.Servisler.Where(x => secim.Contains($"{x.Ip}:{x.Port}")).ToList();
+        int max = D.GetValue("AiSohbetMaxKarakter", 24000);
+        string D2(DateTime? d) => d?.ToString("dd.MM.yyyy") ?? "-";
+        bool SonGun(DeServis x) => l.SonGun is { } sg && x.Son >= sg;
+        var sb = new StringBuilder();
+        sb.AppendLine($"Son taranan gün: {D2(l.SonGun)} · kayıt {D2(l.IlkGun)} gününden beri · Nessus DMZ asset'i: {l.DmzBilgi ?? "bilinmiyor (" + l.DmzHata + ")"}");
+        sb.AppendLine($"{(secim == null ? "Tüm liste" : "Kullanıcının ekranda süzdüğü liste")}: {sv.Count} servis, {sv.Select(x => x.Ip).Distinct().Count()} IP · son günde erişilen {sv.Count(SonGun)} · " +
+            $"Nessus DMZ dışı {sv.Count(x => x.Dmz == false)} · ERT'de uygulaması yok {sv.Count(x => x.Uygulama == null)} · yalnız Carbon Black {sv.Count(x => x.Kaynak == "CB")} · " +
+            $"firewall'da izinli {sv.Count(x => (x.Kaynak ?? "").Contains("FW"))} · son gün yalnız engellenen (ayrı liste) {l.Engel.Count}");
+        lock (_aiKilit)
+            if (_exeAi.Count > 0)
+                sb.AppendLine("Exe ön yorumları (AI): " + string.Join(" | ", _exeAi.Values.Select(e => $"{e.Exe} = {e.Ne} ({e.YanlisAlarm switch { "evet" => "olası yanlış alarm", "hayır" => "gerçek servis", _ => "emin değil" }})")));
+        sb.AppendLine("Servisler (IP:port | kaynak | son gün izinli oturum / dış IP | son gün engellenen | toplam oturum, gün | ilk – son görülme | ERT uygulaması | segment · domain | VIP | Nessus DMZ | exe | firewall kuralı):");
+        int yazilan = 0;
+        foreach (var x in sv.OrderByDescending(x => SonGun(x)).ThenBy(x => x.Dmz == false ? 0 : 1).ThenByDescending(x => x.SonOturum ?? 0))
+        {
+            string satir = $"{x.Ip}:{x.Port} | {x.Kaynak} | {(SonGun(x) ? $"{x.SonOturum ?? 0} / {x.SonDisIp ?? 0}" : "son günde yok")} | {x.SonEngel ?? 0} | {x.Toplam}, {x.Gun} gün | " +
+                $"{D2(x.Ilk)} – {D2(x.Son)} | {x.Uygulama ?? "ERT'de yok"} | {x.Segment ?? "-"} · {x.Kurum ?? "-"} | {x.Vip ?? "-"} | " +
+                $"{(x.Dmz == true ? "DMZ" : x.Dmz == false ? "DMZ DIŞI" : "?")} | {string.Join(", ", ExeAdlari(x.Exe)).IfBos("-")} | {(x.Kural is { Length: > 60 } k ? k[..60] + "…" : x.Kural ?? "-")}";
+            if (sb.Length + satir.Length > max) { sb.AppendLine($"… (karakter sınırı: {sv.Count - yazilan} servis daha bağlama sığmadı; kullanıcıya süzgeçle listeyi daraltmasını önerebilirsin)"); break; }
+            sb.AppendLine(satir); yazilan++;
+        }
+        return (sb.ToString(), secim == null ? $"tüm liste ({sv.Count} servis)" : $"ekrandaki liste ({sv.Count} servis)");
+    }
+}
+
+static class DeMetinUzanti
+{
+    public static string IfBos(this string s, string v) => string.IsNullOrEmpty(s) ? v : s;
 }

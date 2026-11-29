@@ -106,6 +106,30 @@
   .trend rect.i { fill: var(--in); } .trend rect.e { fill: var(--err); opacity: .55; } .trend text { fill: var(--muted); font-size: 10px; }
   .msgs { font-size: 12px; color: var(--muted); white-space: pre-wrap; }
   details summary { cursor: pointer; }
+  /* AI görüşmesi: altta sabit soru çubuğu + üstünde konuşma paneli (topoloji sayfasındaki "AI'a sor" düzeni) */
+  .sDock { position: fixed; left: 16px; right: 16px; bottom: 0; z-index: 45; background: var(--panel); border: 1px solid var(--line); border-bottom: 0;
+    border-radius: 10px 10px 0 0; box-shadow: 0 -6px 20px rgba(0,0,0,.10); padding: 8px 12px; display: flex; gap: 8px; align-items: center; }
+  body.drawerAcik .sDock, body.drawerAcik .sPanel { right: calc(min(760px, 96vw) + 12px); }
+  .sDock textarea { flex: 1; min-width: 200px; height: 34px; min-height: 34px; max-height: 120px; resize: none; font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  .sBag { font-size: 12px; color: var(--muted); max-width: 34%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sBag b { color: var(--text); }
+  .sPanel { position: fixed; left: 16px; right: 16px; bottom: var(--sdock-h, 52px); z-index: 44; background: var(--panel); border: 1px solid var(--line);
+    border-bottom: 0; border-radius: 10px 10px 0 0; box-shadow: 0 -6px 20px rgba(0,0,0,.12); display: flex; flex-direction: column; max-height: 38vh; }
+  .sPanel.big { max-height: 78vh; }
+  .sBas { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .sBas button { padding: 3px 10px; font-size: 12.5px; white-space: nowrap; }
+  .sBas b { white-space: nowrap; } #sBasBag { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sAkis { overflow: auto; padding: 10px 12px; display: grid; gap: 8px; align-content: start; }
+  .sMsj { max-width: 85%; padding: 8px 11px; border-radius: 10px; white-space: pre-wrap; font-size: 13.5px; line-height: 1.5; }
+  .sMsj.user { justify-self: end; background: var(--in); color: #fff; border-bottom-right-radius: 3px; }
+  .sMsj.assistant { justify-self: start; background: var(--bg); border: 1px solid var(--line); border-bottom-left-radius: 3px; }
+  .sMsj.hata { justify-self: start; color: var(--err); border: 1px solid var(--err); background: var(--bg); }
+  .sMsj .sub { white-space: normal; margin-top: 4px; }
+  .sOneri { display: flex; gap: 6px; flex-wrap: wrap; }
+  .sOneri button { font-size: 12.5px; padding: 4px 10px; border-radius: 999px; }
+  .sBaglam { font-size: 11.5px; color: var(--muted); white-space: pre-wrap; max-height: 200px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-top: 4px; }
+  @media (max-width: 760px) { body.drawerAcik .sDock, body.drawerAcik .sPanel { right: 16px; } .sBag { display: none; } }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -157,6 +181,19 @@
     <div class="foot"><span id="count"></span><span><button type="button" id="more" hidden>Daha fazla göster</button></span></div>
   </section>
 </main>
+
+<section class="sPanel" id="sPanel" hidden>
+  <div class="sBas"><b>🤖 AI görüşmesi</b><span class="sub" id="sBasBag"></span><span style="flex:1"></span>
+    <button type="button" id="sYeni" title="Bu bağlamdaki görüşmeyi sil, baştan başla">Yeni görüşme</button>
+    <button type="button" id="sBuyut">⤢ Büyüt</button><button type="button" id="sKapat">✕ Kapat</button></div>
+  <div class="sAkis" id="sAkis"></div>
+</section>
+<div class="sDock" id="sDock" hidden title="Sorunuz, seçili bağlamla (açık servis ya da ekrandaki liste) birlikte kurumun AI'ına gönderilir. Enter: gönder · Shift+Enter: yeni satır">
+  <span class="sBag" id="sBag"></span>
+  <textarea id="sSoru" rows="1" placeholder="AI'a sor: ör. hangileri gerçekten riskli? · bu servis neden yalnız Carbon Black'te görünüyor?"></textarea>
+  <button type="button" class="primary" id="sGonder">Sor</button>
+  <button type="button" id="sAc" hidden>Görüşmeyi aç</button>
+</div>
 
 <aside class="drawer" id="drawer" hidden>
   <div class="dhead"><div style="flex:1"><h2 id="dBaslik"></h2><div class="sub" id="dAlt"></div></div><button type="button" id="dKapat">✕</button></div>
@@ -214,6 +251,7 @@ async function aiYukle() {
   $("#aiExe").disabled = d.calisiyor;
   $("#aiExe").textContent = d.calisiyor ? "🤖 AI çalışıyor…" : yorumsuz ? `🤖 Exe'leri AI'a yorumlat (${yorumsuz} yeni)` : "🤖 Exe yorumlarını yenile";
   $("#aiExe").dataset.hepsi = yorumsuz ? "" : "1";
+  $("#sDock").hidden = !d.acik; sBaglamCiz();
   $("#aiBant").hidden = !(d.calisiyor || d.hata);
   $("#aiBant").innerHTML = d.calisiyor ? `<span class="spinner"></span> AI: ${d.biten} / ${d.toplam} exe` : d.hata ? `<span class="err">AI hatası: ${esc(d.hata)}</span>` : "";
   ciz();
@@ -362,12 +400,15 @@ function ciz() {
   $("#body").innerHTML = satirlar.length ? satirlar.join("") : `<tr><td colspan="${kol}" class="empty">${bos}</td></tr>`;
   $("#count").textContent = toplam ? `${fmt(Math.min(st.limit, toplam))} / ${fmt(toplam)} satır${st.tab === "servis" ? " · satıra tıklayınca dış kaynak IP'leri ve günlük eğilim açılır" : ""}` : "";
   $("#more").hidden = toplam <= st.limit || st.tab === "calisma";
-  gridBoy();
+  gridBoy(); sBaglamCiz();
 }
 // grid, sayfa en üstteyken pencerenin altına kadar uzar (alt bilgi satırı için ~44px pay); küçük ekranda en az 360px
 function gridBoy() {
   const g = $("#ana"), ust = g.getBoundingClientRect().top + scrollY;
-  g.style.maxHeight = Math.max(360, innerHeight - ust - 44) + "px";
+  // alttaki AI çubuğu + açık görüşme paneli tabloyu örtmesin: grid onların üstünde biter, sayfanın altına da o kadar boşluk
+  const alt = ($("#sDock").hidden ? 0 : $("#sDock").offsetHeight) + ($("#sPanel").hidden ? 0 : $("#sPanel").offsetHeight);
+  document.querySelector("main").style.paddingBottom = (alt + 16) + "px";
+  g.style.maxHeight = Math.max(240, innerHeight - ust - 44 - alt) + "px";
 }
 addEventListener("resize", gridBoy);
 function ozet(kapali) {
@@ -404,7 +445,7 @@ $("#disipQ").addEventListener("keydown", e => { if (e.key === "Enter") disipAra(
 const disLink = (d, x) => `<a href="./?src=${encodeURIComponent(d)}&dst=${encodeURIComponent(x.ip)}&port=${x.port}" target="_blank" rel="noopener" title="Erişim sorgula: ${esc(d)} → ${esc(x.ip)}:${x.port}">${esc(d)}</a>`;
 async function ac(x, gun) {
   st.secili = x; ciz();
-  $("#drawer").hidden = false;
+  $("#drawer").hidden = false; document.body.classList.add("drawerAcik"); sBaglamCiz();
   $("#dBaslik").innerHTML = `<span class="mono">${esc(x.ip)}:${x.port}</span> ${yeniMi(x) ? `<span class="r yeni">yeni</span>` : ""}`;
   $("#dAlt").textContent = [x.uygulama, x.ertSunucu ?? x.sunucu, x.segment, x.kurum].filter(Boolean).join(" · ");
   const kv = (a, b) => b ? `<div>${a}</div><div>${b}</div>` : "";
@@ -454,6 +495,70 @@ async function ac(x, gun) {
   $("#dGun").onchange = e => ac(x, e.target.value || null);
   aiBagla(x);
 }
+// ---- AI görüşmesi (POST api/diserisim/ai/sohbet): bağlam = sağ panelde açık servis, yoksa ekrandaki (süzülmüş) liste ----
+// Model hatırlamaz: her soruda bağlam + o bağlamdaki tüm geçmiş gönderilir. Görüşmeler bağlam başına sayfada tutulur (servis değişince kendi görüşmesine geçer).
+st.gorusme = {};
+function sBaglam() {
+  if (st.secili) return { anahtar: `s:${st.secili.ip}:${st.secili.port}`, ad: `servis ${st.secili.ip}:${st.secili.port}`, istek: { ip: st.secili.ip, port: st.secili.port } };
+  const l = st.tab === "servis" ? (st.liste ?? []) : st.veri?.servisler ?? [];
+  const hepsi = l.length === (st.veri?.servisler.length ?? 0);
+  // liste görüşmesi tek: süzgeç değişse de görüşme sürer, her soruda o anki liste gönderilir
+  return { anahtar: "liste",
+    ad: hepsi ? `tüm liste (${fmt(l.length)} servis)` : `ekrandaki liste (${fmt(l.length)} servis)`, istek: { servisler: hepsi ? null : l.map(x => `${x.ip}:${x.port}`) } };
+}
+function sBaglamCiz() {
+  if ($("#sDock").hidden) return;
+  const b = sBaglam();
+  $("#sBag").innerHTML = `Bağlam: <b>${esc(b.ad)}</b>`;
+  const g = st.gorusme[b.anahtar];
+  $("#sAc").hidden = !g?.mesajlar.length || !$("#sPanel").hidden;
+  if (!$("#sPanel").hidden) sPanelCiz();
+  document.documentElement.style.setProperty("--sdock-h", $("#sDock").offsetHeight + "px");
+}
+const sOneriler = b => b.istek.ip
+  ? ["Bu gerçekten internetten erişilen bir servis mi?", "Bunu nasıl doğrularım?", "DMZ dışındaysa ne yapmalıyım?", "Dış IP'ler hakkında ne söyleyebilirsin?"]
+  : ["Hangileri gerçekten riskli, öncelik sırasıyla?", "Nessus DMZ dışındakileri özetle", "Hangileri ajan / tünel trafiği olabilir?", "ERT'de kaydı olmayanlar için ne yapmalıyım?"];
+function sPanelCiz() {
+  const b = sBaglam(), g = st.gorusme[b.anahtar] ?? { mesajlar: [] };
+  $("#sBasBag").textContent = "· bağlam: " + b.ad;
+  const m = g.mesajlar.map((x, i) => x.hata ? `<div class="sMsj hata">${esc(x.metin)}</div>`
+    : `<div class="sMsj ${x.rol}">${esc(x.metin)}${x.rol === "assistant" && x.bilgi ? `<div class="sub">${esc(x.bilgi)}${x.baglam ? ` · <a href="#" data-bg="${i}">gönderilen bağlam</a>` : ""}</div>${x.acik ? `<div class="sBaglam">${esc(x.baglam)}</div>` : ""}` : ""}</div>`).join("");
+  $("#sAkis").innerHTML = (g.mesajlar.length ? m : `<div class="sub">Seçili bağlam (${esc(b.ad)}) ve sorunuz kurumun AI'ına gönderilir; cevaplar model tahminidir, karar sizde. Görüşme sürdükçe önceki sorular da hatırlanır.</div>
+      <div class="sOneri">${sOneriler(b).map(o => `<button type="button" data-oneri="${esc(o)}">${esc(o)}</button>`).join("")}</div>`)
+    + (g.bekliyor ? `<div class="sMsj assistant"><span class="spinner"></span> AI düşünüyor…</div>` : "");
+  $("#sAkis").scrollTop = $("#sAkis").scrollHeight;
+  gridBoy();
+}
+function sAc() { $("#sPanel").hidden = false; $("#sAc").hidden = true; sPanelCiz(); gridBoy(); }
+async function sGonder(metin) {
+  metin = (metin ?? $("#sSoru").value).trim(); if (!metin) return;
+  const b = sBaglam(), g = st.gorusme[b.anahtar] ??= { mesajlar: [] };
+  if (g.bekliyor) return;
+  g.mesajlar.push({ rol: "user", metin }); g.bekliyor = true; $("#sSoru").value = ""; sAc();
+  const gecmis = g.mesajlar.filter(x => !x.hata).map(x => ({ rol: x.rol, metin: x.metin }));
+  try {
+    const r = await fetch("api/diserisim/ai/sohbet", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...b.istek, mesajlar: gecmis }) });
+    const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+    if (r.status === 404) throw new Error("Sunucudaki DeltaFlow sürümünde AI görüşmesi yok (DLL güncel değil).");
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    g.mesajlar.push({ rol: "assistant", metin: j.cevap, bilgi: `${j.model} · ${(j.sure / 1000).toFixed(1)} sn · bağlam ${j.baglamBaslik}`, baglam: j.baglam });
+  } catch (e) { g.mesajlar.push({ hata: true, metin: "AI cevap veremedi: " + e.message }); }
+  g.bekliyor = false;
+  if (sBaglam().anahtar === b.anahtar) sPanelCiz();
+}
+$("#sGonder").addEventListener("click", () => sGonder());
+$("#sSoru").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sGonder(); } });
+$("#sSoru").addEventListener("input", e => { e.target.style.height = "34px"; e.target.style.height = Math.min(120, e.target.scrollHeight) + "px";
+  document.documentElement.style.setProperty("--sdock-h", $("#sDock").offsetHeight + "px"); });
+$("#sAc").addEventListener("click", sAc);
+$("#sKapat").addEventListener("click", () => { $("#sPanel").hidden = true; sBaglamCiz(); gridBoy(); });
+$("#sBuyut").addEventListener("click", () => { const p = $("#sPanel"); p.classList.toggle("big"); $("#sBuyut").textContent = p.classList.contains("big") ? "⤡ Küçült" : "⤢ Büyüt"; gridBoy(); });
+$("#sYeni").addEventListener("click", () => { delete st.gorusme[sBaglam().anahtar]; sPanelCiz(); sBaglamCiz(); });
+$("#sAkis").addEventListener("click", e => {
+  const o = e.target.closest("[data-oneri]"); if (o) { sGonder(o.dataset.oneri); return; }
+  const a = e.target.closest("[data-bg]"); if (a) { e.preventDefault(); const g = st.gorusme[sBaglam().anahtar], m = g?.mesajlar[+a.dataset.bg]; if (m) { m.acik = !m.acik; sPanelCiz(); } }
+});
+
 // sağ panel: tek servis AI değerlendirmesi (sonuç servis başına sayfada tutulur, panel yeniden çizilince kaybolmaz)
 st.aiServis = {};
 function aiBagla(x) {
@@ -474,7 +579,7 @@ function aiBagla(x) {
     if (st.secili === x && $("#dAi")) aiBagla(x);
   };
 }
-$("#dKapat").addEventListener("click", () => { $("#drawer").hidden = true; st.secili = null; ciz(); });
+$("#dKapat").addEventListener("click", () => { $("#drawer").hidden = true; document.body.classList.remove("drawerAcik"); st.secili = null; ciz(); sBaglamCiz(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#drawer").hidden) $("#dKapat").click(); });
 $("#xlsx").addEventListener("click", () => { location.href = "api/diserisim/excel"; });
 

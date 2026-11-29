@@ -1277,6 +1277,14 @@ app.MapPost("/api/diserisim/ai/servis", async (string ip, int port, bool? yenide
     catch (TaskCanceledException) when (!ct.IsCancellationRequested) { return Results.BadRequest(new { error = "AI servisi zaman aşımına uğradı (Ai:TimeoutMinutes)." }); }
     catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
 });
+app.MapPost("/api/diserisim/ai/sohbet", async (DeSohbetIstek req, DisErisimService d, CancellationToken ct) =>
+{
+    try { return Results.Ok(await d.SohbetAsync(req, ct)); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+    catch (HttpRequestException ex) { return Results.BadRequest(new { error = ex.Message }); }
+    catch (TaskCanceledException) when (!ct.IsCancellationRequested) { return Results.BadRequest(new { error = "AI servisi zaman aşımına uğradı (Ai:TimeoutMinutes)." }); }
+    catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
+});
 app.MapGet("/api/diserisim/excel", async (HttpContext ctx, IConfiguration cfg, DisErisimService d, CancellationToken ct) =>
 {
     if (!Yetki.Var(cfg, ctx, Yetki.Disari)) return Yetki.Red(ctx, "Dışa aktarma");
