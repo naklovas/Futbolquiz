@@ -1086,6 +1086,12 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   Görüşme bağlam başına sayfada (`st.gorusme`; liste görüşmesi TEK — süzgeç değişse de sürer, her soruda o anki liste gider; servis açılınca kendi görüşmesi, kapanınca listeye
   döner). Sağ panel açıkken çubuk / panel solda kalır (`body.drawerAcik`). Panel tabloyu örtmesin: `gridBoy` çubuk + panel yüksekliğini düşer, main'e alt boşluk (canlıya
   çıkmadan Playwright'ta yakalandı: panel satırları örtüyordu). Sahte AI ile: 2 tur liste (5 mesaj gitti), süzgeç sonrası görüşme sürdü, servis bağlamı, hazır soru, bağlam metni.
+  SAĞ PANELDE GÖRÜŞME (kullanıcı: "AI panellerinde karmaşa var; ana gridin altındaki dursun; bir IP'ye tıkladım panel açıldı, o panelde de konuşmaya devam edebileyim"):
+  sağ panel açıkken alttaki çubuk + liste paneli GİZLİ (`sBaglamCiz`: acik = Ai:Url && !st.secili; liste panelinin açık / kapalı durumu `st.sPanelAcik`'te, panel kapanınca
+  geri gelir). Panelde tek "🤖 AI" kartı (`#dAiKart`, `dAiCiz`): exe ön yorumu, o servisin görüşmesi (aynı `st.gorusme` kaydı, ortak balonlar `sMesajlarHtml`), boşken hazır
+  sorular (ilki "🤖 Bu servisi değerlendir" → `DEGERLENDIR` tam metni gider, balonda kısa etiket: mesaj `etiket`), alttaki kutu Enter / Sor, "Yeni görüşme". Eski tek seferlik
+  "AI ile değerlendir" kutusu (`aiBagla`, /api/diserisim/ai/servis) arayüzden KALKTI; uç duruyor (kullanılmıyor). Playwright: panel açılınca çubuk gizli, panelde 2 tur, kapanınca
+  liste görüşmesi geri, yeniden açınca servis görüşmesi korunmuş.
 - **Fiziksel envanter** (`FizikselEnvanter.cs`, `wwwroot/fiziksel.js`, sekme "Fiziksel envanter" `data-ui="fiziksel"`, `?fiziksel=1&kabin=&host=`;
   claude.ai sohbetindeki görev tanımı: "Bu kabin kapanırsa hangi uygulamalar etkilenir?"): veri doku DB'de HAZIR — NlyteCollector (nlyte OData →
   dbo.NlyteRaw) + `EXEC dbo.sp_KabinZincirYenile` doldurur; DeltaFlow YALNIZ OKUR (yazmaz, prosedürü çağırmaz). Betik kullanıcıda

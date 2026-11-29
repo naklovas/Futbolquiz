@@ -129,6 +129,17 @@
   .sOneri { display: flex; gap: 6px; flex-wrap: wrap; }
   .sOneri button { font-size: 12.5px; padding: 4px 10px; border-radius: 999px; }
   .sBaglam { font-size: 11.5px; color: var(--muted); white-space: pre-wrap; max-height: 200px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-top: 4px; }
+  /* sağ paneldeki AI kartı: o servisle görüşme (alttaki çubuk panel açıkken gizlenir) */
+  .dAi { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); padding: 10px 12px; display: grid; gap: 8px; }
+  .dAiBas { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .dAiBas b { font-size: 13.5px; } .dAiBas .sp { flex: 1; } .dAiBas button { font-size: 12px; padding: 2px 9px; }
+  .dAiExe { font-size: 12.5px; display: grid; gap: 3px; }
+  .dAkis { display: grid; gap: 8px; max-height: 340px; overflow: auto; align-content: start; }
+  .dAkis .sMsj { max-width: 92%; }
+  .dAkis .sMsj.assistant { background: var(--panel); }
+  .dGir { display: flex; gap: 8px; align-items: flex-end; }
+  .dGir textarea { flex: 1; height: 34px; min-height: 34px; max-height: 120px; resize: none; font: inherit; color: var(--text); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
   @media (max-width: 760px) { body.drawerAcik .sDock, body.drawerAcik .sPanel { right: 16px; } .sBag { display: none; } }
   [hidden] { display: none !important; }
 </style>
@@ -251,7 +262,7 @@ async function aiYukle() {
   $("#aiExe").disabled = d.calisiyor;
   $("#aiExe").textContent = d.calisiyor ? "🤖 AI çalışıyor…" : yorumsuz ? `🤖 Exe'leri AI'a yorumlat (${yorumsuz} yeni)` : "🤖 Exe yorumlarını yenile";
   $("#aiExe").dataset.hepsi = yorumsuz ? "" : "1";
-  $("#sDock").hidden = !d.acik; sBaglamCiz();
+  sBaglamCiz();
   $("#aiBant").hidden = !(d.calisiyor || d.hata);
   $("#aiBant").innerHTML = d.calisiyor ? `<span class="spinner"></span> AI: ${d.biten} / ${d.toplam} exe` : d.hata ? `<span class="err">AI hatası: ${esc(d.hata)}</span>` : "";
   ciz();
@@ -400,7 +411,7 @@ function ciz() {
   $("#body").innerHTML = satirlar.length ? satirlar.join("") : `<tr><td colspan="${kol}" class="empty">${bos}</td></tr>`;
   $("#count").textContent = toplam ? `${fmt(Math.min(st.limit, toplam))} / ${fmt(toplam)} satır${st.tab === "servis" ? " · satıra tıklayınca dış kaynak IP'leri ve günlük eğilim açılır" : ""}` : "";
   $("#more").hidden = toplam <= st.limit || st.tab === "calisma";
-  gridBoy(); sBaglamCiz();
+  sBaglamCiz(); gridBoy();
 }
 // grid, sayfa en üstteyken pencerenin altına kadar uzar (alt bilgi satırı için ~44px pay); küçük ekranda en az 360px
 function gridBoy() {
@@ -445,7 +456,7 @@ $("#disipQ").addEventListener("keydown", e => { if (e.key === "Enter") disipAra(
 const disLink = (d, x) => `<a href="./?src=${encodeURIComponent(d)}&dst=${encodeURIComponent(x.ip)}&port=${x.port}" target="_blank" rel="noopener" title="Erişim sorgula: ${esc(d)} → ${esc(x.ip)}:${x.port}">${esc(d)}</a>`;
 async function ac(x, gun) {
   st.secili = x; ciz();
-  $("#drawer").hidden = false; document.body.classList.add("drawerAcik"); sBaglamCiz();
+  $("#drawer").hidden = false; document.body.classList.add("drawerAcik"); sBaglamCiz(); gridBoy();
   $("#dBaslik").innerHTML = `<span class="mono">${esc(x.ip)}:${x.port}</span> ${yeniMi(x) ? `<span class="r yeni">yeni</span>` : ""}`;
   $("#dAlt").textContent = [x.uygulama, x.ertSunucu ?? x.sunucu, x.segment, x.kurum].filter(Boolean).join(" · ");
   const kv = (a, b) => b ? `<div>${a}</div><div>${b}</div>` : "";
@@ -461,12 +472,11 @@ async function ac(x, gun) {
       ${kv("VIP", esc(x.vip ?? ""))}${kv("VIP üyeleri", (x.vipUyeler ?? []).map(u => `<div class="mono small">${esc(u)}</div>`).join(""))}
       ${kv("Etiketler", (x.etiketler ?? []).map(e => `<span class="r et">${esc(e)}</span>`).join(""))}
     </div>
-    ${aiExe(x).length ? `<div class="kv">${aiExe(x).map(e => kv(`Exe yorumu (AI) · ${esc(e.exe)}`, `${aiRozet(e)} <b>${esc(e.ne ?? "")}</b> · ${esc(e.kategori ?? "")}<div class="small">${esc(e.aciklama ?? "")}</div>`)).join("")}</div>` : ""}
-    ${st.ai?.acik ? `<div><div class="tools"><button type="button" id="dAi" class="primary">🤖 AI ile değerlendir</button><span class="sub">Bu servisin tüm bilgileri ve dış IP örnekleri kurumun AI'ına gönderilir; yorum model tahminidir, karar sizde.</span></div><div id="dAiSonuc"></div></div>` : ""}
+    ${st.ai?.acik || aiExe(x).length ? `<div class="dAi" id="dAiKart"></div>` : ""}
     <div class="tools"><a class="small" href="./?ip=${encodeURIComponent(x.ip)}" target="_blank" rel="noopener">IP topolojisini aç ↗</a>
       <span class="sub">· dış IP'ye tıklayınca o IP'den bu servise erişim sorgusu açılır</span></div>`;
   $("#dGovde").innerHTML = ust + `<div><span class="spinner"></span> Dış kaynaklar yükleniyor…</div>`;
-  aiBagla(x);
+  dAiCiz();
   let d;
   try { d = await getJson(`api/diserisim/servis?ip=${encodeURIComponent(x.ip)}&port=${x.port}${gun ? "&gun=" + gun : ""}`); }
   catch (e) { $("#dGovde").innerHTML = ust + `<div class="err">${esc(e.message)}</div>`; return; }
@@ -493,7 +503,7 @@ async function ac(x, gun) {
         · servis başına günde en çok DisErisim:MaxKaynakIp IP kaydedilir (en çok oturum açanlar)</div>
       <div class="grid" style="max-height:none">${tablo}</div></div>`;
   $("#dGun").onchange = e => ac(x, e.target.value || null);
-  aiBagla(x);
+  dAiCiz();
 }
 // ---- AI görüşmesi (POST api/diserisim/ai/sohbet): bağlam = sağ panelde açık servis, yoksa ekrandaki (süzülmüş) liste ----
 // Model hatırlamaz: her soruda bağlam + o bağlamdaki tüm geçmiş gönderilir. Görüşmeler bağlam başına sayfada tutulur (servis değişince kendi görüşmesine geçer).
@@ -507,7 +517,9 @@ function sBaglam() {
     ad: hepsi ? `tüm liste (${fmt(l.length)} servis)` : `ekrandaki liste (${fmt(l.length)} servis)`, istek: { servisler: hepsi ? null : l.map(x => `${x.ip}:${x.port}`) } };
 }
 function sBaglamCiz() {
-  if ($("#sDock").hidden) return;
+  const acik = !!st.ai?.acik && !st.secili;   // sağ panel açıkken görüşme panelin içindeki kartta
+  $("#sDock").hidden = !acik; $("#sPanel").hidden = !acik || !st.sPanelAcik;
+  if (!acik) return;
   const b = sBaglam();
   $("#sBag").innerHTML = `Bağlam: <b>${esc(b.ad)}</b>`;
   const g = st.gorusme[b.anahtar];
@@ -518,23 +530,26 @@ function sBaglamCiz() {
 const sOneriler = b => b.istek.ip
   ? ["Bu gerçekten internetten erişilen bir servis mi?", "Bunu nasıl doğrularım?", "DMZ dışındaysa ne yapmalıyım?", "Dış IP'ler hakkında ne söyleyebilirsin?"]
   : ["Hangileri gerçekten riskli, öncelik sırasıyla?", "Nessus DMZ dışındakileri özetle", "Hangileri ajan / tünel trafiği olabilir?", "ERT'de kaydı olmayanlar için ne yapmalıyım?"];
+// balonlar (alttaki panel ve sağ paneldeki kart ortak)
+const sMesajlarHtml = g => g.mesajlar.map((x, i) => x.hata ? `<div class="sMsj hata">${esc(x.metin)}</div>`
+    : `<div class="sMsj ${x.rol}">${esc(x.etiket ?? x.metin)}${x.rol === "assistant" && x.bilgi ? `<div class="sub">${esc(x.bilgi)}${x.baglam ? ` · <a href="#" data-bg="${i}">gönderilen bağlam</a>` : ""}</div>${x.acik ? `<div class="sBaglam">${esc(x.baglam)}</div>` : ""}` : ""}</div>`).join("")
+  + (g.bekliyor ? `<div class="sMsj assistant"><span class="spinner"></span> AI düşünüyor…</div>` : "");
 function sPanelCiz() {
+  if ($("#sPanel").hidden) return;
   const b = sBaglam(), g = st.gorusme[b.anahtar] ?? { mesajlar: [] };
   $("#sBasBag").textContent = "· bağlam: " + b.ad;
-  const m = g.mesajlar.map((x, i) => x.hata ? `<div class="sMsj hata">${esc(x.metin)}</div>`
-    : `<div class="sMsj ${x.rol}">${esc(x.metin)}${x.rol === "assistant" && x.bilgi ? `<div class="sub">${esc(x.bilgi)}${x.baglam ? ` · <a href="#" data-bg="${i}">gönderilen bağlam</a>` : ""}</div>${x.acik ? `<div class="sBaglam">${esc(x.baglam)}</div>` : ""}` : ""}</div>`).join("");
-  $("#sAkis").innerHTML = (g.mesajlar.length ? m : `<div class="sub">Seçili bağlam (${esc(b.ad)}) ve sorunuz kurumun AI'ına gönderilir; cevaplar model tahminidir, karar sizde. Görüşme sürdükçe önceki sorular da hatırlanır.</div>
-      <div class="sOneri">${sOneriler(b).map(o => `<button type="button" data-oneri="${esc(o)}">${esc(o)}</button>`).join("")}</div>`)
-    + (g.bekliyor ? `<div class="sMsj assistant"><span class="spinner"></span> AI düşünüyor…</div>` : "");
+  $("#sAkis").innerHTML = (g.mesajlar.length || g.bekliyor ? sMesajlarHtml(g) : `<div class="sub">Seçili bağlam (${esc(b.ad)}) ve sorunuz kurumun AI'ına gönderilir; cevaplar model tahminidir, karar sizde. Görüşme sürdükçe önceki sorular da hatırlanır.</div>
+      <div class="sOneri">${sOneriler(b).map(o => `<button type="button" data-oneri="${esc(o)}">${esc(o)}</button>`).join("")}</div>`);
   $("#sAkis").scrollTop = $("#sAkis").scrollHeight;
   gridBoy();
 }
-function sAc() { $("#sPanel").hidden = false; $("#sAc").hidden = true; sPanelCiz(); gridBoy(); }
-async function sGonder(metin) {
+function sAc() { st.sPanelAcik = true; $("#sPanel").hidden = false; $("#sAc").hidden = true; sPanelCiz(); gridBoy(); }
+async function sGonder(metin, etiket) {
   metin = (metin ?? $("#sSoru").value).trim(); if (!metin) return;
   const b = sBaglam(), g = st.gorusme[b.anahtar] ??= { mesajlar: [] };
   if (g.bekliyor) return;
-  g.mesajlar.push({ rol: "user", metin }); g.bekliyor = true; $("#sSoru").value = ""; sAc();
+  g.mesajlar.push({ rol: "user", metin, etiket }); g.bekliyor = true;   // etiket: balonda görünen kısa ad (hazır sorular)
+  if (st.secili) { if ($("#dSoru")) $("#dSoru").value = ""; dAiCiz(); } else { $("#sSoru").value = ""; sAc(); }
   const gecmis = g.mesajlar.filter(x => !x.hata).map(x => ({ rol: x.rol, metin: x.metin }));
   try {
     const r = await fetch("api/diserisim/ai/sohbet", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...b.istek, mesajlar: gecmis }) });
@@ -544,14 +559,14 @@ async function sGonder(metin) {
     g.mesajlar.push({ rol: "assistant", metin: j.cevap, bilgi: `${j.model} · ${(j.sure / 1000).toFixed(1)} sn · bağlam ${j.baglamBaslik}`, baglam: j.baglam });
   } catch (e) { g.mesajlar.push({ hata: true, metin: "AI cevap veremedi: " + e.message }); }
   g.bekliyor = false;
-  if (sBaglam().anahtar === b.anahtar) sPanelCiz();
+  if (sBaglam().anahtar === b.anahtar) { sPanelCiz(); dAiCiz(); }
 }
 $("#sGonder").addEventListener("click", () => sGonder());
 $("#sSoru").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sGonder(); } });
 $("#sSoru").addEventListener("input", e => { e.target.style.height = "34px"; e.target.style.height = Math.min(120, e.target.scrollHeight) + "px";
   document.documentElement.style.setProperty("--sdock-h", $("#sDock").offsetHeight + "px"); });
 $("#sAc").addEventListener("click", sAc);
-$("#sKapat").addEventListener("click", () => { $("#sPanel").hidden = true; sBaglamCiz(); gridBoy(); });
+$("#sKapat").addEventListener("click", () => { st.sPanelAcik = false; $("#sPanel").hidden = true; sBaglamCiz(); gridBoy(); });
 $("#sBuyut").addEventListener("click", () => { const p = $("#sPanel"); p.classList.toggle("big"); $("#sBuyut").textContent = p.classList.contains("big") ? "⤡ Küçült" : "⤢ Büyüt"; gridBoy(); });
 $("#sYeni").addEventListener("click", () => { delete st.gorusme[sBaglam().anahtar]; sPanelCiz(); sBaglamCiz(); });
 $("#sAkis").addEventListener("click", e => {
@@ -559,26 +574,33 @@ $("#sAkis").addEventListener("click", e => {
   const a = e.target.closest("[data-bg]"); if (a) { e.preventDefault(); const g = st.gorusme[sBaglam().anahtar], m = g?.mesajlar[+a.dataset.bg]; if (m) { m.acik = !m.acik; sPanelCiz(); } }
 });
 
-// sağ panel: tek servis AI değerlendirmesi (sonuç servis başına sayfada tutulur, panel yeniden çizilince kaybolmaz)
-st.aiServis = {};
-function aiBagla(x) {
-  const b = $("#dAi"), k = `${x.ip}:${x.port}`; if (!b) return;
-  const goster = () => { const r = st.aiServis[k]; if (!r) return; $("#dAiSonuc").innerHTML = r.yukleniyor ? `<div class="aiKutu"><span class="spinner"></span> AI düşünüyor…</div>`
-    : r.hata ? `<div class="aiKutu err">${esc(r.hata)}</div>`
-    : `<div class="aiKutu">${esc(r.yorum)}<div class="sub" style="margin-top:6px">${esc(r.model)} · ${tarih(r.zaman)}${r.onbellek ? " · önbellekten" : ""} · model tahminidir</div></div>`;
-    b.textContent = r.yorum ? "↻ Yeniden değerlendir" : "🤖 AI ile değerlendir"; b.disabled = !!r.yukleniyor; };
-  goster();
-  b.onclick = async () => {
-    const yeniden = !!st.aiServis[k]?.yorum;
-    st.aiServis[k] = { yukleniyor: true }; goster();
-    try {
-      const r = await fetch(`api/diserisim/ai/servis?ip=${encodeURIComponent(x.ip)}&port=${x.port}&yeniden=${yeniden}`, { method: "POST" });
-      const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
-      st.aiServis[k] = r.ok ? j : { hata: j.error || `HTTP ${r.status}` };
-    } catch (e) { st.aiServis[k] = { hata: e.message }; }
-    if (st.secili === x && $("#dAi")) aiBagla(x);
-  };
+// ---- sağ paneldeki AI kartı: açık servisle görüşme (aynı st.gorusme kaydı; alttaki çubuk panel açıkken gizli) ----
+const DEGERLENDIR = "Bu servisi değerlendir: ne tür bir servis / süreç; gerçekten internetten erişilen bir servis mi yoksa ajan / tünel / istemci trafiği mi (gerekçesiyle); "
+  + "Nessus DMZ dışındaysa riski; doğrulamak için bakılacak 2–3 somut şey.";
+function dAiCiz() {
+  const k = $("#dAiKart"); if (!k || !st.secili) return;
+  const x = st.secili, b = sBaglam(), g = st.gorusme[b.anahtar] ?? { mesajlar: [] };
+  const yazi = $("#dSoru")?.value ?? "";
+  const exe = aiExe(x).map(e => `<div>${aiRozet(e)} <b>${esc(e.ne ?? e.exe)}</b> <span class="muted">· ${esc(e.exe)} · ${esc(e.kategori ?? "")}</span><div class="small muted">${esc(e.aciklama ?? "")}</div></div>`).join("");
+  const oneriler = [["🤖 Bu servisi değerlendir", DEGERLENDIR], ...sOneriler(b).map(o => [o, o])];
+  k.innerHTML = `<div class="dAiBas"><b>🤖 AI</b><span class="sub">bu servis hakkında görüşme · cevaplar model tahminidir</span><span class="sp"></span>
+      ${g.mesajlar.length ? `<button type="button" data-dyeni>Yeni görüşme</button>` : ""}</div>
+    ${exe ? `<div class="dAiExe">${exe}</div>` : ""}
+    ${st.ai?.acik ? `${g.mesajlar.length || g.bekliyor ? `<div class="dAkis">${sMesajlarHtml(g)}</div>` : ""}
+      ${g.mesajlar.length ? "" : `<div class="sOneri">${oneriler.map(([ad, soru]) => `<button type="button" data-oneri="${esc(soru)}" data-etiket="${esc(ad)}">${esc(ad)}</button>`).join("")}</div>`}
+      <div class="dGir"><textarea id="dSoru" rows="1" placeholder="Bu servis hakkında sor… (Enter: gönder · Shift+Enter: yeni satır)">${esc(yazi)}</textarea>
+        <button type="button" class="primary" id="dGonder" ${g.bekliyor ? "disabled" : ""}>Sor</button></div>` : ""}`;
+  const a = k.querySelector(".dAkis"); if (a) a.scrollTop = a.scrollHeight;
 }
+$("#dGovde").addEventListener("click", e => {
+  if (!e.target.closest("#dAiKart")) return;
+  const o = e.target.closest("[data-oneri]"); if (o) { sGonder(o.dataset.oneri, o.dataset.etiket); return; }
+  if (e.target.closest("#dGonder")) { sGonder($("#dSoru").value); return; }
+  if (e.target.closest("[data-dyeni]")) { delete st.gorusme[sBaglam().anahtar]; dAiCiz(); return; }
+  const a = e.target.closest("[data-bg]"); if (a) { e.preventDefault(); const m = st.gorusme[sBaglam().anahtar]?.mesajlar[+a.dataset.bg]; if (m) { m.acik = !m.acik; dAiCiz(); } }
+});
+$("#dGovde").addEventListener("keydown", e => { if (e.target.id === "dSoru" && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sGonder(e.target.value); } });
+$("#dGovde").addEventListener("input", e => { if (e.target.id === "dSoru") { e.target.style.height = "34px"; e.target.style.height = Math.min(120, e.target.scrollHeight) + "px"; } });
 $("#dKapat").addEventListener("click", () => { $("#drawer").hidden = true; document.body.classList.remove("drawerAcik"); st.secili = null; ciz(); sBaglamCiz(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#drawer").hidden) $("#dKapat").click(); });
 $("#xlsx").addEventListener("click", () => { location.href = "api/diserisim/excel"; });
