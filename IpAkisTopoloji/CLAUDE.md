@@ -1132,6 +1132,14 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   andaki), "raporda aç ↗" / "IP topolojisi ↗". Test: docker SQL'de betik iki kez çalıştı (IF OBJECT_ID), sahte AI ile risk (core tek tek araştırıldı, değişmeyenler ikinci
   turda sorulmadı), taşı (iki kez → aynı kayıt, AI yorumu tekrar yazılmadı), not + durum, görüşme kaydı; Playwright ile iki sayfa. Bulunan / düzeltilen: ham dize yönergenin
   son satırı ilk servis satırına yapışıyordu (ilk satır AI'a kayboluyordu) → AppendLine; aynı hata ServisYonerge'de.
+  EPG + IP ARALIĞI (kullanıcı: "EPGName alanında yer alan BANK_DMZ_TEST_34 gibi sunucular da DMZ'de; 172.16 ve 172.22 ile başlayan IP'ler DMZ'de olmalı ama EPGName daha net
+  gösterge"): `DomainSinifi` yerine `Sinifla(ip, epg, domain)` → (Sinif, Kaynak) sırayla: (1) EPG adında `DisErisim:DmzEpgIfadeleri` (dmz) → DMZ / "EPG" (adında TEST geçse de);
+  (2) domain'de `DmzDomainIfadeleri` (host, acc) → DMZ / "domain"; (3) domain'de `RiskliDomainIfadeleri` (core, test) → CORE / TEST / "domain"; (4) IP `DmzIpOnekleri`
+  (172.16., 172.22.) ile başlıyor → DMZ / "IP aralığı" (en zayıf; core / test domainini ezmez). `DeServis.DmzKaynak`, `DeServis.Epg` (env.FindSegment().EpgName), `DeGun.DmzKaynak`;
+  `SinifMetin` (AI bağlamında dayanak açıklaması). Risk satırı "DMZ EVET (EPG | domain | IP aralığı) · Nessus …", "segment X (EPG Y)"; yönergeler buna göre. Sayfa: sütun
+  "DMZ (EPG / domain)" (rozet altında dayanak), süzgeç "DMZ (EPG / domain / IP)", "DMZ ama Nessus asset'inde yok"; Domain hücresindeki sınıf rozeti yalnız dayanak domain ise;
+  sağ panelde "DMZ · dayanak" + "EPG" satırları; Excel DMZ SINIFI, DMZ DAYANAĞI, EPG; inceleme sayfasında "DMZ sınıfı" satırı. Eski Nessus sütunu / süzgeci / kartı aynen duruyor.
+  Test: EPG BANK_DMZ_TEST_34 → DMZ (EPG), DMZ_WEB → DMZ (EPG), segmentsiz 172.16.5.5 → DMZ (IP aralığı), zb-core-yonetim → CORE.
 - **Fiziksel envanter** (`FizikselEnvanter.cs`, `wwwroot/fiziksel.js`, sekme "Fiziksel envanter" `data-ui="fiziksel"`, `?fiziksel=1&kabin=&host=`;
   claude.ai sohbetindeki görev tanımı: "Bu kabin kapanırsa hangi uygulamalar etkilenir?"): veri doku DB'de HAZIR — NlyteCollector (nlyte OData →
   dbo.NlyteRaw) + `EXEC dbo.sp_KabinZincirYenile` doldurur; DeltaFlow YALNIZ OKUR (yazmaz, prosedürü çağırmaz). Betik kullanıcıda

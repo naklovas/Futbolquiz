@@ -191,7 +191,7 @@
       <select id="gorulme" title="Son görülme"><option value="1">son günde görülen</option><option value="7">son 7 günde</option><option value="30" selected>son 30 günde</option><option value="0">tümü</option></select>
       <select id="kaynak"><option value="">firewall + Carbon Black</option><option value="FW">firewall'da görülen</option><option value="CB">Carbon Black'te görülen</option><option value="FW+CB">ikisinde de</option></select>
       <select id="kurum" title="Segmentin domaini"><option value="">tüm domainler</option></select>
-      <select id="dmz" title="DMZ kararı domain'e göre (domain'inde host / acc geçen = DMZ); domain belirsizse Nessus DMZ asset'i"><option value="">DMZ (domain): hepsi</option><option value="riskli">🚨 Core / test domaini</option><option value="disi">⚠ DMZ dışı (core / test dahil)</option><option value="ic">DMZ'de</option><option value="eksik">DMZ domaini ama Nessus asset'inde yok</option><option value="?">bilinmiyor</option></select>
+      <select id="dmz" title="DMZ kararı: EPG adında DMZ (en net) > domain'de host / acc > (core / test domaini riskli) > IP 172.16. / 172.22.; hiçbiri yoksa Nessus DMZ asset'i"><option value="">DMZ (EPG / domain / IP): hepsi</option><option value="riskli">🚨 Core / test domaini</option><option value="disi">⚠ DMZ dışı (core / test dahil)</option><option value="ic">DMZ'de</option><option value="eksik">DMZ ama Nessus asset'inde yok</option><option value="?">bilinmiyor</option></select>
       <select id="nessus" title="Nessus DMZ asset'inde mi (Zafiyet:DmzAsset) — domain'den bağımsız"><option value="">Nessus DMZ: hepsi</option><option value="disi">Nessus: ⚠ DMZ dışı</option><option value="ic">Nessus: DMZ'de</option><option value="?">Nessus: bilinmiyor</option></select>
       <select id="riskSuz" hidden title="AI risk değerlendirmesi"><option value="">AI risk: hepsi</option><option value="kritik">AI risk: kritik</option><option value="yuksek">AI risk: yüksek ve üstü</option><option value="orta">AI risk: orta ve üstü</option><option value="yok">AI risk: değerlendirilmemiş</option></select>
       <select id="aiSuz" hidden title="AI'ın exe yorumu"><option value="">AI: hepsi</option><option value="evet">AI: olası yanlış alarm</option><option value="hayır">AI: gerçek servis</option><option value="belki">AI: emin değil</option><option value="yok">AI: yorumsuz</option></select>
@@ -410,7 +410,7 @@ function ustCiz() {
     + kart("servis", "yeni", yeni.length, `yeni (son ${v.yeniGun} gün)`, "ilk kez görülen servis")
     + (s.some(riskliDom) ? kart("servis", "riskli", s.filter(riskliDom).length, "🚨 Core / test domaininde", `${[...new Set(s.filter(riskliDom).map(x => x.domainSinif))].join(" · ")} · internetten erişiliyor`, true) : "")
     + (v.dmzBilgi ? kart("servis", "nessus", s.filter(x => x.dmz === false).length, "⚠ Nessus'ta DMZ değil", `${fmt(new Set(s.filter(x => x.dmz === false).map(x => x.ip)).size)} IP · internetten erişiliyor`, s.some(x => x.dmz === false)) : "")
-    + kart("servis", "dmz", s.filter(dmzDisi).length, "⚠ DMZ dışında", `${fmt(new Set(s.filter(dmzDisi).map(x => x.ip)).size)} IP · domain + Nessus'a göre`, s.some(dmzDisi))
+    + kart("servis", "dmz", s.filter(dmzDisi).length, "⚠ DMZ dışında", `${fmt(new Set(s.filter(dmzDisi).map(x => x.ip)).size)} IP · EPG / domain / IP + Nessus'a göre`, s.some(dmzDisi))
     + kart("servis", "ert", s.filter(x => !x.uygulama).length, "ERT'de uygulaması yok", "IP + port kaydı bulunamadı")
     + kart("engel", "", v.engel.length, "yalnız engellenen", `son gün · ${fmt(v.engel.reduce((a, x) => a + x.engel, 0))} deneme`);
 }
@@ -454,14 +454,14 @@ const segHucre = x => `<span class="kisa" title="${esc(x.segment ?? "")}">${esc(
 const riskliDom = x => x.domainSinif && x.domainSinif !== "DMZ";
 const dmzIc = x => x.domainSinif === "DMZ" || (!x.domainSinif && x.dmz === true);
 const dmzDisi = x => riskliDom(x) || (!dmzIc(x) && x.dmz === false);
-const domHucre = x => x.kurum ? `${esc(x.kurum)}${x.domainSinif ? ` <span class="r ${x.domainSinif === "DMZ" ? "dmz" : "dmzd"}">${esc(x.domainSinif)}</span>` : ""}` : `<span class="muted small">—</span>`;
+const domHucre = x => x.kurum ? `${esc(x.kurum)}${x.domainSinif && x.dmzKaynak === "domain" ? ` <span class="r ${x.domainSinif === "DMZ" ? "dmz" : "dmzd"}">${esc(x.domainSinif)}</span>` : ""}` : `<span class="muted small">—</span>`;
 // Nessus DMZ asset'ine göre (eski sütun / süzgeç; kullanıcı: "Nessus'ta DMZ olarak işaretlenmemişleri de görmeye devam edelim")
 const nessusHucre = x => x.dmz === false ? `<span class="r dmzd" title="${esc(x.dmzNot ?? "Nessus DMZ asset'inde değil")}">⚠ DMZ dışı</span>${x.dmzNot ? `<div class="small muted">${esc(x.dmzNot)}</div>` : ""}`
   : x.dmz === true ? `<span class="r dmz">DMZ</span>` : `<span class="muted small" title="${esc(st.veri.dmzHata ?? "")}">?</span>`;
 const nessusUyar = x => (q => q === "" || (q === "disi" ? x.dmz === false : q === "ic" ? x.dmz === true : x.dmz == null))($("#nessus").value);
 const nessusNot = x => x.dmz === false ? "Nessus DMZ asset'inde yok" : x.dmz === true ? "Nessus DMZ asset'inde" : "Nessus: bilinmiyor";
 const dmzHucre = x => riskliDom(x) ? `<span class="r dmzd" title="${esc(x.domainSinif)} domaini iç ağdır; internetten erişim risklidir · ${nessusNot(x)}">🚨 ${esc(x.domainSinif)}</span>`
-  : x.domainSinif === "DMZ" ? `<span class="r dmz" title="Domain'e göre DMZ (host / acc)">DMZ</span>${x.dmz === false ? `<div class="small" style="color:var(--warn)">Nessus asset'inde yok</div>` : ""}`
+  : x.domainSinif === "DMZ" ? `<span class="r dmz" title="DMZ · dayanak: ${esc(x.dmzKaynak ?? "")}${x.epg ? " · EPG " + esc(x.epg) : ""}">DMZ</span><div class="small muted">${esc(x.dmzKaynak ?? "")}</div>${x.dmz === false ? `<div class="small" style="color:var(--warn)">Nessus asset'inde yok</div>` : ""}`
   : x.dmz === false ? `<span class="r dmzd" title="${esc(x.dmzNot ?? "Domain DMZ değil ve Nessus DMZ asset'inde değil")}">⚠ DMZ dışı</span>${x.dmzNot ? `<div class="small muted">${esc(x.dmzNot)}</div>` : ""}`
   : x.dmz === true ? `<span class="r dmz" title="Domain belirsiz; Nessus DMZ asset'inde">DMZ (Nessus)</span>` : `<span class="muted small" title="${esc(st.veri.dmzHata ?? "Domain belirsiz, Nessus bilinmiyor")}">?</span>`;
 const dmzUyar = x => (q => q === "" || (q === "riskli" ? riskliDom(x) : q === "disi" ? dmzDisi(x) : q === "ic" ? dmzIc(x)
@@ -491,7 +491,7 @@ function ciz() {
   let bas = "", satirlar = [], toplam = 0, bos = "Kayıt yok.";
   if (st.tab === "servis") {
     const l = servisVeri(); toplam = l.length; st.liste = l;
-    bas = `<tr>${TH("servis", "Servis")}${st.risk?.acik ? TH("risk", "AI risk") : ""}${TH("dmz", "DMZ (domain)")}${TH("nessus", "Nessus DMZ")}${TH("uyg", "Uygulama (ERT)")}${TH("dom", "Domain")}${TH("seg", "Segment")}<th>VIP</th>${TH("ilk", "İlk görülme")}${TH("son", "Son görülme")}
+    bas = `<tr>${TH("servis", "Servis")}${st.risk?.acik ? TH("risk", "AI risk") : ""}${TH("dmz", "DMZ (EPG / domain)")}${TH("nessus", "Nessus DMZ")}${TH("uyg", "Uygulama (ERT)")}${TH("dom", "Domain")}${TH("seg", "Segment")}<th>VIP</th>${TH("ilk", "İlk görülme")}${TH("son", "Son görülme")}
       ${TH("oturum", "Son gün oturum")}${TH("disip", "Dış IP")}${TH("engel", "Engellenen")}<th>14 gün</th>${TH("toplam", "Toplam")}${TH("gun", "Gün")}<th>Kaynak</th><th>Kural / exe</th>${st.ai?.acik ? TH("ai", "Exe yorumu (AI)") : ""}</tr>`;
     satirlar = l.slice(0, st.limit).map((x, i) => `<tr data-i="${i}" class="${st.secili === x ? "sec" : ""}"><td>${servisHucre(x)}</td>${st.risk?.acik ? `<td>${riskHucre(x)}</td>` : ""}<td>${dmzHucre(x)}</td><td>${nessusHucre(x)}</td><td>${uygHucre(x)}</td><td>${domHucre(x)}</td><td>${segHucre(x)}</td>
       <td class="small"><span class="kisa" title="${esc(x.vip ?? "")}">${esc(x.vip ?? "")}</span></td>
@@ -505,7 +505,7 @@ function ciz() {
     const q = $("#q").value.trim().toLocaleLowerCase("tr"), kur = $("#kurum").value;
     const l = st.veri.engel.filter(x => domUyar(x, kur) && dmzUyar(x) && nessusUyar(x) && (!q || [x.ip, `${x.ip}:${x.port}`, x.port, x.uygulama, x.ertSunucu, x.segment, x.kurum, x.vip].some(v => String(v ?? "").toLocaleLowerCase("tr").includes(q))));
     toplam = l.length;
-    bas = `<tr><th>Servis</th><th>DMZ (domain)</th><th>Nessus DMZ</th><th>Uygulama (ERT)</th><th>Domain</th><th>Segment</th><th>VIP</th><th>Engellenen oturum</th><th>Engellenen dış IP</th><th>Gün</th></tr>`;
+    bas = `<tr><th>Servis</th><th>DMZ (EPG / domain)</th><th>Nessus DMZ</th><th>Uygulama (ERT)</th><th>Domain</th><th>Segment</th><th>VIP</th><th>Engellenen oturum</th><th>Engellenen dış IP</th><th>Gün</th></tr>`;
     satirlar = l.slice(0, st.limit).map(x => `<tr><td>${servisHucre(x)}</td><td>${dmzHucre(x)}</td><td>${nessusHucre(x)}</td><td>${uygHucre(x)}</td><td>${domHucre(x)}</td><td>${segHucre(x)}</td><td class="small">${esc(x.vip ?? "")}</td>
       <td class="num err">${fmt(x.engel)}</td><td class="num">${fmt(x.engelDisIp)}</td><td class="small">${gunAd(x.tarih)}</td></tr>`);
     bos = "Son günde yalnız engellenen (izinli erişimi olmayan) servis yok.";
@@ -581,7 +581,8 @@ async function ac(x, gun) {
   $("#dAlt").textContent = [x.uygulama, x.ertSunucu ?? x.sunucu, x.segment, x.kurum].filter(Boolean).join(" · ");
   const kv = (a, b) => b ? `<div>${a}</div><div>${b}</div>` : "";
   const ust = `<div class="kv">
-      ${kv("DMZ (domain)", riskliDom(x) ? `<span class="dmzd">🚨 ${esc(x.domainSinif)} domaini — iç ağ; internetten erişim risklidir</span>` : x.domainSinif === "DMZ" ? "DMZ (domain'inde host / acc)" : `<span class="muted">domain'den belirlenemedi</span>`)}
+      ${kv("DMZ", riskliDom(x) ? `<span class="dmzd">🚨 ${esc(x.domainSinif)} domaini — iç ağ; internetten erişim risklidir</span>` : x.domainSinif === "DMZ" ? `DMZ · dayanak: ${esc(x.dmzKaynak ?? "")}` : `<span class="muted">EPG / domain / IP aralığından belirlenemedi</span>`)}
+      ${kv("EPG", esc(x.epg ?? ""))}
       ${kv("Nessus DMZ", x.dmz === false ? `<span class="dmzd">⚠ DMZ asset'inde DEĞİL</span>${x.dmzNot ? " · " + esc(x.dmzNot) : ""}` : x.dmz ? "DMZ asset'inde" : `<span class="muted">bilinmiyor${st.veri.dmzHata ? " — " + esc(st.veri.dmzHata) : ""}</span>`)}
       ${kv("Domain", esc(x.kurum ?? ""))}${kv("Segment", esc([x.segment, x.vlan ? "VLAN " + x.vlan : ""].filter(Boolean).join(" · ")))}
       ${kv("İlk görülme", tarih(x.ilk))}${kv("Son görülme", tarih(x.son))}

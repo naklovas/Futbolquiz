@@ -22,7 +22,9 @@ record DeServis(string Ip, int Port, DateTime? Ilk, DateTime? Son, DateTime? FwI
     public long[]? Seri { get; set; }        // son N günün izinli oturum sayısı (eski → yeni)
     public long[]? EngelSeri { get; set; }
     public bool? Dmz { get; set; }           // Nessus DMZ asset'inde mi (Zafiyet:DmzAsset); null = bilinmiyor (asset tanımsız / okunamadı)
-    public string? DomainSinif { get; set; } // segment Domain'ine göre: DMZ (host / acc) | CORE | TEST (riskli) | null — DomainSinifi()
+    public string? DomainSinif { get; set; } // DMZ | CORE | TEST (riskli) | null — Sinifla(): EPG > domain > IP aralığı
+    public string? DmzKaynak { get; set; }   // sınıfın dayanağı: EPG | domain | IP aralığı
+    public string? Epg { get; set; }         // segment EPGName
     public string? DmzNot { get; set; }      // VIP ise üyelerden DMZ'de olanlar vb.
 }
 record DeGun(DateTime Tarih, string Ip, int Port, long Izin, int IzinDisIp, long Engel, int EngelDisIp, bool Fw, bool Cb, DateTime? Ilk, DateTime? Son)
@@ -34,6 +36,7 @@ record DeGun(DateTime Tarih, string Ip, int Port, long Izin, int IzinDisIp, long
     public string? Vip { get; set; }
     public bool? Dmz { get; set; }
     public string? DomainSinif { get; set; }
+    public string? DmzKaynak { get; set; }
 }
 record DeKaynak(string Ip, int Port, string DisIp, DateTime? Ilk, DateTime? Son, long Toplam, int Gun, DateTime? SonTarih);
 record DeDetay(DateTime Tarih, string DisIp, string Kaynak, long Oturum, DateTime? Ilk, DateTime? Son);
@@ -151,12 +154,13 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
             if (env != null) Zengin(env, x.Ip, x.Port, a => x.Uygulama = a, s => x.ErtSunucu = s, (sg2, k, v) => { x.Segment = sg2; x.Kurum = k; x.Vlan = v; },
                 (v, u) => { x.Vip = v; x.VipUyeler = u; }, e => x.Etiketler = e);
             if (seri.TryGetValue((x.Ip, x.Port), out var s)) { x.Seri = s.Izin; x.EngelSeri = s.Engel; }
-            x.DomainSinif = DomainSinifi(x.Kurum);
+            x.Epg = env?.FindSegment(x.Ip)?.EpgName;
+            (x.DomainSinif, x.DmzKaynak) = Sinifla(x.Ip, x.Epg, x.Kurum);
         }
         foreach (var x in engel)
         {
             if (env != null) Zengin(env, x.Ip, x.Port, a => x.Uygulama = a, s => x.ErtSunucu = s, (sg2, k, _) => { x.Segment = sg2; x.Kurum = k; }, (v, _) => x.Vip = v, _ => { });
-            x.DomainSinif = DomainSinifi(x.Kurum);
+            (x.DomainSinif, x.DmzKaynak) = Sinifla(x.Ip, env?.FindSegment(x.Ip)?.EpgName, x.Kurum);
         }
         var (dmzA, dmzHata) = await DmzAsync(ct);
         if (dmzA != null)
@@ -181,13 +185,23 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
     // Kullanıcı: "risk değerlendirmesi domain bazlı olmalı: host / acc geçen domainler DMZ'dir (Nessus başka repolarda takip ediliyor olabilir);
     // core ve test olanlara dışarıdan erişim varsa risklidir". DisErisim:DmzDomainIfadeleri (host, acc), DisErisim:RiskliDomainIfadeleri (core, test).
     string[] Ifadeler(string ad, string[] v) { var l = D.GetSection(ad).GetChildren().Select(c => c.Value?.Trim().ToLowerInvariant()).OfType<string>().Where(x => x != "").ToArray(); return l.Length > 0 ? l : v; }
-    internal string? DomainSinifi(string? domain)
+    // Sonra (kullanıcı): "EPGName'de BANK_DMZ_TEST_34 gibi olanlar da DMZ'de; 172.16 ve 172.22 ile başlayan IP'ler DMZ'de olmalı ama EPGName daha net gösterge".
+    // Sıra: (1) EPG adında DisErisim:DmzEpgIfadeleri (dmz) → DMZ (adında TEST geçse de); (2) domain'de DmzDomainIfadeleri (host, acc) → DMZ;
+    // (3) domain'de RiskliDomainIfadeleri (core, test) → CORE / TEST; (4) IP DisErisim:DmzIpOnekleri (172.16., 172.22.) ile başlıyorsa → DMZ (en zayıf gösterge,
+    // core / test domainini ezmez).
+    internal (string? Sinif, string? Kaynak) Sinifla(string ip, string? epg, string? domain)
     {
-        if (string.IsNullOrWhiteSpace(domain)) return null;
-        string d = domain.ToLowerInvariant();
-        if (Ifadeler("DmzDomainIfadeleri", ["host", "acc"]).Any(d.Contains)) return "DMZ";
-        return Ifadeler("RiskliDomainIfadeleri", ["core", "test"]).FirstOrDefault(d.Contains)?.ToUpperInvariant();
+        string e = (epg ?? "").ToLowerInvariant(), d = (domain ?? "").ToLowerInvariant();
+        if (e != "" && Ifadeler("DmzEpgIfadeleri", ["dmz"]).Any(e.Contains)) return ("DMZ", "EPG");
+        if (d != "" && Ifadeler("DmzDomainIfadeleri", ["host", "acc"]).Any(d.Contains)) return ("DMZ", "domain");
+        if (d != "" && Ifadeler("RiskliDomainIfadeleri", ["core", "test"]).FirstOrDefault(d.Contains) is { } r) return (r.ToUpperInvariant(), "domain");
+        if (Ifadeler("DmzIpOnekleri", ["172.16.", "172.22."]).Any(ip.StartsWith)) return ("DMZ", "IP aralığı");
+        return (null, null);
     }
+    internal static string SinifMetin(string? sinif, string? kaynak) => sinif == "DMZ" ? kaynak switch
+    {
+        "EPG" => "DMZ (EPG adında DMZ geçiyor — en net gösterge)", "domain" => "DMZ (domain'inde host / acc)", _ => "DMZ (IP aralığı 172.16 / 172.22 — zayıf gösterge)"
+    } : sinif is { } s ? $"{s} domaini — iç ağ; internetten erişim CİDDİ RİSKTİR" : "belirsiz (EPG / domain / IP aralığından DMZ ya da core / test çıkmadı)";
     internal bool RiskliDomain(DeServis x) => x.DomainSinif is { } s && s != "DMZ";
 
     DeGun Gun(SqlDataReader r) => new(r.GetDateTime(0), r.GetString(1), r.GetInt32(2), r.GetInt64(3), r.GetInt32(4), r.GetInt64(5), r.GetInt32(6), r.GetBoolean(7),
@@ -279,10 +293,10 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
         var (servis, engel, cal, sonGun, yeniGun) = (l.Servisler, l.Engel, l.Calismalar, l.SonGun, l.YeniGun);
         static object? T(DateTime? d) => d?.ToString("dd.MM.yyyy HH:mm:ss");
         static string DmzMetin(bool? d) => d switch { true => "DMZ'de", false => "DMZ DIŞI", _ => "bilinmiyor" };
-        var s1 = new List<object?[]> { new object?[] { "IP", "PORT", "NESSUS DMZ", "DMZ NOTU", "ERT UYGULAMA", "ERT SUNUCU", "SEGMENT", "DOMAIN", "DOMAIN SINIFI", "VLAN", "VIP", "VIP ÜYELERİ", "ETİKETLER",
+        var s1 = new List<object?[]> { new object?[] { "IP", "PORT", "NESSUS DMZ", "DMZ NOTU", "ERT UYGULAMA", "ERT SUNUCU", "SEGMENT", "DOMAIN", "DMZ SINIFI", "DMZ DAYANAĞI", "EPG", "VLAN", "VIP", "VIP ÜYELERİ", "ETİKETLER",
             "İLK GÖRÜLME", "SON GÖRÜLME", "YENİ", "SON GÜN OTURUM", "SON GÜN DIŞ IP", "SON GÜN ENGELLENEN", "TOPLAM OTURUM", "GÖRÜLDÜĞÜ GÜN", "KAYNAK",
             "FIREWALL İLK", "FIREWALL SON", "CARBON BLACK İLK", "CARBON BLACK SON", "PUBLIC HEDEF (NAT ÖNCESİ)", "FIREWALL KURALI", "APP-ID", "EXE (CARBON BLACK)", "SUNUCU (CARBON BLACK)", "EXE YORUMU (AI)" } };
-        s1.AddRange(servis.Select(x => new object?[] { x.Ip, x.Port, DmzMetin(x.Dmz), x.DmzNot, x.Uygulama, x.ErtSunucu, x.Segment, x.Kurum, x.DomainSinif, x.Vlan, x.Vip, x.VipUyeler == null ? null : string.Join(" | ", x.VipUyeler),
+        s1.AddRange(servis.Select(x => new object?[] { x.Ip, x.Port, DmzMetin(x.Dmz), x.DmzNot, x.Uygulama, x.ErtSunucu, x.Segment, x.Kurum, x.DomainSinif, x.DmzKaynak, x.Epg, x.Vlan, x.Vip, x.VipUyeler == null ? null : string.Join(" | ", x.VipUyeler),
             x.Etiketler == null ? null : string.Join(", ", x.Etiketler), T(x.Ilk), T(x.Son),
             x.Ilk != null && sonGun != null && x.Ilk.Value.Date > sonGun.Value.Date.AddDays(-yeniGun) ? "evet" : "", x.SonOturum, x.SonDisIp, x.SonEngel, x.Toplam, x.Gun, x.Kaynak,
             T(x.FwIlk), T(x.FwSon), T(x.CbIlk), T(x.CbSon), x.DisHedef, x.Kural, x.FwUygulama, x.Exe, x.Sunucu, ExeAiMetin(x.Exe) }));

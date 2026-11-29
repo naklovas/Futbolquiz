@@ -187,7 +187,7 @@ sealed partial class DisErisimService
         sb.AppendLine($"- Segment: {x.Segment ?? "-"} · domain: {x.Kurum ?? "-"} · VLAN: {x.Vlan ?? "-"}");
         if (x.Vip != null) sb.AppendLine($"- Yük dengeleyici: {x.Vip}{(x.VipUyeler is { Count: > 0 } u ? " · üyeler: " + string.Join(", ", u.Take(6)) : "")}");
         if (x.Etiketler is { Count: > 0 } et) sb.AppendLine($"- Etiketler: {string.Join(", ", et)}");
-        sb.AppendLine($"- Domain sınıfı: {(x.DomainSinif == "DMZ" ? "DMZ (domain'inde host / acc geçiyor — DMZ kabul edilir; Nessus DMZ asset'i eksik olabilir)" : x.DomainSinif is { } ds ? $"{ds} — iç ağ domaini; internetten erişim CİDDİ RİSKTİR, araştır" : "belirsiz (DMZ / core / test ifadesi yok)")}");
+        sb.AppendLine($"- DMZ sınıfı: {SinifMetin(x.DomainSinif, x.DmzKaynak)} · EPG: {x.Epg ?? "-"} (Nessus DMZ asset'i eksik olabilir; bu sınıf esastır)");
         sb.AppendLine($"- Nessus DMZ asset'inde: {(x.Dmz == true ? "evet" : x.Dmz == false ? "HAYIR" : "bilinmiyor")}{(x.DmzNot != null ? " (" + x.DmzNot + ")" : "")}");
         foreach (var e in exeAi) sb.AppendLine($"- Exe ön yorumu ({e.Exe}): {e.Ne} · {e.Kategori} · olası yanlış alarm: {e.YanlisAlarm} · {e.Aciklama}");
         sb.AppendLine($"- Farklı dış IP sayısı (kümülatif): {kaynakSay}; en çok oturum açanlar: {(kaynak.Count > 0 ? string.Join(", ", kaynak) : "kayıt yok")}");
@@ -203,7 +203,8 @@ sealed partial class DisErisimService
         hedefi iç ağ olan servisler (IP:port). Firewall'da izinli oturum = bağlantı dışarıdan başlatılmış; yalnız Carbon Black'te görülen ve süreci ajan / tünel olanlar
         (ör. Zscaler, VPN, EDR) çoğu zaman gerçek dış erişim değildir. "Nessus DMZ" = Tenable'daki DMZ asset'inde olup olmadığı; DMZ dışında internetten erişilen servis risklidir.
         Kurallar: Türkçe ve kısa cevap ver; YALNIZ aşağıdaki bağlamdaki veriye dayan, bağlamda olmayan bir şeyi biliyormuş gibi yazma ("bağlamda yok" de);
-        DMZ kararı domain'e göredir (domain'inde host / acc geçen segment DMZ'dir; Nessus asset'i eksik olabilir); CORE / TEST domaininde internetten erişilen servis ciddi risktir.
+        DMZ kararı: EPG adında DMZ geçen (en net), domain'inde host / acc geçen ya da 172.16 / 172.22 aralığındaki segment DMZ'dir (Nessus asset'i eksik olabilir);
+        CORE / TEST domaininde internetten erişilen servis ciddi risktir.
         ürün / exe tanımıyorsan uydurma; sayı verirken bağlamdaki sayıları kullan; gerekirse madde işareti kullan.
         """;
 
@@ -249,7 +250,7 @@ sealed partial class DisErisimService
         var sb = new StringBuilder();
         sb.AppendLine($"Son taranan gün: {D2(l.SonGun)} · kayıt {D2(l.IlkGun)} gününden beri · Nessus DMZ asset'i: {l.DmzBilgi ?? "bilinmiyor (" + l.DmzHata + ")"}");
         sb.AppendLine($"{(secim == null ? "Tüm liste" : "Kullanıcının ekranda süzdüğü liste")}: {sv.Count} servis, {sv.Select(x => x.Ip).Distinct().Count()} IP · son günde erişilen {sv.Count(SonGun)} · " +
-            $"DMZ dışı (domain ve Nessus) {sv.Count(x => x.DomainSinif != "DMZ" && x.Dmz != true)} · CORE / TEST domaininde {sv.Count(RiskliDomain)} · ERT'de uygulaması yok {sv.Count(x => x.Uygulama == null)} · yalnız Carbon Black {sv.Count(x => x.Kaynak == "CB")} · " +
+            $"DMZ dışı (EPG / domain / IP aralığı ve Nessus) {sv.Count(x => x.DomainSinif != "DMZ" && x.Dmz != true)} · CORE / TEST domaininde {sv.Count(RiskliDomain)} · ERT'de uygulaması yok {sv.Count(x => x.Uygulama == null)} · yalnız Carbon Black {sv.Count(x => x.Kaynak == "CB")} · " +
             $"firewall'da izinli {sv.Count(x => (x.Kaynak ?? "").Contains("FW"))} · son gün yalnız engellenen (ayrı liste) {l.Engel.Count}");
         lock (_aiKilit)
             if (_exeAi.Count > 0)
@@ -260,7 +261,7 @@ sealed partial class DisErisimService
         {
             string satir = $"{x.Ip}:{x.Port} | {x.Kaynak} | {(SonGun(x) ? $"{x.SonOturum ?? 0} / {x.SonDisIp ?? 0}" : "son günde yok")} | {x.SonEngel ?? 0} | {x.Toplam}, {x.Gun} gün | " +
                 $"{D2(x.Ilk)} – {D2(x.Son)} | {x.Uygulama ?? "ERT'de yok"} | {x.Segment ?? "-"} · {x.Kurum ?? "-"} | {x.Vip ?? "-"} | " +
-                $"{(x.DomainSinif == "DMZ" ? "DMZ (domain)" : x.DomainSinif ?? (x.Dmz == true ? "DMZ (Nessus)" : "DMZ DIŞI"))} | {string.Join(", ", ExeAdlari(x.Exe)).IfBos("-")} | {(x.Kural is { Length: > 60 } k ? k[..60] + "…" : x.Kural ?? "-")}";
+                $"{(x.DomainSinif == "DMZ" ? $"DMZ ({x.DmzKaynak})" : x.DomainSinif ?? (x.Dmz == true ? "DMZ (Nessus)" : "DMZ DIŞI"))} | {string.Join(", ", ExeAdlari(x.Exe)).IfBos("-")} | {(x.Kural is { Length: > 60 } k ? k[..60] + "…" : x.Kural ?? "-")}";
             if (sb.Length + satir.Length > max) { sb.AppendLine($"… (karakter sınırı: {sv.Count - yazilan} servis daha bağlama sığmadı; kullanıcıya süzgeçle listeyi daraltmasını önerebilirsin)"); break; }
             sb.AppendLine(satir); yazilan++;
         }

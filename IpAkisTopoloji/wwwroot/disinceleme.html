@@ -190,7 +190,7 @@ function servisKv(x) {
   if (!x) return "";
   const kv = (a, b) => b ? `<div>${a}</div><div>${b}</div>` : "";
   return `<div class="kv">${kv("Uygulama (ERT)", esc(x.uygulama ?? "ERT'de yok"))}${kv("Sunucu", esc(x.ertSunucu ?? x.sunucu ?? ""))}
-    ${kv("Segment · domain", esc([x.segment, x.kurum, x.domainSinif].filter(Boolean).join(" · ")))}
+    ${kv("Segment · domain", esc([x.segment, x.kurum].filter(Boolean).join(" · ")))}${kv("DMZ sınıfı", esc([x.domainSinif, x.dmzKaynak ? "dayanak: " + x.dmzKaynak : null, x.epg ? "EPG " + x.epg : null].filter(Boolean).join(" · ")))}
     ${kv("Nessus DMZ", x.dmz === false ? "asset'inde değil" : x.dmz ? "asset'inde" : "bilinmiyor")}${kv("VIP", esc(x.vip ?? ""))}
     ${kv("Kaynak", esc((x.kaynak ?? "").replace("FW", "firewall").replace("CB", "Carbon Black")))}
     ${kv("İlk / son görülme", `${tarih(x.ilk)} → ${tarih(x.son)}`)}${kv("Son gün", x.sonOturum != null ? `${fmt(x.sonOturum)} izinli oturum · ${fmt(x.sonDisIp)} dış IP${x.sonEngel ? ` · ${fmt(x.sonEngel)} engellenen` : ""}` : "")}

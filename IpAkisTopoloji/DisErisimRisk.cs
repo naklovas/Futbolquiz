@@ -104,19 +104,19 @@ sealed partial class DisErisimService
         var exeler = ExeAdlari(x.Exe).Select(ExeMetin).ToList();
         string kaynak = (x.Kaynak ?? "-").Replace("FW", "firewall").Replace("CB", "CarbonBlack");
         string nessus = x.Dmz == true ? "evet" : x.Dmz == false ? "hayır" : "bilinmiyor";
-        string dmz = x.DomainSinif == "DMZ" ? $"EVET (domain) · Nessus {nessus}" : x.DomainSinif is { } ds ? $"HAYIR — {ds} DOMAIN (iç ağ; dışarıdan erişim beklenmez) · Nessus {nessus}"
-            : x.Dmz == true ? "EVET (Nessus)" : $"HAYIR (domain DMZ değil, Nessus {nessus})";
+        string dmz = x.DomainSinif == "DMZ" ? $"EVET ({x.DmzKaynak}) · Nessus {nessus}" : x.DomainSinif is { } ds ? $"HAYIR — {ds} DOMAIN (iç ağ; dışarıdan erişim beklenmez) · Nessus {nessus}"
+            : x.Dmz == true ? "EVET (Nessus)" : $"HAYIR (EPG / domain / IP aralığı DMZ değil, Nessus {nessus})";
         string kural = x.Kural == null ? "-" : x.Kural.Length > 60 ? x.Kural[..60] + "…" : x.Kural;
         return $"{x.Ip}:{x.Port} | kaynak {kaynak} | son gün izinli oturum {Kaba(x.SonOturum)}, dış IP {Kaba(x.SonDisIp)} | engellenen {Kaba(x.SonEngel)} | " +
-            $"görüldüğü gün {x.Gun} | ERT: {x.Uygulama ?? "YOK"} | segment {x.Segment ?? "-"} · domain {x.Kurum ?? "-"} | VIP {x.Vip ?? "-"} | DMZ {dmz} | " +
+            $"görüldüğü gün {x.Gun} | ERT: {x.Uygulama ?? "YOK"} | segment {x.Segment ?? "-"} (EPG {x.Epg ?? "-"}) · domain {x.Kurum ?? "-"} | VIP {x.Vip ?? "-"} | DMZ {dmz} | " +
             $"exe {(exeler.Count > 0 ? string.Join(", ", exeler) : "-")} | kural {kural} | App-ID {x.FwUygulama ?? "-"}";
     }
     static string Imza(string satir) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(satir)))[..32];
 
     const string RiskYonerge = """
         Sen bir kurumsal ağ güvenliği uzmanısın (bankacılık). Aşağıdaki her satır, KAYNAĞI İNTERNET (public IP) olan bağlantılar almış bir iç servistir (IP:port).
-        DMZ KARARI DOMAIN'E GÖREDİR: domain'inde "host" ya da "acc" geçen segmentler DMZ'dir (satırda "DMZ EVET (domain)"); Nessus DMZ asset'i eksik olabilir,
-        Nessus "hayır" dese de domain DMZ ise DMZ kabul et. CORE ve TEST domainleri iç ağdır: buradaki bir servise internetten erişim CİDDİ RİSKTİR — en az "yuksek",
+        DMZ KARARI SATIRDAKİ "DMZ" ALANINA GÖREDİR: EPG adında DMZ geçen (en net), domain'inde "host" / "acc" geçen ya da 172.16 / 172.22 aralığındaki
+        segmentler DMZ'dir; Nessus DMZ asset'i eksik olabilir, Nessus "hayır" dese de satır "DMZ EVET" ise DMZ kabul et. CORE ve TEST domainleri iç ağdır: buradaki bir servise internetten erişim CİDDİ RİSKTİR — en az "yuksek",
         firewall'da izinli oturum varsa "kritik"; yalnız Carbon Black'te ajan / tünel süreciyle görünse bile gerekçede bunu belirt ve doğrulama öner.
         Her satır için risk seviyesi ver. Ölçüt:
         - kritik: gerçekten dışarıdan erişilebilir görünen (firewall'da izinli oturum var) VE yönetim / uzak erişim / veritabanı / dosya paylaşımı servisi
