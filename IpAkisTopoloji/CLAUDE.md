@@ -1154,6 +1154,12 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   `smHtml`: "📋 SM erişim talepleri" (hüküm: ✔ dış kaynaklı talep var / ⚠ iç kaynaklı / ✖ yok; A açık, B / C katlanır; ad eşleşmesi, DIŞ rozeti) — diserisim.html sağ panel
   (`st.smOnbellek`; panel ikinci kez çizilince yeniden uygulanır — yoksa "okunuyor…"da kalıyordu) ve disinceleme.html ayrıntı. Test: sahte REQUESTM1'de tuzaklar (10.1.9.99,
   aynı ad + başka IP elendi; sunucu KAYNAK talebi C'ye; adla yazılan "ad eşleşmesi"; iç kaynaklı 443 talebi DIŞ sayılmadı).
+  SERVİS YAYINI (kullanıcı: "servis artık kendisi çalışsın, her seferinde DB'ye kaydetsin"; "hangi profille publish olacak, net mi?"): launchSettings.json profilleri
+  (Deneme / Şimdi / Zamanlayıcı) yalnız VS F5 içindir, pakete girmez; servis exe'yi PARAMETRESİZ çalıştırır = Zamanlayici kipi (her gece CalismaSaati 02:30, eksik günler en çok
+  MaxGeriGun, her seferinde DB'ye yazar). Publish profili `DisErisimServisi/Properties/PublishProfiles/Servis.pubxml`: Release, win-x64, framework-dependent (.NET 9 runtime),
+  çıktı `bin\Yayin\Servis\` (`dotnet publish -p:PublishProfile=Servis` ya da VS Publish → Servis); projede appsettings varsa pakete kopyalanır (sunucudakini ezmeyin).
+  Kurulum sohbette verildi: sc.exe create DeltaFlowDisErisim … start= delayed-auto obj= <servis hesabı / gMSA$>, sc.exe failure … restart/60000 ×3, Integrated Security bağlantı,
+  hesaba DF_DIS_ERISIM* okuma / yazma + logs klasörüne yazma + "Log on as a service". net8 kopyasında profil denendi (exe + dll'ler + appsettings.json çıktı).
 - **Fiziksel envanter** (`FizikselEnvanter.cs`, `wwwroot/fiziksel.js`, sekme "Fiziksel envanter" `data-ui="fiziksel"`, `?fiziksel=1&kabin=&host=`;
   claude.ai sohbetindeki görev tanımı: "Bu kabin kapanırsa hangi uygulamalar etkilenir?"): veri doku DB'de HAZIR — NlyteCollector (nlyte OData →
   dbo.NlyteRaw) + `EXEC dbo.sp_KabinZincirYenile` doldurur; DeltaFlow YALNIZ OKUR (yazmaz, prosedürü çağırmaz). Betik kullanıcıda
