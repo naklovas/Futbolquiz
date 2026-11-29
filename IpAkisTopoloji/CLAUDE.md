@@ -53,6 +53,8 @@ topoloji çizer ve şirket içi AI'a etki analizi yaptırır. Canlıda IIS'te, W
 | `Ucmdb.cs` | UCMDB (Oracle, MFUCMDB.CDM_CONFIGURATION_DOCUMENT_1) web.config belgeleri: sunucu eşleşmesi, içerik (zip / gzip / düz) maskeli görüntüleme |
 | `WebConfigTarama.cs` | config taraması (`wwwroot/webconfig.html`, `partial UcmdbService`): web.config / applicationHost / machine / *.config; IP / segment / Nessus DMZ / tüm ağ; zafiyet göstergeleri (idunno, anticsrf, csrfsettings), http/https adresleri, exe, metin / regex araması, tanı, Excel |
 | `DisErisim.cs` | İnternetten erişilen servisler raporu (`wwwroot/diserisim.html`): DisErisimServisi'nin DF_DIS_ERISIM* tablolarını okur, envanterle zenginleştirir |
+| `DisErisimRisk.cs` | İnternetten erişilenler · AI risk taraması (satır satır, DF_DIS_ERISIM_AI_RISK), gece otomatik zamanlayıcı, alarm verisi |
+| `DisErisimInceleme.cs` | Dış erişim inceleme (`wwwroot/disinceleme.html`): incelemeye taşı, biriken notlar / durum / AI yorumları / görüşmeler (DF_DIS_ERISIM_INCELEME*) |
 | `DisErisimAi.cs` | İnternetten erişilenler · AI yorumu: exe'leri toplu (olası yanlış alarm mı) ve tek servis değerlendirmesi, mevcut `Ai:Url` bağlantısıyla |
 | `../DisErisimServisi/` | AYRI Windows servisi (repo kökünde): her gece önceki günün firewall + Carbon Black verisinden internetten erişilen iç servisleri DF_DIS_ERISIM*'e yazar |
 | `Yetki.cs` | İşlem + sayfa yetkileri (yazma, topoloji, dışa aktarma, toplu tahmin, TLS, fiziksel, açıklık taraması, erişim, işlev, etiket, eksik, imza, segment) — DokuPanel site kayıtları |
@@ -1092,6 +1094,44 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   sorular (ilki "🤖 Bu servisi değerlendir" → `DEGERLENDIR` tam metni gider, balonda kısa etiket: mesaj `etiket`), alttaki kutu Enter / Sor, "Yeni görüşme". Eski tek seferlik
   "AI ile değerlendir" kutusu (`aiBagla`, /api/diserisim/ai/servis) arayüzden KALKTI; uç duruyor (kullanılmıyor). Playwright: panel açılınca çubuk gizli, panelde 2 tur, kapanınca
   liste görüşmesi geri, yeniden açınca servis görüşmesi korunmuş.
+  DOMAIN BAZLI DMZ (kullanıcı: "risk değerlendirmesi domain bazlı olmalı: host / acc geçen domainler DMZ'dir; Nessus başka repolarda takip ediliyor olabilir (eksikleri DMZ
+  reposuna aldıracağım); core ve test olanlara dışarıdan erişim varsa risklidir, AI bunları araştırmalıdır"; sonra "Nessus'ta DMZ olarak işaretlenmemişleri görmeye devam
+  edelim, eski filtre kalsın"): `DeServis.DomainSinif` / `DeGun.DomainSinif` = `DomainSinifi(Kurum)`: `DisErisim:DmzDomainIfadeleri` (host, acc) → "DMZ", yoksa
+  `DisErisim:RiskliDomainIfadeleri` (core, test) → "CORE" / "TEST", yoksa null; `RiskliDomain(x)`. Sayfa: "DMZ (domain)" sütunu (DMZ / 🚨 CORE·TEST / domain belirsizse
+  Nessus'a göre; DMZ domaini olup Nessus asset'inde olmayana turuncu "Nessus asset'inde yok") + ESKİ "Nessus DMZ" sütunu AYRI (nessusHucre), süzgeçler "DMZ (domain)"
+  (core / test, DMZ dışı = core·test ya da domain DMZ değil ve Nessus dışı, DMZ'de, "DMZ domaini ama Nessus asset'inde yok", bilinmiyor) + ESKİ "Nessus DMZ" süzgeci;
+  kartlar "🚨 Core / test domaininde", ESKİ "⚠ Nessus'ta DMZ değil", "⚠ DMZ dışında"; Domain hücresinde sınıf rozeti; Excel DOMAIN SINIFI. AI bağlamları (servis, liste,
+  sohbet yönergesi) domain kuralını içerir.
+  AI RİSK TARAMASI + ALARM (`DisErisimRisk.cs`; kullanıcı: "AI satır satır baksın, çok çok riskli olanlar için alarm üretsin sayfanın en üstünde"; kararlar: kayıt DB,
+  çalışma "ikisi de" = gece otomatik + sayfadan elle): tablo DF_DIS_ERISIM_AI_RISK (`sql/dis_erisim_inceleme.sql`; IP + PORT, SEVIYE kritik | yuksek | orta | dusuk, PUAN,
+  GEREKCE, ONERI, IMZA, MODEL, TARIH). Satırlar: son `DisErisim:RiskGun`=7 günde görülenler; `RiskSatiri` (kaynak, sayılar kaba basamaklarla `Kaba`, ERT, segment ·
+  domain, VIP, DMZ (domain · Nessus), exe + AI ön yorumu, kural, App-ID) → IMZA = SHA256'nın ilk 32'si; IMZA değişmedikçe ve `RiskYenileGun`=30 geçmedikçe yeniden
+  SORULMAZ ("hepsi" ile tümü). Sıra: core / test, DMZ dışı, firewall'lı, çok dış IP; `RiskMaxSatir`=2000. CORE / TEST satırları TEK TEK araştırılır (yönerge +
+  `ServisBaglamAsync` — dış IP örnekleri dahil; gerekçe "(ayrıntılı araştırıldı)"), diğerleri `RiskPaket`=15'lik paketlerle JSON [{servis, seviye, puan, gerekce, oneri}];
+  `RiskYazAsync` MERGE, core / test'te seviye en az "yuksek" (puan ≥ 70, gerekçe başına not). Yönerge: DMZ kararı domain'e göre; kritik = firewall'da izinli + yönetim /
+  uzak erişim / DB / paylaşım portu (DMZ dışı) ya da core / test'te izinli dış erişim; düşük = DMZ'de beklenen yayın ya da yalnız CB'de ajan / tünel. İş tek (`RiskIs`,
+  durum: toplam / biten / mesaj / başlatan). Uçlar: GET `/api/diserisim/ai/risk` (durum + tüm riskler; tablo yoksa `tabloHata`), POST `/api/diserisim/ai/risk/baslat?hepsi=&kaynak=`.
+  OTOMATİK: `DisErisimRiskZamanlayici` (DeltaFlow içinde hosted service; `DisErisim:RiskOtomatik`=true, `RiskKontrolDakika`=15): DF_DIS_ERISIM_CALISMA'da yeni "tamam"
+  BITIS görünce başlatır (IIS havuzu uykudaysa ilk istekte uyanınca); ayrıca DisErisimServisi gece taraması bitince `DisErisim:DeltaFlowUrl` doluysa
+  POST …/api/diserisim/ai/risk/baslat?kaynak=servis (servis hesabının Windows kimliği, UseDefaultCredentials; `DeltaFlowIgnoreSsl`; hata yalnız log). Sayfa: EN ÜSTTE
+  alarm bandı (`#alarm`, `alarmCiz`): KRİTİK ve incelemede Risk kabul / Yanlış alarm / Kapatıldı yapılmamış servisler (ilk 8 + "N tane daha", "+ N yüksek riskliyi de göster"),
+  satırda servis + rozet, uygulama / segment / domain, gerekçe + öneri, "🔎 İncelemeye taşı" ya da "🔎 <durum> ↗"; tarama durumu / ilerleme, "↻ Risk taraması",
+  "Tümünü yeniden değerlendir"; kritik yoksa "🛡 kritik risk yok". "AI risk" sütunu (rozet + puan, ipucunda gerekçe / öneri), "AI risk" süzgeci, sıralama; sağ panelde AI risk satırı.
+  İNCELEME (`DisErisimInceleme.cs`, `wwwroot/disinceleme.html` AYRI SAYFA; kullanıcı: "dış erişim inceleme ekranı yap, incelemeye taşı dediklerim orada biriksin,
+  AI yorumları vs gitsin"): DF_DIS_ERISIM_INCELEME (IP + PORT tekil, DURUM Açık | İnceleniyor | Risk kabul | Yanlış alarm | Kapatıldı, BASLIK, SERVIS_OZET JSON,
+  EKLEYEN / EKLEME, GUNCELLEYEN / GUNCELLEME) + DF_DIS_ERISIM_INCELEME_OLAY (INCELEME_ID, TARIH, KULLANICI, TUR tasindi | not | durum | ai-risk | ai-exe | gorusme,
+  METIN; görüşme JSON [{rol, metin}]). POST `/api/diserisim/inceleme {ip, port, not, gorusme}` (`TasiAsync`: MERGE; kapalı kayıt yeniden "Açık"; olaylar: taşındı (+ not),
+  AI risk (`RiskMetin`), exe yorumu (aynı AI metni ikinci kez yazılmaz), o servisle yapılan görüşme), GET `/api/diserisim/inceleme` (liste + olay sayısı, son not, son olay),
+  GET `/api/diserisim/inceleme/{id}` (kayıt, olaylar, `tasindigindaki` servis JSON, `simdi` güncel servis, risk, durumlar), POST `…/{id}/olay {not, durum, gorusme}`
+  (kullanıcı adı ctx.User). AI görüşmesi `DeSohbetIstek.IncelemeId` → bağlama `IncelemeBaglamAsync` (servis listede yoksa taşındığı andaki bilgi + son 30 olay, görüşmeler kısaltılır).
+  Tablo yoksa (208) hata "sql/dis_erisim_inceleme.sql betiğini çalıştırın". diserisim.html: başlıkta "🔎 Dış erişim inceleme (N açık) ↗", sağ panelde "🔎 İncelemeye taşı"
+  (prompt ile not; o servisin `st.gorusme` görüşmesi gider) ya da "🔎 İncelemede · durum ↗" + "+ incelemeye ekle", Servis hücresinde "🔎 durum" rozeti, `?ac=ip:port`
+  derin bağlantı. disinceleme.html: durum kartları (tümü / açık (kapatılmamış) / her durum), arama + durum süzgeci, tablo (servis + başlık, durum, AI risk, son not, geçmiş
+  sayısı, taşıyan, son güncelleme), sağ panel (`?id=`): durum seçici + not + Kaydet, AI risk değerlendirmesi, "🤖 AI ile görüş" (bağlam: servis + incelemedeki notlar;
+  hazır sorular; HER SORU-CEVAP geçmişe "gorusme" olayı olarak yazılır), Geçmiş (yeniden eskiye, türüne göre renkli; görüşmeler balonlu), servis bilgisi (güncel ya da taşındığı
+  andaki), "raporda aç ↗" / "IP topolojisi ↗". Test: docker SQL'de betik iki kez çalıştı (IF OBJECT_ID), sahte AI ile risk (core tek tek araştırıldı, değişmeyenler ikinci
+  turda sorulmadı), taşı (iki kez → aynı kayıt, AI yorumu tekrar yazılmadı), not + durum, görüşme kaydı; Playwright ile iki sayfa. Bulunan / düzeltilen: ham dize yönergenin
+  son satırı ilk servis satırına yapışıyordu (ilk satır AI'a kayboluyordu) → AppendLine; aynı hata ServisYonerge'de.
 - **Fiziksel envanter** (`FizikselEnvanter.cs`, `wwwroot/fiziksel.js`, sekme "Fiziksel envanter" `data-ui="fiziksel"`, `?fiziksel=1&kabin=&host=`;
   claude.ai sohbetindeki görev tanımı: "Bu kabin kapanırsa hangi uygulamalar etkilenir?"): veri doku DB'de HAZIR — NlyteCollector (nlyte OData →
   dbo.NlyteRaw) + `EXEC dbo.sp_KabinZincirYenile` doldurur; DeltaFlow YALNIZ OKUR (yazmaz, prosedürü çağırmaz). Betik kullanıcıda

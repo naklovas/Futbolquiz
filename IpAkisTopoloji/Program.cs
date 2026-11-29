@@ -46,6 +46,7 @@ builder.Services.AddSingleton<ServisImzaService>();
 builder.Services.AddSingleton<NessusService>();
 builder.Services.AddSingleton<UcmdbService>();
 builder.Services.AddSingleton<DisErisimService>();
+builder.Services.AddHostedService<DisErisimRiskZamanlayici>();   // yeni gece taraması → AI risk taraması (DisErisim:RiskOtomatik)
 builder.Services.AddSingleton<FizikselService>();
 builder.Services.AddSingleton<ZafiyetService>();
 builder.Services.AddSingleton<BirimService>();
@@ -1283,6 +1284,37 @@ app.MapPost("/api/diserisim/ai/sohbet", async (DeSohbetIstek req, DisErisimServi
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
     catch (HttpRequestException ex) { return Results.BadRequest(new { error = ex.Message }); }
     catch (TaskCanceledException) when (!ct.IsCancellationRequested) { return Results.BadRequest(new { error = "AI servisi zaman aşımına uğradı (Ai:TimeoutMinutes)." }); }
+    catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
+});
+// AI risk taraması (DisErisimRisk.cs) + inceleme (DisErisimInceleme.cs; sql/dis_erisim_inceleme.sql)
+app.MapGet("/api/diserisim/ai/risk", async (DisErisimService d, CancellationToken ct) => Results.Ok(await d.RiskDurumAsync(ct)));
+app.MapPost("/api/diserisim/ai/risk/baslat", (bool? hepsi, string? kaynak, HttpContext ctx, DisErisimService d) =>
+{
+    try { return Results.Ok(new { basladi = d.RiskBaslat(hepsi == true, $"{(kaynak == "servis" ? "DisErisimServisi" : "elle")} · {ctx.User?.Identity?.Name ?? "?"}") }); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+});
+app.MapGet("/api/diserisim/inceleme", async (DisErisimService d, CancellationToken ct) =>
+{
+    try { return Results.Ok(new { satirlar = await d.IncelemelerAsync(ct), durumlar = DisErisimService.IncelemeDurumlari }); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+    catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
+});
+app.MapGet("/api/diserisim/inceleme/{id:int}", async (int id, DisErisimService d, CancellationToken ct) =>
+{
+    try { return Results.Ok(await d.IncelemeAsync(id, ct)); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+    catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
+});
+app.MapPost("/api/diserisim/inceleme", async (DeTasiIstek req, HttpContext ctx, DisErisimService d, CancellationToken ct) =>
+{
+    try { return Results.Ok(new { id = await d.TasiAsync(req, ctx.User?.Identity?.Name ?? "?", ct) }); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+    catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
+});
+app.MapPost("/api/diserisim/inceleme/{id:int}/olay", async (int id, DeOlayIstek req, HttpContext ctx, DisErisimService d, CancellationToken ct) =>
+{
+    try { await d.OlayEkleAsync(id, req, ctx.User?.Identity?.Name ?? "?", ct); return Results.Ok(new { ok = true }); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
     catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
 });
 app.MapGet("/api/diserisim/excel", async (HttpContext ctx, IConfiguration cfg, DisErisimService d, CancellationToken ct) =>

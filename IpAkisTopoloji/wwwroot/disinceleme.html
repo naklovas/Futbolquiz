@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeltaFlow · dış erişim inceleme</title>
+<link rel="icon" href="deltaflow.svg">
+<script>
+  try { const t = localStorage.getItem("deltaflow.theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}
+</script>
+<!--
+  Dış erişim inceleme (DisErisimInceleme.cs, /api/diserisim/inceleme*): "İnternetten erişilen servisler" sayfasında "İncelemeye taşı" denen servisler.
+  Biriken geçmiş (taşındı, not, durum, AI risk / exe yorumu, AI görüşmeleri), durum takibi ve inceleme bağlamıyla AI görüşmesi (her soru-cevap geçmişe yazılır).
+-->
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --text: #1d2330; --muted: #677084; --line: #dde1e8;
+    --in: #2f6fd6; --in-soft: #e5eefc; --ok: #2e8b57; --err: #c8353a; --warn: #b7791f; --yeni: #6b3fa0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14171d; --panel: #1c2028; --text: #e4e7ec; --muted: #9098a8; --line: #2d333e;
+      --in: #6ea0f0; --in-soft: #1f2d45; --ok: #5cc28a; --err: #ef6b6f; --warn: #e0b050; --yeni: #b48ce6;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14171d; --panel: #1c2028; --text: #e4e7ec; --muted: #9098a8; --line: #2d333e;
+    --in: #6ea0f0; --in-soft: #1f2d45; --ok: #5cc28a; --err: #ef6b6f; --warn: #e0b050; --yeni: #b48ce6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  header img { width: 30px; height: 30px; }
+  header h1 { margin: 0; font-size: 17px; }
+  header > div:nth-child(2) { min-width: 0; flex: 1 1 400px; }
+  header .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header a { color: var(--muted); text-decoration: none; font-size: 13px; }
+  header a:hover { color: var(--in); }
+  #me { font-size: 12.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; }
+  main { padding: 10px 16px 16px; max-width: 2200px; margin: 0 auto; display: grid; gap: 10px; }
+  main > * { min-width: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .sub { color: var(--muted); font-size: 12.5px; }
+  input, select, button, textarea { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  button { cursor: pointer; } button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--in); border-color: var(--in); color: #fff; font-weight: 600; }
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .tools .sp { flex: 1; }
+  .stats { display: flex; gap: 10px; flex-wrap: wrap; }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; min-width: 130px; background: var(--bg); cursor: pointer; }
+  .stat.on { border-color: var(--in); box-shadow: 0 0 0 1px var(--in) inset; }
+  .stat b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+  .grid { border: 1px solid var(--line); border-radius: 10px; overflow: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th { position: sticky; top: 0; background: var(--bg); color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); z-index: 1; white-space: nowrap; }
+  td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr[data-id] { cursor: pointer; } tr:hover td { background: var(--in-soft); } tr.sec td { background: var(--in-soft); }
+  .mono { font-family: Consolas, ui-monospace, monospace; }
+  .small { font-size: 12px; } .muted { color: var(--muted); } .err { color: var(--err); }
+  .empty { padding: 40px; text-align: center; color: var(--muted); }
+  .d { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 6px; border: 1px solid var(--line); white-space: nowrap; }
+  .d.Açık { color: var(--err); border-color: var(--err); } .d.İnceleniyor { color: var(--warn); border-color: var(--warn); }
+  .d.Risk { color: var(--yeni); border-color: var(--yeni); } .d.Yanlış, .d.Kapatıldı { color: var(--ok); border-color: var(--ok); }
+  .rs { display: inline-block; font-size: 10.5px; font-weight: 700; border-radius: 4px; padding: 0 6px; border: 1px solid var(--line); white-space: nowrap; }
+  .rs.kritik { background: var(--err); border-color: var(--err); color: #fff; } .rs.yuksek { color: var(--err); border-color: var(--err); }
+  .rs.orta { color: var(--warn); border-color: var(--warn); } .rs.dusuk { color: var(--muted); }
+  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--in); border-radius: 50%; animation: sp 0.8s linear infinite; vertical-align: -2px; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(820px, 96vw); background: var(--panel); border-left: 1px solid var(--line); box-shadow: -10px 0 30px rgba(0,0,0,.18);
+    z-index: 40; display: flex; flex-direction: column; }
+  .dhead { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: flex-start; }
+  .dhead h2 { margin: 0; font-size: 16px; }
+  .dbody { padding: 12px 16px 24px; overflow: auto; flex: 1; display: grid; gap: 14px; align-content: start; }
+  .kv { display: grid; grid-template-columns: 170px 1fr; gap: 4px 12px; font-size: 13px; }
+  .kv div:nth-child(odd) { color: var(--muted); }
+  h3 { margin: 0 0 6px; font-size: 13.5px; }
+  .kutu { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); padding: 10px 12px; display: grid; gap: 8px; }
+  .zaman { display: grid; gap: 8px; }
+  .olay { border-left: 3px solid var(--line); padding: 2px 0 2px 10px; }
+  .olay .ust { font-size: 12px; color: var(--muted); }
+  .olay .m { white-space: pre-wrap; font-size: 13px; }
+  .olay.not { border-color: var(--in); } .olay.durum { border-color: var(--warn); } .olay.ai-risk { border-color: var(--err); } .olay.ai-exe { border-color: var(--yeni); }
+  .olay.gorusme { border-color: var(--ok); } .olay.tasindi { border-color: var(--muted); }
+  .sMsj { max-width: 92%; padding: 7px 10px; border-radius: 10px; white-space: pre-wrap; font-size: 13px; line-height: 1.5; }
+  .sMsj.user { justify-self: end; background: var(--in); color: #fff; border-bottom-right-radius: 3px; }
+  .sMsj.assistant { justify-self: start; background: var(--panel); border: 1px solid var(--line); border-bottom-left-radius: 3px; }
+  .sMsj.hata { justify-self: start; color: var(--err); border: 1px solid var(--err); }
+  .akis { display: grid; gap: 6px; }
+  .oneri { display: flex; gap: 6px; flex-wrap: wrap; } .oneri button { font-size: 12.5px; padding: 4px 10px; border-radius: 999px; }
+  .gir { display: flex; gap: 8px; align-items: flex-end; }
+  .gir textarea { flex: 1; min-height: 34px; max-height: 140px; resize: vertical; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <img src="deltaflow.svg" alt="">
+  <div><h1>Dış erişim inceleme</h1>
+    <div class="sub">"İnternetten erişilen servisler" sayfasında incelemeye taşınanlar · notlar, durum, AI risk / exe yorumları ve AI görüşmeleri burada birikir</div></div>
+  <a href="diserisim.html">← İnternetten erişilenler</a>
+  <a href="./">← DeltaFlow</a>
+  <span id="me"></span>
+</header>
+<main>
+  <section class="panel">
+    <div class="stats" id="stats"></div>
+  </section>
+  <section class="panel">
+    <div class="tools" style="margin-bottom:10px">
+      <input type="search" id="q" placeholder="süz: IP, port, uygulama, sunucu, not…" style="min-width:240px;flex:1">
+      <select id="durum"><option value="">tüm durumlar</option><option value="acik">açık olanlar (kapatılmamış)</option></select>
+      <span class="sp"></span><span class="sub" id="bilgi"></span>
+    </div>
+    <div class="grid" id="ana"><table><thead><tr><th>Servis</th><th>Durum</th><th>AI risk</th><th>Son not</th><th>Geçmiş</th><th>Taşıyan</th><th>Son güncelleme</th></tr></thead><tbody id="body"><tr><td colspan="7" class="empty"><span class="spinner"></span> Yükleniyor…</td></tr></tbody></table></div>
+  </section>
+</main>
+
+<aside class="drawer" id="drawer" hidden>
+  <div class="dhead"><div style="flex:1"><h2 id="dBaslik"></h2><div class="sub" id="dAlt"></div></div><button type="button" id="dKapat">✕</button></div>
+  <div class="dbody" id="dGovde"></div>
+</aside>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = n => n == null ? "" : Number(n).toLocaleString("tr-TR");
+const tarih = d => d ? new Date(d).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+const st = { satirlar: [], durumlar: [], risk: {}, secili: null, detay: null, sohbet: {}, kart: "" };
+const KAPALI = ["Risk kabul", "Yanlış alarm", "Kapatıldı"];
+const RISK_AD = { kritik: "KRİTİK", yuksek: "yüksek", orta: "orta", dusuk: "düşük" };
+const TUR_AD = { tasindi: "📥 taşındı", not: "📝 not", durum: "🔁 durum", "ai-risk": "🚨 AI risk", "ai-exe": "🤖 exe yorumu (AI)", gorusme: "💬 AI görüşmesi" };
+const durumRozet = d => `<span class="d ${esc(d.split(" ")[0])}">${esc(d)}</span>`;
+const riskRozet = r => r ? `<span class="rs ${r.seviye}" title="${esc(r.gerekce ?? "")}">${RISK_AD[r.seviye] ?? r.seviye}${r.puan != null ? " · " + r.puan : ""}</span>` : `<span class="muted small">—</span>`;
+
+async function getJson(url, opt) {
+  const r = await fetch(url, opt);
+  const b = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+  if (r.status === 404) throw new Error("Sunucudaki DeltaFlow sürümünde inceleme yok (DLL güncel değil).");
+  if (r.status === 403) throw new Error(b.error || "Yetkiniz yok.");
+  if (!r.ok) throw new Error(b.error || `HTTP ${r.status}`);
+  return b;
+}
+const post = (url, govde) => getJson(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(govde) });
+
+async function yukle() {
+  try {
+    const d = await getJson("api/diserisim/inceleme");
+    st.satirlar = d.satirlar; st.durumlar = d.durumlar;
+  } catch (e) { $("#body").innerHTML = `<tr><td colspan="7" class="empty err">${esc(e.message)}</td></tr>`; return; }
+  try { const r = await getJson("api/diserisim/ai/risk"); st.risk = Object.fromEntries((r.riskler ?? []).map(k => [`${k.ip}:${k.port}`, k])); } catch { st.risk = {}; }
+  $("#durum").innerHTML = `<option value="">tüm durumlar</option><option value="acik">açık olanlar (kapatılmamış)</option>` + st.durumlar.map(d => `<option>${esc(d)}</option>`).join("");
+  $("#durum").value = st.kart;
+  ciz();
+}
+function ciz() {
+  const say = d => st.satirlar.filter(s => s.durum === d).length;
+  $("#stats").innerHTML = [["", "tümü", st.satirlar.length], ["acik", "açık (kapatılmamış)", st.satirlar.filter(s => !KAPALI.includes(s.durum)).length],
+    ...st.durumlar.map(d => [d, d, say(d)])].map(([k, ad, n]) => `<div class="stat ${st.kart === k ? "on" : ""}" data-k="${esc(k)}"><b>${fmt(n)}</b><span>${esc(ad)}</span></div>`).join("");
+  const q = $("#q").value.trim().toLocaleLowerCase("tr"), du = $("#durum").value;
+  const l = st.satirlar.filter(s => (!du || (du === "acik" ? !KAPALI.includes(s.durum) : s.durum === du))
+    && (!q || [s.ip, `${s.ip}:${s.port}`, s.port, s.baslik, s.sonNot, s.ekleyen, s.durum].some(v => String(v ?? "").toLocaleLowerCase("tr").includes(q))));
+  $("#bilgi").textContent = `${fmt(l.length)} / ${fmt(st.satirlar.length)} kayıt`;
+  $("#body").innerHTML = l.length ? l.map(s => `<tr data-id="${s.id}" class="${st.secili === s.id ? "sec" : ""}">
+      <td><span class="mono"><b>${esc(s.ip)}</b>:${s.port}</span><div class="small muted">${esc(s.baslik ?? "")}</div></td>
+      <td>${durumRozet(s.durum)}</td><td>${riskRozet(st.risk[`${s.ip}:${s.port}`])}</td>
+      <td class="small" style="max-width:420px">${esc((s.sonNot ?? "").slice(0, 220))}</td>
+      <td class="small">${fmt(s.olaySayisi)} kayıt</td>
+      <td class="small">${esc(s.ekleyen ?? "")}<div class="muted">${tarih(s.ekleme)}</div></td>
+      <td class="small">${esc(s.guncelleyen ?? "")}<div class="muted">${tarih(s.sonOlay ?? s.guncelleme)}</div></td></tr>`).join("")
+    : `<tr><td colspan="7" class="empty">${st.satirlar.length ? "Süzgece uyan kayıt yok." : "Henüz incelemeye taşınan servis yok — \"İnternetten erişilen servisler\" sayfasında satırı açıp \"🔎 İncelemeye taşı\" deyin."}</td></tr>`;
+}
+$("#stats").addEventListener("click", e => { const k = e.target.closest("[data-k]"); if (!k) return; st.kart = k.dataset.k; $("#durum").value = st.kart; ciz(); });
+$("#q").addEventListener("input", ciz);
+$("#durum").addEventListener("change", () => { st.kart = $("#durum").value; ciz(); });
+$("#body").addEventListener("click", e => { const tr = e.target.closest("tr[data-id]"); if (tr) ac(+tr.dataset.id); });
+
+// ---- ayrıntı (sağ panel) ----
+async function ac(id) {
+  st.secili = id; ciz();
+  $("#drawer").hidden = false;
+  history.replaceState(null, "", "?id=" + id);
+  if (st.detay?.inceleme?.id !== id) $("#dGovde").innerHTML = `<div><span class="spinner"></span> Yükleniyor…</div>`;
+  try { st.detay = await getJson(`api/diserisim/inceleme/${id}`); }
+  catch (e) { $("#dGovde").innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  if (st.secili !== id) return;
+  detayCiz();
+}
+function servisKv(x) {
+  if (!x) return "";
+  const kv = (a, b) => b ? `<div>${a}</div><div>${b}</div>` : "";
+  return `<div class="kv">${kv("Uygulama (ERT)", esc(x.uygulama ?? "ERT'de yok"))}${kv("Sunucu", esc(x.ertSunucu ?? x.sunucu ?? ""))}
+    ${kv("Segment · domain", esc([x.segment, x.kurum, x.domainSinif].filter(Boolean).join(" · ")))}
+    ${kv("Nessus DMZ", x.dmz === false ? "asset'inde değil" : x.dmz ? "asset'inde" : "bilinmiyor")}${kv("VIP", esc(x.vip ?? ""))}
+    ${kv("Kaynak", esc((x.kaynak ?? "").replace("FW", "firewall").replace("CB", "Carbon Black")))}
+    ${kv("İlk / son görülme", `${tarih(x.ilk)} → ${tarih(x.son)}`)}${kv("Son gün", x.sonOturum != null ? `${fmt(x.sonOturum)} izinli oturum · ${fmt(x.sonDisIp)} dış IP${x.sonEngel ? ` · ${fmt(x.sonEngel)} engellenen` : ""}` : "")}
+    ${kv("Firewall kuralı", esc(x.kural ?? ""))}${kv("Karşılayan süreç", x.exe ? `<span class="mono small">${esc(x.exe)}</span>` : "")}</div>`;
+}
+function olayHtml(o) {
+  let m = esc(o.metin ?? "");
+  if (o.tur === "gorusme") {
+    try { const l = JSON.parse(o.metin); m = `<div class="akis">${l.map(x => `<div class="sMsj ${x.rol === "user" ? "user" : "assistant"}">${esc(x.metin)}</div>`).join("")}</div>`; } catch { }
+  }
+  return `<div class="olay ${esc(o.tur)}"><div class="ust">${TUR_AD[o.tur] ?? esc(o.tur)} · ${esc(o.kullanici ?? "")} · ${tarih(o.tarih)}</div><div class="m">${m}</div></div>`;
+}
+const ONERI = ["Geçmişe göre şu an ne durumdayız, ne eksik?", "Bu servis gerçekten internetten erişilebilir mi, nasıl doğrularım?", "Kime / hangi ekibe sormalıyım, ne sormalıyım?", "Kapatmak için ne yapılmalı?"];
+function detayCiz() {
+  const d = st.detay, i = d.inceleme, x = d.simdi ?? d.tasindigindaki;
+  $("#dBaslik").innerHTML = `<span class="mono">${esc(i.ip)}:${i.port}</span> ${durumRozet(i.durum)} ${d.risk ? riskRozet(d.risk) : ""}`;
+  $("#dAlt").textContent = i.baslik ?? "";
+  const s = st.sohbet[i.id] ??= { mesajlar: [] };
+  $("#dGovde").innerHTML = `
+    <div class="kutu"><div class="tools"><b>Durum</b><select id="dDurum">${d.durumlar.map(v => `<option ${v === i.durum ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
+        <span class="sp"></span><a class="small" href="diserisim.html?ac=${encodeURIComponent(i.ip + ":" + i.port)}" target="_blank" rel="noopener">raporda aç ↗</a>
+        <a class="small" href="./?ip=${encodeURIComponent(i.ip)}" target="_blank" rel="noopener">IP topolojisi ↗</a></div>
+      <textarea id="dNot" rows="3" placeholder="Not ekle: kime soruldu, ne cevap geldi, alınan karar…"></textarea>
+      <div class="tools"><button type="button" class="primary" id="dKaydet">Kaydet</button><span class="sub">Not ve / veya durum değişikliği geçmişe yazılır (adınızla).</span><span class="err" id="dHata"></span></div></div>
+    ${d.risk ? `<div><h3>AI risk değerlendirmesi</h3>${riskRozet(d.risk)} ${esc(d.risk.gerekce ?? "")}${d.risk.oneri ? `<div class="small"><b>Öneri:</b> ${esc(d.risk.oneri)}</div>` : ""}<div class="sub">${esc(d.risk.model ?? "")} · ${tarih(d.risk.tarih)}</div></div>` : ""}
+    <div class="kutu"><div class="tools"><b>🤖 AI ile görüş</b><span class="sub">bağlam: bu servis + incelemedeki tüm notlar ve kararlar · her soru-cevap geçmişe yazılır</span></div>
+      <div class="akis" id="dAkis">${s.mesajlar.map(m => `<div class="sMsj ${m.hata ? "hata" : m.rol}">${esc(m.metin)}</div>`).join("")}${s.bekliyor ? `<div class="sMsj assistant"><span class="spinner"></span> AI düşünüyor…</div>` : ""}</div>
+      ${s.mesajlar.length ? "" : `<div class="oneri">${ONERI.map(o => `<button type="button" data-oneri="${esc(o)}">${esc(o)}</button>`).join("")}</div>`}
+      <div class="gir"><textarea id="dSoru" rows="1" placeholder="AI'a sor… (Enter: gönder · Shift+Enter: yeni satır)"></textarea><button type="button" class="primary" id="dSor" ${s.bekliyor ? "disabled" : ""}>Sor</button></div></div>
+    <div><h3>Geçmiş (${fmt(d.olaylar.length)})</h3><div class="zaman">${[...d.olaylar].reverse().map(olayHtml).join("") || `<div class="sub">Kayıt yok.</div>`}</div></div>
+    <div><h3>Servis bilgisi ${d.simdi ? `<span class="sub">(güncel)</span>` : `<span class="sub">(taşındığı andaki — servis şu an raporda yok)</span>`}</h3>${servisKv(x)}</div>`;
+}
+async function kaydet() {
+  const i = st.detay.inceleme, not = $("#dNot").value.trim(), durum = $("#dDurum").value;
+  if (!not && durum === i.durum) { $("#dHata").textContent = "Not yazın ya da durumu değiştirin."; return; }
+  $("#dKaydet").disabled = true;
+  try { await post(`api/diserisim/inceleme/${i.id}/olay`, { not, durum }); }
+  catch (e) { $("#dHata").textContent = e.message; $("#dKaydet").disabled = false; return; }
+  await yukle(); await ac(i.id);
+}
+// AI görüşmesi: inceleme bağlamıyla (POST api/diserisim/ai/sohbet {ip, port, incelemeId}); her soru-cevap çifti geçmişe "gorusme" olarak yazılır
+async function sor(metin) {
+  const i = st.detay.inceleme, s = st.sohbet[i.id] ??= { mesajlar: [] };
+  metin = (metin ?? $("#dSoru").value).trim(); if (!metin || s.bekliyor) return;
+  s.mesajlar.push({ rol: "user", metin }); s.bekliyor = true; detayCiz();
+  let cevap = null;
+  try {
+    const j = await post("api/diserisim/ai/sohbet", { ip: i.ip, port: i.port, incelemeId: i.id, mesajlar: s.mesajlar.filter(m => !m.hata).map(m => ({ rol: m.rol, metin: m.metin })) });
+    cevap = j.cevap; s.mesajlar.push({ rol: "assistant", metin: cevap });
+  } catch (e) { s.mesajlar.push({ hata: true, metin: "AI cevap veremedi: " + e.message }); }
+  s.bekliyor = false;
+  if (cevap) try { await post(`api/diserisim/inceleme/${i.id}/olay`, { gorusme: [{ rol: "user", metin }, { rol: "assistant", metin: cevap }] }); } catch { }
+  if (st.secili === i.id) { await ac(i.id); yukle(); }
+}
+$("#dGovde").addEventListener("click", e => {
+  if (e.target.closest("#dKaydet")) { kaydet(); return; }
+  if (e.target.closest("#dSor")) { sor(); return; }
+  const o = e.target.closest("[data-oneri]"); if (o) sor(o.dataset.oneri);
+});
+$("#dGovde").addEventListener("keydown", e => { if (e.target.id === "dSoru" && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sor(); } });
+$("#dKapat").addEventListener("click", () => { $("#drawer").hidden = true; st.secili = null; history.replaceState(null, "", location.pathname); ciz(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#drawer").hidden && !["TEXTAREA", "INPUT", "SELECT"].includes(document.activeElement?.tagName)) $("#dKapat").click(); });
+
+async function acilis() {
+  const me = await fetch("api/me").then(r => r.ok ? r.json() : null).catch(() => null);
+  if (me?.name) $("#me").textContent = "👤 " + me.name;
+  if (me?.yetki?.diserisim === false) { $("#body").innerHTML = `<tr><td colspan="7" class="empty err">🔒 Bu sayfa için yetkiniz yok — Yetki DokuPanel'den verilir.</td></tr>`; return; }
+  await yukle();
+  const id = +new URLSearchParams(location.search).get("id");
+  if (id) ac(id);
+}
+acilis();
+</script>
+</body>
+</html>

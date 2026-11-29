@@ -51,6 +51,26 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
         if (ilk > dun) { log.LogInformation("Taranacak gün yok: son başarılı tarama {Son:dd.MM.yyyy} gününü kapsıyor (yeniden taramak için --tarih=yyyy-aa-gg).", son?.AddDays(-1)); return; }
         log.LogInformation("Taranacak gün(ler): {Ilk:dd.MM.yyyy} – {Dun:dd.MM.yyyy}", ilk, dun);
         for (var g = ilk; g <= dun; g = g.AddDays(1)) await GunuTaraAsync(g, false, ct);
+        await DeltaFlowTetikleAsync(ct);
+    }
+
+    // İsteğe bağlı: gece taraması bitince DeltaFlow'a AI risk taramasını başlattırır (DisErisim:DeltaFlowUrl, ör. "https://<deltaflow-adresi>/").
+    // Servis hesabının Windows kimliğiyle gider (DeltaFlow'da "İnternetten erişilen servisler" sayfa yetkisi gerekir). Ayar boşsa ya da
+    // ulaşılamazsa yalnız log; DeltaFlow kendi zamanlayıcısıyla da (DisErisim:RiskOtomatik) yeni taramayı fark edip başlatır.
+    async Task DeltaFlowTetikleAsync(CancellationToken ct)
+    {
+        if (D["DeltaFlowUrl"] is not { Length: > 0 } url) return;
+        try
+        {
+            var h = new HttpClientHandler { UseDefaultCredentials = true };
+            if (D.GetValue("DeltaFlowIgnoreSsl", false)) h.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+            using var http = new HttpClient(h) { Timeout = TimeSpan.FromSeconds(60) };
+            using var r = await http.PostAsync(url.TrimEnd('/') + "/api/diserisim/ai/risk/baslat?kaynak=servis", null, ct);
+            string b = await r.Content.ReadAsStringAsync(ct);
+            if (r.IsSuccessStatusCode) log.LogInformation("DeltaFlow AI risk taraması tetiklendi: {B}", b.Length > 200 ? b[..200] : b);
+            else log.LogWarning("DeltaFlow AI risk taraması tetiklenemedi: HTTP {K} {B}", (int)r.StatusCode, b.Length > 200 ? b[..200] : b);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning("DeltaFlow AI risk taraması tetiklenemedi: {H}", ex.Message); }
     }
 
     public async Task GunuTaraAsync(DateTime gun, bool deneme, CancellationToken ct)

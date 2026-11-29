@@ -13,7 +13,8 @@ using System.Text.Json;
 record DeExeAi(string Exe, string? Ne, string? Kategori, string? YanlisAlarm, string? Aciklama, DateTime Zaman);
 record DeSohbetMesaj(string Rol, string Metin);
 // Ip + Port verilirse o servis bağlamı; yoksa Servisler ("ip:port", sayfadaki süzülmüş liste) ya da tüm liste
-record DeSohbetIstek(string? Ip, int? Port, List<string>? Servisler, List<DeSohbetMesaj> Mesajlar);
+// IncelemeId: inceleme sayfasından — bağlama biriken notlar / kararlar da girer; servis artık listede yoksa taşındığı andaki bilgisi kullanılır
+record DeSohbetIstek(string? Ip, int? Port, List<string>? Servisler, List<DeSohbetMesaj> Mesajlar, int? IncelemeId = null);
 record DeAiDurum(bool Acik, bool Calisiyor, int Toplam, int Biten, string? Hata, DateTime? Bitis, string? Model, List<DeExeAi> Exeler);
 
 sealed partial class DisErisimService
@@ -142,7 +143,7 @@ sealed partial class DisErisimService
         lock (_aiKilit)
             if (!yeniden && _servisAi.TryGetValue(anahtar, out var c) && c.Tarama == x.SonTarama)
                 return new { yorum = c.Metin, model = AiModel, zaman = c.Zaman, onbellek = true };
-        string metin = await islev.ChatAsync(ServisYonerge + await ServisBaglamAsync(x, ct), ct);
+        string metin = await islev.ChatAsync(ServisYonerge + "\n" + await ServisBaglamAsync(x, ct), ct);
         var simdi = DateTime.Now;
         lock (_aiKilit) _servisAi[anahtar] = (x.SonTarama, metin, simdi);
         return new { yorum = metin, model = AiModel, zaman = simdi, onbellek = false };
@@ -186,6 +187,7 @@ sealed partial class DisErisimService
         sb.AppendLine($"- Segment: {x.Segment ?? "-"} · domain: {x.Kurum ?? "-"} · VLAN: {x.Vlan ?? "-"}");
         if (x.Vip != null) sb.AppendLine($"- Yük dengeleyici: {x.Vip}{(x.VipUyeler is { Count: > 0 } u ? " · üyeler: " + string.Join(", ", u.Take(6)) : "")}");
         if (x.Etiketler is { Count: > 0 } et) sb.AppendLine($"- Etiketler: {string.Join(", ", et)}");
+        sb.AppendLine($"- Domain sınıfı: {(x.DomainSinif == "DMZ" ? "DMZ (domain'inde host / acc geçiyor — DMZ kabul edilir; Nessus DMZ asset'i eksik olabilir)" : x.DomainSinif is { } ds ? $"{ds} — iç ağ domaini; internetten erişim CİDDİ RİSKTİR, araştır" : "belirsiz (DMZ / core / test ifadesi yok)")}");
         sb.AppendLine($"- Nessus DMZ asset'inde: {(x.Dmz == true ? "evet" : x.Dmz == false ? "HAYIR" : "bilinmiyor")}{(x.DmzNot != null ? " (" + x.DmzNot + ")" : "")}");
         foreach (var e in exeAi) sb.AppendLine($"- Exe ön yorumu ({e.Exe}): {e.Ne} · {e.Kategori} · olası yanlış alarm: {e.YanlisAlarm} · {e.Aciklama}");
         sb.AppendLine($"- Farklı dış IP sayısı (kümülatif): {kaynakSay}; en çok oturum açanlar: {(kaynak.Count > 0 ? string.Join(", ", kaynak) : "kayıt yok")}");
@@ -201,6 +203,7 @@ sealed partial class DisErisimService
         hedefi iç ağ olan servisler (IP:port). Firewall'da izinli oturum = bağlantı dışarıdan başlatılmış; yalnız Carbon Black'te görülen ve süreci ajan / tünel olanlar
         (ör. Zscaler, VPN, EDR) çoğu zaman gerçek dış erişim değildir. "Nessus DMZ" = Tenable'daki DMZ asset'inde olup olmadığı; DMZ dışında internetten erişilen servis risklidir.
         Kurallar: Türkçe ve kısa cevap ver; YALNIZ aşağıdaki bağlamdaki veriye dayan, bağlamda olmayan bir şeyi biliyormuş gibi yazma ("bağlamda yok" de);
+        DMZ kararı domain'e göredir (domain'inde host / acc geçen segment DMZ'dir; Nessus asset'i eksik olabilir); CORE / TEST domaininde internetten erişilen servis ciddi risktir.
         ürün / exe tanımıyorsan uydurma; sayı verirken bağlamdaki sayıları kullan; gerekirse madde işareti kullan.
         """;
 
@@ -217,9 +220,11 @@ sealed partial class DisErisimService
         string baglam, baslik;
         if (istek.Ip is { Length: > 0 } ip && istek.Port is int port)
         {
-            var x = l.Servisler.FirstOrDefault(s => s.Ip == ip && s.Port == port) ?? throw new InvalidOperationException("Servis bulunamadı.");
-            baglam = "TEK SERVİS (kullanıcı bu servisi inceliyor):\n" + await ServisBaglamAsync(x, ct);
-            baslik = $"{ip}:{port}";
+            var x = l.Servisler.FirstOrDefault(s => s.Ip == ip && s.Port == port);
+            if (x == null && istek.IncelemeId == null) throw new InvalidOperationException("Servis bulunamadı.");
+            baglam = $"TEK SERVİS {ip}:{port} (kullanıcı bu servisi inceliyor):\n" + (x != null ? await ServisBaglamAsync(x, ct) : "");
+            if (istek.IncelemeId is int iid) baglam += await IncelemeBaglamAsync(iid, x != null, ct);
+            baslik = $"{ip}:{port}{(istek.IncelemeId != null ? " + inceleme geçmişi" : "")}";
         }
         else (baglam, baslik) = GenelBaglam(l, istek.Servisler);
         var gonder = new List<(string, string)>
@@ -244,18 +249,18 @@ sealed partial class DisErisimService
         var sb = new StringBuilder();
         sb.AppendLine($"Son taranan gün: {D2(l.SonGun)} · kayıt {D2(l.IlkGun)} gününden beri · Nessus DMZ asset'i: {l.DmzBilgi ?? "bilinmiyor (" + l.DmzHata + ")"}");
         sb.AppendLine($"{(secim == null ? "Tüm liste" : "Kullanıcının ekranda süzdüğü liste")}: {sv.Count} servis, {sv.Select(x => x.Ip).Distinct().Count()} IP · son günde erişilen {sv.Count(SonGun)} · " +
-            $"Nessus DMZ dışı {sv.Count(x => x.Dmz == false)} · ERT'de uygulaması yok {sv.Count(x => x.Uygulama == null)} · yalnız Carbon Black {sv.Count(x => x.Kaynak == "CB")} · " +
+            $"DMZ dışı (domain ve Nessus) {sv.Count(x => x.DomainSinif != "DMZ" && x.Dmz != true)} · CORE / TEST domaininde {sv.Count(RiskliDomain)} · ERT'de uygulaması yok {sv.Count(x => x.Uygulama == null)} · yalnız Carbon Black {sv.Count(x => x.Kaynak == "CB")} · " +
             $"firewall'da izinli {sv.Count(x => (x.Kaynak ?? "").Contains("FW"))} · son gün yalnız engellenen (ayrı liste) {l.Engel.Count}");
         lock (_aiKilit)
             if (_exeAi.Count > 0)
                 sb.AppendLine("Exe ön yorumları (AI): " + string.Join(" | ", _exeAi.Values.Select(e => $"{e.Exe} = {e.Ne} ({e.YanlisAlarm switch { "evet" => "olası yanlış alarm", "hayır" => "gerçek servis", _ => "emin değil" }})")));
-        sb.AppendLine("Servisler (IP:port | kaynak | son gün izinli oturum / dış IP | son gün engellenen | toplam oturum, gün | ilk – son görülme | ERT uygulaması | segment · domain | VIP | Nessus DMZ | exe | firewall kuralı):");
+        sb.AppendLine("Servisler (IP:port | kaynak | son gün izinli oturum / dış IP | son gün engellenen | toplam oturum, gün | ilk – son görülme | ERT uygulaması | segment · domain | VIP | DMZ / domain sınıfı | exe | firewall kuralı):");
         int yazilan = 0;
         foreach (var x in sv.OrderByDescending(x => SonGun(x)).ThenBy(x => x.Dmz == false ? 0 : 1).ThenByDescending(x => x.SonOturum ?? 0))
         {
             string satir = $"{x.Ip}:{x.Port} | {x.Kaynak} | {(SonGun(x) ? $"{x.SonOturum ?? 0} / {x.SonDisIp ?? 0}" : "son günde yok")} | {x.SonEngel ?? 0} | {x.Toplam}, {x.Gun} gün | " +
                 $"{D2(x.Ilk)} – {D2(x.Son)} | {x.Uygulama ?? "ERT'de yok"} | {x.Segment ?? "-"} · {x.Kurum ?? "-"} | {x.Vip ?? "-"} | " +
-                $"{(x.Dmz == true ? "DMZ" : x.Dmz == false ? "DMZ DIŞI" : "?")} | {string.Join(", ", ExeAdlari(x.Exe)).IfBos("-")} | {(x.Kural is { Length: > 60 } k ? k[..60] + "…" : x.Kural ?? "-")}";
+                $"{(x.DomainSinif == "DMZ" ? "DMZ (domain)" : x.DomainSinif ?? (x.Dmz == true ? "DMZ (Nessus)" : "DMZ DIŞI"))} | {string.Join(", ", ExeAdlari(x.Exe)).IfBos("-")} | {(x.Kural is { Length: > 60 } k ? k[..60] + "…" : x.Kural ?? "-")}";
             if (sb.Length + satir.Length > max) { sb.AppendLine($"… (karakter sınırı: {sv.Count - yazilan} servis daha bağlama sığmadı; kullanıcıya süzgeçle listeyi daraltmasını önerebilirsin)"); break; }
             sb.AppendLine(satir); yazilan++;
         }
