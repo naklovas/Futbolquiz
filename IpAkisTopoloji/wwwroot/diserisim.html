@@ -29,15 +29,18 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
-  header { padding: 14px 20px; background: var(--panel); border-bottom: 1px solid var(--line); display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  header { padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
   header img { width: 30px; height: 30px; }
-  header h1 { margin: 0; font-size: 19px; }
+  header h1 { margin: 0; font-size: 17px; }
+  header > div:nth-child(2) { min-width: 0; flex: 1 1 400px; }
+  header .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   header a { color: var(--muted); text-decoration: none; font-size: 13px; }
   header a:hover { color: var(--in); }
   header .sp { flex: 1; }
   #me { font-size: 12.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; }
-  main { padding: 18px 20px 40px; max-width: 1800px; margin: 0 auto; display: grid; gap: 14px; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  main > * { min-width: 0; }
+  main { padding: 10px 16px 16px; max-width: 2200px; margin: 0 auto; display: grid; gap: 10px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
   .sub { color: var(--muted); font-size: 12.5px; }
   input, select, button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
   button { cursor: pointer; }
@@ -49,17 +52,23 @@
   .run { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; background: var(--bg); font-size: 13px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   .run.hata { border-color: var(--err); }
   .stats { display: flex; gap: 10px; flex-wrap: wrap; }
-  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; min-width: 150px; background: var(--bg); cursor: pointer; }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; min-width: 140px; background: var(--bg); cursor: pointer; }
   .stat.on { border-color: var(--in); box-shadow: 0 0 0 1px var(--in) inset; }
-  .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
-  .stat span { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; }
+  .stat b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+  .ozetKapali #ust { display: none; }
+  .stat span { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
   .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
   .tabs button.on { background: var(--in); border-color: var(--in); color: #fff; }
-  .grid { border: 1px solid var(--line); border-radius: 10px; overflow: auto; max-height: calc(100vh - 300px); }
+  /* yükseklik JS ile pencereye göre (gridBoy): grid ekranın altına kadar uzar; en az 360px */
+  .grid { border: 1px solid var(--line); border-radius: 10px; overflow: auto; max-height: calc(100vh - 120px); }
+  #ana { min-height: 360px; }
   table { border-collapse: collapse; width: 100%; font-size: 13px; }
-  th { position: sticky; top: 0; background: var(--bg); color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); z-index: 1; white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--bg); color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); z-index: 1; white-space: nowrap; }
   th[data-s] { cursor: pointer; } th[data-s]:hover { color: var(--in); }
-  td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td { padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  #ana td { white-space: nowrap; }
+  #ana td.kir { white-space: normal; min-width: 180px; max-width: 320px; }
+  .kisa { display: block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
   tr:hover td { background: var(--in-soft); }
   tr[data-i] { cursor: pointer; }
   tr.sec td { background: var(--in-soft); }
@@ -71,6 +80,10 @@
   .r.fw { color: var(--warn); border-color: var(--warn); } .r.cb { color: var(--in); border-color: var(--in); }
   .r.yeni { background: var(--yeni); border-color: var(--yeni); color: #fff; }
   .r.et { color: var(--text); }
+  .r.dmz { color: var(--ok); border-color: var(--ok); }
+  .r.dmzd { background: var(--err); border-color: var(--err); color: #fff; }
+  .stat.uyari b { color: var(--err); } .stat.uyari { border-color: var(--err); }
+  .kv .dmzd { color: var(--err); font-weight: 700; }
   .err { color: var(--err); }
   .empty { padding: 40px; text-align: center; color: var(--muted); }
   .foot { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; color: var(--muted); font-size: 12.5px; gap: 10px; flex-wrap: wrap; }
@@ -117,13 +130,15 @@
         <button type="button" data-tab="calisma">Çalışmalar</button>
       </div>
       <span class="sp"></span>
+      <button type="button" id="ozetBtn" title="Üstteki özet kartlarını gizle / göster (grid büyür)">▲ özeti gizle</button>
       <button type="button" class="primary" id="xlsx" hidden title="Servisler, yalnız engellenenler, son günün dış kaynak IP'leri, çalışmalar">📊 Excel</button>
     </div>
     <div class="tools" id="suzgec" style="margin-bottom:10px">
-      <input type="search" id="q" placeholder="süz: IP, port, uygulama, sunucu, segment, etiket, kural, exe…" style="min-width:300px;flex:1">
+      <input type="search" id="q" placeholder="süz: IP, port, uygulama, sunucu, segment, domain, etiket, kural, exe…" style="min-width:220px;flex:1">
       <select id="gorulme" title="Son görülme"><option value="1">son günde görülen</option><option value="7">son 7 günde</option><option value="30" selected>son 30 günde</option><option value="0">tümü</option></select>
       <select id="kaynak"><option value="">firewall + Carbon Black</option><option value="FW">firewall'da görülen</option><option value="CB">Carbon Black'te görülen</option><option value="FW+CB">ikisinde de</option></select>
-      <select id="kurum"><option value="">tüm kurumlar</option></select>
+      <select id="kurum" title="Segmentin domaini"><option value="">tüm domainler</option></select>
+      <select id="dmz" title="Nessus DMZ asset'inde mi (Zafiyet:DmzAsset)"><option value="">Nessus DMZ: hepsi</option><option value="disi">⚠ DMZ dışı</option><option value="ic">DMZ'de</option><option value="?">bilinmiyor</option></select>
       <label><input type="checkbox" id="yalnizYeni"> Yalnız yeni</label>
       <label><input type="checkbox" id="ertYok"> ERT'de uygulaması yok</label>
     </div>
@@ -132,7 +147,7 @@
       <button type="button" id="disipBtn" class="primary">Ara</button>
       <span class="sub">Bu dış IP hangi iç servislere erişmiş (yalnız izinli; kaydedilen kaynak IP'ler)</span>
     </div>
-    <div class="grid"><table><thead id="head"></thead><tbody id="body"></tbody></table></div>
+    <div class="grid" id="ana"><table><thead id="head"></thead><tbody id="body"></tbody></table></div>
     <div class="foot"><span id="count"></span><span><button type="button" id="more" hidden>Daha fazla göster</button></span></div>
   </section>
 </main>
@@ -163,8 +178,9 @@ async function getJson(url) {
 async function yukle() {
   try { st.veri = await getJson("api/diserisim?seri=14"); }
   catch (e) { $("#run").className = "run hata"; $("#run").innerHTML = `<span class="err">${esc(e.message)}</span>`; $("#body").innerHTML = ""; return; }
-  const kurumlar = [...new Set(st.veri.servisler.map(x => x.kurum).filter(Boolean))].sort();
-  $("#kurum").innerHTML = `<option value="">tüm kurumlar</option>` + kurumlar.map(k => `<option>${esc(k)}</option>`).join("");
+  const kurumlar = [...new Set([...st.veri.servisler, ...st.veri.engel].map(x => x.kurum).filter(Boolean))].sort();
+  $("#kurum").innerHTML = `<option value="">tüm domainler</option>` + kurumlar.map(k => `<option>${esc(k)}</option>`).join("")
+    + (st.veri.servisler.some(x => !x.kurum) ? `<option value="-">(domain yok)</option>` : "");
   ciz();
 }
 
@@ -188,12 +204,14 @@ function ustCiz() {
        ${son.durum === "suruyor" ? `<span><span class="spinner"></span> ${gunAd(son.aralikBas)} taranıyor (başladı ${tarih(son.baslangic)})</span>` : ""}
        ${son.durum === "hata" ? `<span class="err">Son çalışma HATA (${gunAd(son.aralikBas)}): ${esc((son.mesaj ?? "").split("\n").find(m => m.startsWith("HATA")) ?? son.mesaj)}</span>` : ""}
        <span class="muted">· ${tamam ? `${fmt(tamam.servis)} servis, ${fmt(tamam.yeni)} yeni, ${fmt(tamam.detay)} dış kaynak satırı · ${tarih(tamam.bitis)} bitti${tamam.makine ? " · " + esc(tamam.makine) : ""}` : ""}
-       · kayıt ${gunAd(v.ilkGun)} gününden beri${v.envHata ? ` · <span class="err">envanter okunamadı: ${esc(v.envHata)}</span>` : ""}</span>`;
+       · kayıt ${gunAd(v.ilkGun)} gününden beri${v.envHata ? ` · <span class="err">envanter okunamadı: ${esc(v.envHata)}</span>` : ""}
+       · ${v.dmzBilgi ? `Nessus DMZ asset'i: ${esc(v.dmzBilgi)}` : `<span class="err">${esc(v.dmzHata ?? "Nessus DMZ bilinmiyor")}</span>`}</span>`;
   const s = v.servisler, sg = s.filter(sonGunMu), yeni = s.filter(yeniMi);
-  const kart = (t, f, n, ad, ek) => `<div class="stat ${st.tab === t && st.kart === f ? "on" : ""}" data-tab="${t}" data-kart="${f}"><b>${fmt(n)}</b><span>${ad}</span>${ek ? `<div class="small muted">${ek}</div>` : ""}</div>`;
+  const kart = (t, f, n, ad, ek, uyari) => `<div class="stat ${st.tab === t && st.kart === f ? "on" : ""}${uyari ? " uyari" : ""}" data-tab="${t}" data-kart="${f}"><b>${fmt(n)}</b><span>${ad}</span>${ek ? `<div class="small muted">${ek}</div>` : ""}</div>`;
   $("#stats").innerHTML = kart("servis", "tum", s.length, "internetten erişilen servis", `${fmt(new Set(s.map(x => x.ip)).size)} IP · tüm kayıt`)
     + kart("servis", "son", sg.length, "son günde erişilen", `${fmt(sg.reduce((a, x) => a + (x.sonDisIp ?? 0), 0))} dış IP (servis başına toplam)`)
     + kart("servis", "yeni", yeni.length, `yeni (son ${v.yeniGun} gün)`, "ilk kez görülen servis")
+    + (v.dmzBilgi ? kart("servis", "dmz", s.filter(x => x.dmz === false).length, "⚠ Nessus'ta DMZ değil", `${fmt(new Set(s.filter(x => x.dmz === false).map(x => x.ip)).size)} IP · internetten erişiliyor`, s.some(x => x.dmz === false)) : "")
     + kart("servis", "ert", s.filter(x => !x.uygulama).length, "ERT'de uygulaması yok", "IP + port kaydı bulunamadı")
     + kart("engel", "", v.engel.length, "yalnız engellenen", `son gün · ${fmt(v.engel.reduce((a, x) => a + x.engel, 0))} deneme`);
 }
@@ -201,7 +219,7 @@ $("#stats").addEventListener("click", e => {
   const k = e.target.closest("[data-tab]"); if (!k) return;
   const f = k.dataset.kart;
   if (k.dataset.tab === "servis") {
-    $("#gorulme").value = f === "son" ? "1" : "0"; $("#yalnizYeni").checked = f === "yeni"; $("#ertYok").checked = f === "ert";
+    $("#gorulme").value = f === "son" ? "1" : "0"; $("#yalnizYeni").checked = f === "yeni"; $("#ertYok").checked = f === "ert"; $("#dmz").value = f === "dmz" ? "disi" : "";
   }
   st.kart = f; sekme(k.dataset.tab);
 });
@@ -215,7 +233,7 @@ function sekme(t) {
   ciz();
 }
 $("#tabs").addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) { st.kart = null; sekme(b.dataset.tab); } });
-["#q", "#gorulme", "#kaynak", "#kurum", "#yalnizYeni", "#ertYok"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", () => { st.limit = 500; ciz(); }));
+["#q", "#gorulme", "#kaynak", "#kurum", "#dmz", "#yalnizYeni", "#ertYok"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", () => { st.limit = 500; ciz(); }));
 $("#more").addEventListener("click", () => { st.limit += 500; ciz(); });
 
 function spark(izin, engel) {
@@ -229,19 +247,24 @@ function spark(izin, engel) {
 }
 const kaynakR = k => (k ?? "").split("+").filter(Boolean).map(x => `<span class="r ${x.toLowerCase()}">${x === "FW" ? "firewall" : "Carbon Black"}</span>`).join("");
 const servisHucre = x => `<span class="mono"><b>${esc(x.ip)}</b>:${x.port}</span>${x.ertSunucu ? `<div class="small muted">${esc(x.ertSunucu)}</div>` : x.sunucu ? `<div class="small muted">${esc(x.sunucu)} (CB)</div>` : ""}`;
-const uygHucre = x => `${x.uygulama ? esc(x.uygulama) : `<span class="err small">ERT'de yok</span>`}${(x.etiketler ?? []).length ? `<div>${x.etiketler.slice(0, 4).map(e => `<span class="r et">${esc(e)}</span>`).join("")}</div>` : ""}`;
-const segHucre = x => `${esc(x.segment ?? "")}${x.kurum ? `<div class="small muted">${esc(x.kurum)}${x.vlan ? " · VLAN " + esc(x.vlan) : ""}</div>` : ""}`;
+const uygHucre = x => `<span class="kisa" title="${esc(x.uygulama ?? "")}">${x.uygulama ? esc(x.uygulama) : `<span class="err small">ERT'de yok</span>`}</span>${(x.etiketler ?? []).length ? `<div>${x.etiketler.slice(0, 3).map(e => `<span class="r et">${esc(e)}</span>`).join("")}</div>` : ""}`;
+const segHucre = x => `<span class="kisa" title="${esc(x.segment ?? "")}">${esc(x.segment ?? "")}${x.vlan ? `<span class="small muted"> · VLAN ${esc(x.vlan)}</span>` : ""}</span>`;
+const domHucre = x => x.kurum ? esc(x.kurum) : `<span class="muted small">—</span>`;
+const dmzHucre = x => x.dmz === false ? `<span class="r dmzd" title="${esc(x.dmzNot ?? "Nessus DMZ asset'inde değil")}">⚠ DMZ dışı</span>${x.dmzNot ? `<div class="small muted">${esc(x.dmzNot)}</div>` : ""}`
+  : x.dmz === true ? `<span class="r dmz">DMZ</span>` : `<span class="muted small" title="${esc(st.veri.dmzHata ?? "")}">?</span>`;
+const dmzUyar = x => (q => q === "" || (q === "disi" ? x.dmz === false : q === "ic" ? x.dmz === true : x.dmz == null))($("#dmz").value);
+const domUyar = (x, kur) => !kur || (kur === "-" ? !x.kurum : x.kurum === kur);
 
 function servisVeri() {
   const q = $("#q").value.trim().toLocaleLowerCase("tr"), g = +$("#gorulme").value, kay = $("#kaynak").value, kur = $("#kurum").value;
   const sg = sonGun(), sinir = sg && g ? new Date(sg.getTime() - (g - 1) * 86400000) : null;
   let l = st.veri.servisler.filter(x =>
     (!sinir || (x.son && new Date(x.son) >= sinir)) && (!kay || (kay === "FW+CB" ? x.kaynak === "FW+CB" : (x.kaynak ?? "").includes(kay)))
-    && (!kur || x.kurum === kur) && (!$("#yalnizYeni").checked || yeniMi(x)) && (!$("#ertYok").checked || !x.uygulama)
-    && (!q || [x.ip, `${x.ip}:${x.port}`, x.port, x.uygulama, x.ertSunucu, x.sunucu, x.segment, x.kurum, x.vip, x.kural, x.exe, x.disHedef, x.fwUygulama, ...(x.etiketler ?? [])]
+    && domUyar(x, kur) && dmzUyar(x) && (!$("#yalnizYeni").checked || yeniMi(x)) && (!$("#ertYok").checked || !x.uygulama)
+    && (!q || [x.ip, `${x.ip}:${x.port}`, x.port, x.uygulama, x.ertSunucu, x.sunucu, x.segment, x.kurum, x.vip, x.kural, x.exe, x.disHedef, x.fwUygulama, x.dmz === false ? "dmz dışı" : x.dmz ? "dmz" : "", ...(x.etiketler ?? [])]
       .some(v => String(v ?? "").toLocaleLowerCase("tr").includes(q))));
   const k = st.sira.k, y = st.sira.y;
-  const deger = x => ({ servis: x.ip.split(".").map(n => n.padStart(3, "0")).join(".") + ":" + String(x.port).padStart(5, "0"), uyg: x.uygulama ?? "", seg: x.segment ?? "",
+  const deger = x => ({ servis: x.ip.split(".").map(n => n.padStart(3, "0")).join(".") + ":" + String(x.port).padStart(5, "0"), uyg: x.uygulama ?? "", seg: x.segment ?? "", dom: x.kurum ?? "", dmz: x.dmz === false ? 0 : x.dmz ? 2 : 1,
     ilk: x.ilk ?? "", son: x.son ?? "", oturum: x.sonOturum ?? 0, disip: x.sonDisIp ?? 0, engel: x.sonEngel ?? 0, toplam: x.toplam, gun: x.gun })[k];
   l.sort((a, b) => { const A = deger(a), B = deger(b); return (A < B ? -1 : A > B ? 1 : 0) * y; });
   return l;
@@ -255,10 +278,10 @@ function ciz() {
   let bas = "", satirlar = [], toplam = 0, bos = "Kayıt yok.";
   if (st.tab === "servis") {
     const l = servisVeri(); toplam = l.length; st.liste = l;
-    bas = `<tr>${TH("servis", "Servis")}${TH("uyg", "Uygulama (ERT)")}${TH("seg", "Segment / kurum")}<th>VIP</th>${TH("ilk", "İlk görülme")}${TH("son", "Son görülme")}
+    bas = `<tr>${TH("servis", "Servis")}${TH("dmz", "Nessus DMZ")}${TH("uyg", "Uygulama (ERT)")}${TH("dom", "Domain")}${TH("seg", "Segment")}<th>VIP</th>${TH("ilk", "İlk görülme")}${TH("son", "Son görülme")}
       ${TH("oturum", "Son gün oturum")}${TH("disip", "Dış IP")}${TH("engel", "Engellenen")}<th>14 gün</th>${TH("toplam", "Toplam")}${TH("gun", "Gün")}<th>Kaynak</th><th>Kural / exe</th></tr>`;
-    satirlar = l.slice(0, st.limit).map((x, i) => `<tr data-i="${i}" class="${st.secili === x ? "sec" : ""}"><td>${servisHucre(x)}</td><td>${uygHucre(x)}</td><td>${segHucre(x)}</td>
-      <td class="small">${esc(x.vip ?? "")}</td>
+    satirlar = l.slice(0, st.limit).map((x, i) => `<tr data-i="${i}" class="${st.secili === x ? "sec" : ""}"><td>${servisHucre(x)}</td><td>${dmzHucre(x)}</td><td>${uygHucre(x)}</td><td>${domHucre(x)}</td><td>${segHucre(x)}</td>
+      <td class="small"><span class="kisa" title="${esc(x.vip ?? "")}">${esc(x.vip ?? "")}</span></td>
       <td class="small">${tarih(x.ilk)}${yeniMi(x) ? ` <span class="r yeni">yeni</span>` : ""}</td><td class="small">${tarih(x.son)}</td>
       <td class="num">${sonGunMu(x) ? fmt(x.sonOturum) : `<span class="muted">—</span>`}</td><td class="num">${sonGunMu(x) ? fmt(x.sonDisIp) : ""}</td>
       <td class="num">${x.sonEngel ? `<span class="err">${fmt(x.sonEngel)}</span>` : ""}</td>
@@ -267,10 +290,10 @@ function ciz() {
     bos = st.veri.servisler.length ? "Süzgece uyan servis yok." : "Henüz internetten erişilen servis kaydı yok.";
   } else if (st.tab === "engel") {
     const q = $("#q").value.trim().toLocaleLowerCase("tr"), kur = $("#kurum").value;
-    const l = st.veri.engel.filter(x => (!kur || x.kurum === kur) && (!q || [x.ip, `${x.ip}:${x.port}`, x.port, x.uygulama, x.ertSunucu, x.segment, x.vip].some(v => String(v ?? "").toLocaleLowerCase("tr").includes(q))));
+    const l = st.veri.engel.filter(x => domUyar(x, kur) && dmzUyar(x) && (!q || [x.ip, `${x.ip}:${x.port}`, x.port, x.uygulama, x.ertSunucu, x.segment, x.kurum, x.vip].some(v => String(v ?? "").toLocaleLowerCase("tr").includes(q))));
     toplam = l.length;
-    bas = `<tr><th>Servis</th><th>Uygulama (ERT)</th><th>Segment / kurum</th><th>VIP</th><th>Engellenen oturum</th><th>Engellenen dış IP</th><th>Gün</th></tr>`;
-    satirlar = l.slice(0, st.limit).map(x => `<tr><td>${servisHucre(x)}</td><td>${uygHucre(x)}</td><td>${segHucre(x)}</td><td class="small">${esc(x.vip ?? "")}</td>
+    bas = `<tr><th>Servis</th><th>Nessus DMZ</th><th>Uygulama (ERT)</th><th>Domain</th><th>Segment</th><th>VIP</th><th>Engellenen oturum</th><th>Engellenen dış IP</th><th>Gün</th></tr>`;
+    satirlar = l.slice(0, st.limit).map(x => `<tr><td>${servisHucre(x)}</td><td>${dmzHucre(x)}</td><td>${uygHucre(x)}</td><td>${domHucre(x)}</td><td>${segHucre(x)}</td><td class="small">${esc(x.vip ?? "")}</td>
       <td class="num err">${fmt(x.engel)}</td><td class="num">${fmt(x.engelDisIp)}</td><td class="small">${gunAd(x.tarih)}</td></tr>`);
     bos = "Son günde yalnız engellenen (izinli erişimi olmayan) servis yok.";
   } else if (st.tab === "disip") {
@@ -295,10 +318,25 @@ function ciz() {
   $("#body").innerHTML = satirlar.length ? satirlar.join("") : `<tr><td colspan="${kol}" class="empty">${bos}</td></tr>`;
   $("#count").textContent = toplam ? `${fmt(Math.min(st.limit, toplam))} / ${fmt(toplam)} satır${st.tab === "servis" ? " · satıra tıklayınca dış kaynak IP'leri ve günlük eğilim açılır" : ""}` : "";
   $("#more").hidden = toplam <= st.limit || st.tab === "calisma";
+  gridBoy();
 }
+// grid, sayfa en üstteyken pencerenin altına kadar uzar (alt bilgi satırı için ~44px pay); küçük ekranda en az 360px
+function gridBoy() {
+  const g = $("#ana"), ust = g.getBoundingClientRect().top + scrollY;
+  g.style.maxHeight = Math.max(360, innerHeight - ust - 44) + "px";
+}
+addEventListener("resize", gridBoy);
+function ozet(kapali) {
+  document.body.classList.toggle("ozetKapali", kapali);
+  $("#ozetBtn").textContent = kapali ? "▼ özeti göster" : "▲ özeti gizle";
+  try { localStorage.setItem("df.disOzetKapali", kapali ? "1" : ""); } catch {}
+  gridBoy();
+}
+$("#ozetBtn").addEventListener("click", () => ozet(!document.body.classList.contains("ozetKapali")));
+try { if (localStorage.getItem("df.disOzetKapali")) ozet(true); } catch {}
 $("#head").addEventListener("click", e => {
   const th = e.target.closest("th[data-s]"); if (!th) return;
-  st.sira = { k: th.dataset.s, y: st.sira.k === th.dataset.s ? -st.sira.y : (["servis", "uyg", "seg"].includes(th.dataset.s) ? 1 : -1) }; ciz();
+  st.sira = { k: th.dataset.s, y: st.sira.k === th.dataset.s ? -st.sira.y : (["servis", "uyg", "seg", "dom", "dmz"].includes(th.dataset.s) ? 1 : -1) }; ciz();
 });
 $("#body").addEventListener("click", e => {
   const tr = e.target.closest("tr[data-i]");
@@ -327,6 +365,8 @@ async function ac(x, gun) {
   $("#dAlt").textContent = [x.uygulama, x.ertSunucu ?? x.sunucu, x.segment, x.kurum].filter(Boolean).join(" · ");
   const kv = (a, b) => b ? `<div>${a}</div><div>${b}</div>` : "";
   const ust = `<div class="kv">
+      ${kv("Nessus DMZ", x.dmz === false ? `<span class="dmzd">⚠ DMZ asset'inde DEĞİL</span>${x.dmzNot ? " · " + esc(x.dmzNot) : ""}` : x.dmz ? "DMZ asset'inde" : `<span class="muted">bilinmiyor${st.veri.dmzHata ? " — " + esc(st.veri.dmzHata) : ""}</span>`)}
+      ${kv("Domain", esc(x.kurum ?? ""))}${kv("Segment", esc([x.segment, x.vlan ? "VLAN " + x.vlan : ""].filter(Boolean).join(" · ")))}
       ${kv("İlk görülme", tarih(x.ilk))}${kv("Son görülme", tarih(x.son))}
       ${kv("Firewall ilk / son", x.fwIlk ? `${tarih(x.fwIlk)} → ${tarih(x.fwSon)}` : "")}${kv("Carbon Black ilk / son", x.cbIlk ? `${tarih(x.cbIlk)} → ${tarih(x.cbSon)}` : "")}
       ${kv("Toplam izinli oturum", `${fmt(x.toplam)} · ${fmt(x.gun)} günde`)}

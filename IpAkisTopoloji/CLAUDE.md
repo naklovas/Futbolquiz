@@ -1049,6 +1049,16 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   yalnız yeni, ERT'de yok; sıralanabilir başlıklar; 14 günlük çubuk (mavi izinli, kırmızı yalnız engel); satıra tıkla → sağ panel (ayrıntılar, 90 günlük eğilim, dış kaynak IP'leri
   kümülatif ya da seçilen gün; dış IP'ye tıkla → Erişim sorgula `?src=&dst=&port=`). Test: docker'da SQL Server 2022 + sahte Splunk ile servis (iki gün, aynı günün yeniden
   taranması, sınır) ve DeltaFlow uçları + Playwright'la sayfa / Excel. Canlı Splunk alanları (PAN src_zone, CB direction değerleri) teyit edilmedi. ASN / kurum adı YOK (kullanıcı vazgeçti).
+  NESSUS DMZ + DOMAIN + GRID (kullanıcı: "tüm iplere bastığımda grid alanı çok dar az sayıda satır görülüyor", "Nessus'ta DMZ olarak işaretlenmemişse mutlaka ayrıca görünmeli",
+  "hangi domainde olduğu da gelmeli"): `DisErisimService` NessusService alır; DMZ asset'i Zafiyet sayfasıyla AYNI ayardan (`Zafiyet:DmzAsset`, isteğe bağlı `Zafiyet:DmzRepolar`;
+  AssetBulAsync + AssetIpleriAsync, bellekte `DisErisim:DmzOnbellekDakika`=60). Her servis / yalnız engellenen satırında `Dmz` (true / false / null = asset tanımsız, Nessus
+  kapalı ya da okunamadı — DeListe.DmzHata bantta kırmızı; DmzBilgi "asset · N aralık"), IP DMZ dışıysa ve VIP üyelerinden DMZ'de olan varsa `DmzNot`. Sayfa: "Nessus DMZ"
+  sütunu (kırmızı dolu "⚠ DMZ dışı" / yeşil "DMZ" / "?"), kırmızı çerçeveli kart "⚠ Nessus'ta DMZ değil" (tıkla → süzgeç), süzgeç Nessus DMZ (hepsi / DMZ dışı / DMZ'de /
+  bilinmiyor), Domain (= segment Domain, eski "kurum") AYRI sütun + süzgeç "tüm domainler" / "(domain yok)", segment hücresi tek satır (VLAN yanında), sıralama dmz / dom;
+  sağ panelde Nessus DMZ, Domain, Segment. Excel'de NESSUS DMZ ("DMZ'de" / "DMZ DIŞI" / "bilinmiyor"), DMZ NOTU, DOMAIN sütunları. Grid: yükseklik JS `gridBoy()` (pencere
+  altına kadar, en az 360px, resize'da), satırlar sıkı (nowrap, uzun uygulama / segment / VIP `.kisa` ile kesilir + title), `main > * { min-width: 0 }` (geniş tablo sayfayı
+  yana taşırmıyordu → Excel / süzgeçler ekran dışına kayıyordu), başlık alt yazısı tek satır, "▲ özeti gizle" düğmesi üst bandı + kartları gizler (localStorage
+  `df.disOzetKapali`). Test 1366×768: önce grid 397px'ten başlıyor 11 satır, şimdi özet açıkken 12, kapalıyken ~17 satır; 1920×1080'de 23 satır; sahte Tenable.sc ile DMZ.
 - **Fiziksel envanter** (`FizikselEnvanter.cs`, `wwwroot/fiziksel.js`, sekme "Fiziksel envanter" `data-ui="fiziksel"`, `?fiziksel=1&kabin=&host=`;
   claude.ai sohbetindeki görev tanımı: "Bu kabin kapanırsa hangi uygulamalar etkilenir?"): veri doku DB'de HAZIR — NlyteCollector (nlyte OData →
   dbo.NlyteRaw) + `EXEC dbo.sp_KabinZincirYenile` doldurur; DeltaFlow YALNIZ OKUR (yazmaz, prosedürü çağırmaz). Betik kullanıcıda
