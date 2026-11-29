@@ -1262,6 +1262,21 @@ app.MapGet("/api/diserisim/disip", async (string q, DisErisimService d, Cancella
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
     catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
 });
+// AI yorumu (DisErisimAi.cs): mevcut Ai:Url bağlantısı; exe'leri toplu yorumla (arka plan) + tek servis değerlendirmesi
+app.MapGet("/api/diserisim/ai", (DisErisimService d) => Results.Ok(d.AiDurum()));
+app.MapPost("/api/diserisim/ai/exe", (bool? hepsi, DisErisimService d) =>
+{
+    try { return Results.Ok(d.ExeYorumBaslat(hepsi == true)); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+});
+app.MapPost("/api/diserisim/ai/servis", async (string ip, int port, bool? yeniden, DisErisimService d, CancellationToken ct) =>
+{
+    try { return Results.Ok(await d.ServisYorumAsync(ip, port, yeniden == true, ct)); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+    catch (HttpRequestException ex) { return Results.BadRequest(new { error = ex.Message }); }
+    catch (TaskCanceledException) when (!ct.IsCancellationRequested) { return Results.BadRequest(new { error = "AI servisi zaman aşımına uğradı (Ai:TimeoutMinutes)." }); }
+    catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
+});
 app.MapGet("/api/diserisim/excel", async (HttpContext ctx, IConfiguration cfg, DisErisimService d, CancellationToken ct) =>
 {
     if (!Yetki.Var(cfg, ctx, Yetki.Disari)) return Yetki.Red(ctx, "Dışa aktarma");

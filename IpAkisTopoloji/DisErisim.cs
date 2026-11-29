@@ -39,7 +39,7 @@ record DeListe(DateTime? SonGun, DateTime? IlkGun, List<DateTime> Gunler, int Ye
 record DeCalisma(int Id, DateTime Baslangic, DateTime? Bitis, DateTime AralikBas, DateTime AralikBit, string Durum, int? Servis, int? Yeni, int? Detay, int? Kesik,
     string? Mesaj, string? Makine);
 
-sealed class DisErisimService(IConfiguration cfg, EnvanterService envanter, NessusService nessus)
+sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envanter, NessusService nessus, IslevService islev, ILogger<DisErisimService> log)
 {
     // Nessus DMZ asset'i (Zafiyet sayfasıyla aynı: Zafiyet:DmzAsset, isteğe bağlı Zafiyet:DmzRepolar) — 1 saat bellekte
     (DateTime Zaman, NessusService.NessusAssetIp? A, string? Hata)? _dmz;
@@ -53,7 +53,8 @@ sealed class DisErisimService(IConfiguration cfg, EnvanterService envanter, Ness
         await _dmzKilit.WaitAsync(ct);
         try
         {
-            if (_dmz is { } c && DateTime.Now - c.Zaman < TimeSpan.FromMinutes(D.GetValue("DmzOnbellekDakika", 60.0))) return (c.A, c.Hata);
+            // hata (Nessus geçici erişilemedi) yalnız 5 dk tutulur, başarılı sonuç DmzOnbellekDakika
+            if (_dmz is { } c && DateTime.Now - c.Zaman < TimeSpan.FromMinutes(c.A == null ? 5 : D.GetValue("DmzOnbellekDakika", 60.0))) return (c.A, c.Hata);
             NessusService.NessusAssetIp? a = null; string? hata = null;
             try
             {
@@ -262,11 +263,11 @@ sealed class DisErisimService(IConfiguration cfg, EnvanterService envanter, Ness
         static string DmzMetin(bool? d) => d switch { true => "DMZ'de", false => "DMZ DIŞI", _ => "bilinmiyor" };
         var s1 = new List<object?[]> { new object?[] { "IP", "PORT", "NESSUS DMZ", "DMZ NOTU", "ERT UYGULAMA", "ERT SUNUCU", "SEGMENT", "DOMAIN", "VLAN", "VIP", "VIP ÜYELERİ", "ETİKETLER",
             "İLK GÖRÜLME", "SON GÖRÜLME", "YENİ", "SON GÜN OTURUM", "SON GÜN DIŞ IP", "SON GÜN ENGELLENEN", "TOPLAM OTURUM", "GÖRÜLDÜĞÜ GÜN", "KAYNAK",
-            "FIREWALL İLK", "FIREWALL SON", "CARBON BLACK İLK", "CARBON BLACK SON", "PUBLIC HEDEF (NAT ÖNCESİ)", "FIREWALL KURALI", "APP-ID", "EXE (CARBON BLACK)", "SUNUCU (CARBON BLACK)" } };
+            "FIREWALL İLK", "FIREWALL SON", "CARBON BLACK İLK", "CARBON BLACK SON", "PUBLIC HEDEF (NAT ÖNCESİ)", "FIREWALL KURALI", "APP-ID", "EXE (CARBON BLACK)", "SUNUCU (CARBON BLACK)", "EXE YORUMU (AI)" } };
         s1.AddRange(servis.Select(x => new object?[] { x.Ip, x.Port, DmzMetin(x.Dmz), x.DmzNot, x.Uygulama, x.ErtSunucu, x.Segment, x.Kurum, x.Vlan, x.Vip, x.VipUyeler == null ? null : string.Join(" | ", x.VipUyeler),
             x.Etiketler == null ? null : string.Join(", ", x.Etiketler), T(x.Ilk), T(x.Son),
             x.Ilk != null && sonGun != null && x.Ilk.Value.Date > sonGun.Value.Date.AddDays(-yeniGun) ? "evet" : "", x.SonOturum, x.SonDisIp, x.SonEngel, x.Toplam, x.Gun, x.Kaynak,
-            T(x.FwIlk), T(x.FwSon), T(x.CbIlk), T(x.CbSon), x.DisHedef, x.Kural, x.FwUygulama, x.Exe, x.Sunucu }));
+            T(x.FwIlk), T(x.FwSon), T(x.CbIlk), T(x.CbSon), x.DisHedef, x.Kural, x.FwUygulama, x.Exe, x.Sunucu, ExeAiMetin(x.Exe) }));
         var s2 = new List<object?[]> { new object?[] { "TARİH", "IP", "PORT", "NESSUS DMZ", "ERT UYGULAMA", "ERT SUNUCU", "SEGMENT", "DOMAIN", "VIP", "ENGELLENEN OTURUM", "ENGELLENEN DIŞ IP" } };
         s2.AddRange(engel.Select(x => new object?[] { x.Tarih.ToString("dd.MM.yyyy"), x.Ip, x.Port, DmzMetin(x.Dmz), x.Uygulama, x.ErtSunucu, x.Segment, x.Kurum, x.Vip, x.Engel, x.EngelDisIp }));
         var s3 = new List<object?[]> { new object?[] { "TARİH", "IP", "PORT", "DIŞ IP", "KAYNAK", "OTURUM", "İLK", "SON" } };

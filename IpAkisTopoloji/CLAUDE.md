@@ -53,6 +53,7 @@ topoloji çizer ve şirket içi AI'a etki analizi yaptırır. Canlıda IIS'te, W
 | `Ucmdb.cs` | UCMDB (Oracle, MFUCMDB.CDM_CONFIGURATION_DOCUMENT_1) web.config belgeleri: sunucu eşleşmesi, içerik (zip / gzip / düz) maskeli görüntüleme |
 | `WebConfigTarama.cs` | config taraması (`wwwroot/webconfig.html`, `partial UcmdbService`): web.config / applicationHost / machine / *.config; IP / segment / Nessus DMZ / tüm ağ; zafiyet göstergeleri (idunno, anticsrf, csrfsettings), http/https adresleri, exe, metin / regex araması, tanı, Excel |
 | `DisErisim.cs` | İnternetten erişilen servisler raporu (`wwwroot/diserisim.html`): DisErisimServisi'nin DF_DIS_ERISIM* tablolarını okur, envanterle zenginleştirir |
+| `DisErisimAi.cs` | İnternetten erişilenler · AI yorumu: exe'leri toplu (olası yanlış alarm mı) ve tek servis değerlendirmesi, mevcut `Ai:Url` bağlantısıyla |
 | `../DisErisimServisi/` | AYRI Windows servisi (repo kökünde): her gece önceki günün firewall + Carbon Black verisinden internetten erişilen iç servisleri DF_DIS_ERISIM*'e yazar |
 | `Yetki.cs` | İşlem + sayfa yetkileri (yazma, topoloji, dışa aktarma, toplu tahmin, TLS, fiziksel, açıklık taraması, erişim, işlev, etiket, eksik, imza, segment) — DokuPanel site kayıtları |
 | `AuthHelper.cs` | Kullanıcının verdiği DokuPanel yetki helper'ı (namespace `AppRel`), anahtar config'den |
@@ -1058,7 +1059,21 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   sağ panelde Nessus DMZ, Domain, Segment. Excel'de NESSUS DMZ ("DMZ'de" / "DMZ DIŞI" / "bilinmiyor"), DMZ NOTU, DOMAIN sütunları. Grid: yükseklik JS `gridBoy()` (pencere
   altına kadar, en az 360px, resize'da), satırlar sıkı (nowrap, uzun uygulama / segment / VIP `.kisa` ile kesilir + title), `main > * { min-width: 0 }` (geniş tablo sayfayı
   yana taşırmıyordu → Excel / süzgeçler ekran dışına kayıyordu), başlık alt yazısı tek satır, "▲ özeti gizle" düğmesi üst bandı + kartları gizler (localStorage
-  `df.disOzetKapali`). Test 1366×768: önce grid 397px'ten başlıyor 11 satır, şimdi özet açıkken 12, kapalıyken ~17 satır; 1920×1080'de 23 satır; sahte Tenable.sc ile DMZ.
+  `df.disOzetKapali`). Test 1366×768: önce grid 397px'ten başlıyor 11 satır, şimdi özet açıkken 12, kapalıyken ~17 satır; 1920×1080'de 23 satır; sahte Tenable.sc ile DMZ. DMZ hatası (Nessus geçici erişilemedi) yalnız 5 dk önbellekte.
+  AI YORUMU (`DisErisimAi.cs`, `partial DisErisimService`; kullanıcı: "zsatunnel.exe çalışıyor bazılarında, yorumlayabilecek dil modeli…", "zaten bağlanıyoruz ya, uygulama
+  tahmin ediyor, exeleri buluyor" — YENİ AYAR YOK, DeltaFlow'un mevcut AI bağlantısı `Ai:Url` / `Ai:Model` / `Ai:ApiKey`, `IslevService.ChatAsync` + `ExtractJson` / `Str`;
+  DisErisimService artık IslevService + ILogger alır). (1) Exe'leri yorumla: POST `/api/diserisim/ai/exe?hepsi=` arka plan işi (tek iş) — listedeki FARKLI exe adları
+  (`ExeAdlari`: EXE " | " yolları → küçük harf dosya adı) `DisErisim:AiExePaket`=25'lik paketlerle, exe başına örnek yollar, portlar, servis sayısı, firewall'da da izinli
+  servis sayısı, örnek sunucu → JSON [{exe, ne, kategori (sabit liste), yanlisAlarm evet | hayır | belki, aciklama}]; prompt: ajan / tünel / istemci trafiği (Zscaler, VPN,
+  EDR — içeriden başlatılmış, dönüş "gelen" görünmüş) ↔ gerçek internete açık servis, firewall'da izinli oturum gerçek erişim olasılığını artırır, tanımıyorsan uydurma.
+  Sonuç BELLEKTE (static `_exeAi`; yeniden başlatınca yeniden sorulur), GET `/api/diserisim/ai` (acik, calisiyor, toplam / biten, hata, model, exeler). (2) Servisi
+  değerlendir: POST `/api/diserisim/ai/servis?ip=&port=&yeniden=` — servisin tüm alanları (kaynak, ilk / son, FW / CB, NAT hedefi, kural, App-ID, exe, ERT, segment / domain /
+  VLAN, VIP + üyeler, etiketler, Nessus DMZ + not, exe ön yorumu, dış IP sayısı + en çok oturum açan 25) → en çok 10 satır Türkçe değerlendirme (ne, gerçek mi ajan mı,
+  DMZ dışıysa risk, doğrulama adımları); bellekte ip:port + SON_TARAMA. Model yalnız ETİKET verir, hiçbir satır gizlenmez / silinmez. Sayfa: "🤖 Exe'leri AI'a yorumlat (N yeni)"
+  / "Exe yorumlarını yenile" (Ai:Url yoksa ya da exe yoksa gizli; çalışırken "AI: n / m exe", 3 sn'de bir), "Exe yorumu (AI)" sütunu (turuncu "olası yanlış alarm", kırmızı
+  "gerçek servis", gri "emin değil" + kısa ad; ipucunda açıklama; sıralanır, aramada), süzgeç "AI: hepsi / olası yanlış alarm / gerçek servis / emin değil / yorumsuz"
+  (satır: exe'lerden biri gerçekse gerçek, hepsi yanlış alarmsa yanlış alarm), sağ panelde exe yorumu + "🤖 AI ile değerlendir" / "↻ Yeniden değerlendir" (sonuç servis başına
+  sayfada tutulur), Excel'de "EXE YORUMU (AI)". Sahte OpenAI uyumlu sunucuyla (``` ve <think> sarmalı JSON) uçtan uca + Playwright'la denendi.
 - **Fiziksel envanter** (`FizikselEnvanter.cs`, `wwwroot/fiziksel.js`, sekme "Fiziksel envanter" `data-ui="fiziksel"`, `?fiziksel=1&kabin=&host=`;
   claude.ai sohbetindeki görev tanımı: "Bu kabin kapanırsa hangi uygulamalar etkilenir?"): veri doku DB'de HAZIR — NlyteCollector (nlyte OData →
   dbo.NlyteRaw) + `EXEC dbo.sp_KabinZincirYenile` doldurur; DeltaFlow YALNIZ OKUR (yazmaz, prosedürü çağırmaz). Betik kullanıcıda

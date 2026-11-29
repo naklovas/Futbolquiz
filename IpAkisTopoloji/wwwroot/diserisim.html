@@ -84,6 +84,9 @@
   .r.dmzd { background: var(--err); border-color: var(--err); color: #fff; }
   .stat.uyari b { color: var(--err); } .stat.uyari { border-color: var(--err); }
   .kv .dmzd { color: var(--err); font-weight: 700; }
+  .r.aiy { color: var(--warn); border-color: var(--warn); } .r.aig { color: var(--err); border-color: var(--err); } .r.aib { color: var(--muted); }
+  .aiKutu { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--bg); font-size: 13px; white-space: pre-wrap; }
+  .aiKutu .sub { white-space: normal; }
   .err { color: var(--err); }
   .empty { padding: 40px; text-align: center; color: var(--muted); }
   .foot { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; color: var(--muted); font-size: 12.5px; gap: 10px; flex-wrap: wrap; }
@@ -130,6 +133,8 @@
         <button type="button" data-tab="calisma">Çalışmalar</button>
       </div>
       <span class="sp"></span>
+      <span id="aiBant" class="sub" hidden></span>
+      <button type="button" id="aiExe" hidden title="Listedeki farklı exe'leri kurumun AI'ına sorar (DeltaFlow'un mevcut AI bağlantısı): ne olduğu, olası yanlış alarm mı (ajan / tünel trafiği). Satır gizlenmez.">🤖 Exe'leri AI'a yorumlat</button>
       <button type="button" id="ozetBtn" title="Üstteki özet kartlarını gizle / göster (grid büyür)">▲ özeti gizle</button>
       <button type="button" class="primary" id="xlsx" hidden title="Servisler, yalnız engellenenler, son günün dış kaynak IP'leri, çalışmalar">📊 Excel</button>
     </div>
@@ -139,6 +144,7 @@
       <select id="kaynak"><option value="">firewall + Carbon Black</option><option value="FW">firewall'da görülen</option><option value="CB">Carbon Black'te görülen</option><option value="FW+CB">ikisinde de</option></select>
       <select id="kurum" title="Segmentin domaini"><option value="">tüm domainler</option></select>
       <select id="dmz" title="Nessus DMZ asset'inde mi (Zafiyet:DmzAsset)"><option value="">Nessus DMZ: hepsi</option><option value="disi">⚠ DMZ dışı</option><option value="ic">DMZ'de</option><option value="?">bilinmiyor</option></select>
+      <select id="aiSuz" hidden title="AI'ın exe yorumu"><option value="">AI: hepsi</option><option value="evet">AI: olası yanlış alarm</option><option value="hayır">AI: gerçek servis</option><option value="belki">AI: emin değil</option><option value="yok">AI: yorumsuz</option></select>
       <label><input type="checkbox" id="yalnizYeni"> Yalnız yeni</label>
       <label><input type="checkbox" id="ertYok"> ERT'de uygulaması yok</label>
     </div>
@@ -182,7 +188,44 @@ async function yukle() {
   $("#kurum").innerHTML = `<option value="">tüm domainler</option>` + kurumlar.map(k => `<option>${esc(k)}</option>`).join("")
     + (st.veri.servisler.some(x => !x.kurum) ? `<option value="-">(domain yok)</option>` : "");
   ciz();
+  aiYukle();
 }
+
+// ---- AI (DisErisimAi.cs; DeltaFlow'un mevcut Ai:Url bağlantısı) ----
+const exeAdlari = e => [...new Set((e ?? "").split(" | ").map(p => p.trim().replace(/…$/, "").split(/[\\/]/).pop().trim().toLowerCase()).filter(p => p.length > 1))];
+const aiExe = x => exeAdlari(x.exe).map(a => st.ai?.harita?.[a]).filter(Boolean);
+// satırın AI sınıfı: exe'lerden biri "hayır" (gerçek) ise gerçek; hepsi "evet" ise yanlış alarm; yoksa belki
+function aiSinif(x) {
+  const l = aiExe(x); if (!l.length) return "yok";
+  if (l.some(e => e.yanlisAlarm === "hayır")) return "hayır";
+  if (l.every(e => e.yanlisAlarm === "evet")) return "evet";
+  return "belki";
+}
+const aiRozet = e => e.yanlisAlarm === "evet" ? `<span class="r aiy">olası yanlış alarm</span>` : e.yanlisAlarm === "hayır" ? `<span class="r aig">gerçek servis</span>` : `<span class="r aib">emin değil</span>`;
+const aiHucre = x => { const l = aiExe(x); return l.length ? l.map(e => `<div title="${esc(`${e.exe}: ${e.ne ?? ""} · ${e.kategori ?? ""}\n${e.aciklama ?? ""}`)}">${aiRozet(e)}<span class="small">${esc(e.ne ?? e.exe)}</span></div>`).join("")
+  : x.exe ? `<span class="muted small">—</span>` : ""; };
+async function aiYukle() {
+  let d; try { d = await getJson("api/diserisim/ai"); } catch { return; }   // eski DLL / yetki: AI yok
+  st.ai = { ...d, harita: Object.fromEntries((d.exeler ?? []).map(e => [e.exe, e])) };
+  const exeVar = st.veri.servisler.some(x => x.exe);
+  $("#aiExe").hidden = !d.acik || !exeVar;
+  $("#aiSuz").hidden = !d.acik || !exeVar || st.tab !== "servis";
+  const yorumsuz = new Set(st.veri.servisler.flatMap(x => exeAdlari(x.exe)).filter(a => !st.ai.harita[a])).size;
+  $("#aiExe").disabled = d.calisiyor;
+  $("#aiExe").textContent = d.calisiyor ? "🤖 AI çalışıyor…" : yorumsuz ? `🤖 Exe'leri AI'a yorumlat (${yorumsuz} yeni)` : "🤖 Exe yorumlarını yenile";
+  $("#aiExe").dataset.hepsi = yorumsuz ? "" : "1";
+  $("#aiBant").hidden = !(d.calisiyor || d.hata);
+  $("#aiBant").innerHTML = d.calisiyor ? `<span class="spinner"></span> AI: ${d.biten} / ${d.toplam} exe` : d.hata ? `<span class="err">AI hatası: ${esc(d.hata)}</span>` : "";
+  ciz();
+  if (d.calisiyor) setTimeout(aiYukle, 3000);
+}
+$("#aiExe").addEventListener("click", async () => {
+  const hepsi = $("#aiExe").dataset.hepsi === "1";
+  if (hepsi && !confirm("Tüm exe'ler AI'a yeniden sorulsun mu?")) return;
+  try { await fetch(`api/diserisim/ai/exe?hepsi=${hepsi}`, { method: "POST" }).then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`); }); }
+  catch (e) { alert("AI başlatılamadı: " + e.message); return; }
+  aiYukle();
+});
 
 const sonGun = () => st.veri?.sonGun ? new Date(st.veri.sonGun) : null;
 function yeniMi(x) {
@@ -229,11 +272,12 @@ function sekme(t) {
   document.querySelectorAll("#tabs [data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
   $("#suzgec").hidden = !(t === "servis" || t === "engel");
   ["#gorulme", "#kaynak", "#yalnizYeni", "#ertYok"].forEach(s => { const el = $(s); (el.closest("label") ?? el).hidden = t !== "servis"; });
+  $("#aiSuz").hidden = t !== "servis" || !st.ai?.acik || !st.veri?.servisler.some(x => x.exe);
   $("#disipAra").hidden = t !== "disip";
   ciz();
 }
 $("#tabs").addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) { st.kart = null; sekme(b.dataset.tab); } });
-["#q", "#gorulme", "#kaynak", "#kurum", "#dmz", "#yalnizYeni", "#ertYok"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", () => { st.limit = 500; ciz(); }));
+["#q", "#gorulme", "#kaynak", "#kurum", "#dmz", "#aiSuz", "#yalnizYeni", "#ertYok"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", () => { st.limit = 500; ciz(); }));
 $("#more").addEventListener("click", () => { st.limit += 500; ciz(); });
 
 function spark(izin, engel) {
@@ -260,11 +304,11 @@ function servisVeri() {
   const sg = sonGun(), sinir = sg && g ? new Date(sg.getTime() - (g - 1) * 86400000) : null;
   let l = st.veri.servisler.filter(x =>
     (!sinir || (x.son && new Date(x.son) >= sinir)) && (!kay || (kay === "FW+CB" ? x.kaynak === "FW+CB" : (x.kaynak ?? "").includes(kay)))
-    && domUyar(x, kur) && dmzUyar(x) && (!$("#yalnizYeni").checked || yeniMi(x)) && (!$("#ertYok").checked || !x.uygulama)
-    && (!q || [x.ip, `${x.ip}:${x.port}`, x.port, x.uygulama, x.ertSunucu, x.sunucu, x.segment, x.kurum, x.vip, x.kural, x.exe, x.disHedef, x.fwUygulama, x.dmz === false ? "dmz dışı" : x.dmz ? "dmz" : "", ...(x.etiketler ?? [])]
+    && domUyar(x, kur) && dmzUyar(x) && (!$("#aiSuz").value || aiSinif(x) === $("#aiSuz").value) && (!$("#yalnizYeni").checked || yeniMi(x)) && (!$("#ertYok").checked || !x.uygulama)
+    && (!q || [x.ip, `${x.ip}:${x.port}`, x.port, x.uygulama, x.ertSunucu, x.sunucu, x.segment, x.kurum, x.vip, x.kural, x.exe, x.disHedef, x.fwUygulama, x.dmz === false ? "dmz dışı" : x.dmz ? "dmz" : "", ...aiExe(x).map(e => `${e.ne} ${e.kategori}`), ...(x.etiketler ?? [])]
       .some(v => String(v ?? "").toLocaleLowerCase("tr").includes(q))));
   const k = st.sira.k, y = st.sira.y;
-  const deger = x => ({ servis: x.ip.split(".").map(n => n.padStart(3, "0")).join(".") + ":" + String(x.port).padStart(5, "0"), uyg: x.uygulama ?? "", seg: x.segment ?? "", dom: x.kurum ?? "", dmz: x.dmz === false ? 0 : x.dmz ? 2 : 1,
+  const deger = x => ({ servis: x.ip.split(".").map(n => n.padStart(3, "0")).join(".") + ":" + String(x.port).padStart(5, "0"), uyg: x.uygulama ?? "", seg: x.segment ?? "", dom: x.kurum ?? "", dmz: x.dmz === false ? 0 : x.dmz ? 2 : 1, ai: { "hayır": 0, belki: 1, evet: 2, yok: 3 }[aiSinif(x)],
     ilk: x.ilk ?? "", son: x.son ?? "", oturum: x.sonOturum ?? 0, disip: x.sonDisIp ?? 0, engel: x.sonEngel ?? 0, toplam: x.toplam, gun: x.gun })[k];
   l.sort((a, b) => { const A = deger(a), B = deger(b); return (A < B ? -1 : A > B ? 1 : 0) * y; });
   return l;
@@ -279,14 +323,14 @@ function ciz() {
   if (st.tab === "servis") {
     const l = servisVeri(); toplam = l.length; st.liste = l;
     bas = `<tr>${TH("servis", "Servis")}${TH("dmz", "Nessus DMZ")}${TH("uyg", "Uygulama (ERT)")}${TH("dom", "Domain")}${TH("seg", "Segment")}<th>VIP</th>${TH("ilk", "İlk görülme")}${TH("son", "Son görülme")}
-      ${TH("oturum", "Son gün oturum")}${TH("disip", "Dış IP")}${TH("engel", "Engellenen")}<th>14 gün</th>${TH("toplam", "Toplam")}${TH("gun", "Gün")}<th>Kaynak</th><th>Kural / exe</th></tr>`;
+      ${TH("oturum", "Son gün oturum")}${TH("disip", "Dış IP")}${TH("engel", "Engellenen")}<th>14 gün</th>${TH("toplam", "Toplam")}${TH("gun", "Gün")}<th>Kaynak</th><th>Kural / exe</th>${st.ai?.acik ? TH("ai", "Exe yorumu (AI)") : ""}</tr>`;
     satirlar = l.slice(0, st.limit).map((x, i) => `<tr data-i="${i}" class="${st.secili === x ? "sec" : ""}"><td>${servisHucre(x)}</td><td>${dmzHucre(x)}</td><td>${uygHucre(x)}</td><td>${domHucre(x)}</td><td>${segHucre(x)}</td>
       <td class="small"><span class="kisa" title="${esc(x.vip ?? "")}">${esc(x.vip ?? "")}</span></td>
       <td class="small">${tarih(x.ilk)}${yeniMi(x) ? ` <span class="r yeni">yeni</span>` : ""}</td><td class="small">${tarih(x.son)}</td>
       <td class="num">${sonGunMu(x) ? fmt(x.sonOturum) : `<span class="muted">—</span>`}</td><td class="num">${sonGunMu(x) ? fmt(x.sonDisIp) : ""}</td>
       <td class="num">${x.sonEngel ? `<span class="err">${fmt(x.sonEngel)}</span>` : ""}</td>
       <td>${spark(x.seri, x.engelSeri)}</td><td class="num">${fmt(x.toplam)}</td><td class="num">${fmt(x.gun)}</td><td>${kaynakR(x.kaynak)}</td>
-      <td class="small kir">${esc(x.kural ?? "")}${x.exe ? `<div class="mono muted">${esc(x.exe.split(" | ").map(e => e.split("\\").pop()).join(", "))}</div>` : ""}</td></tr>`);
+      <td class="small kir">${esc(x.kural ?? "")}${x.exe ? `<div class="mono muted">${esc(x.exe.split(" | ").map(e => e.split("\\").pop()).join(", "))}</div>` : ""}</td>${st.ai?.acik ? `<td class="kir">${aiHucre(x)}</td>` : ""}</tr>`);
     bos = st.veri.servisler.length ? "Süzgece uyan servis yok." : "Henüz internetten erişilen servis kaydı yok.";
   } else if (st.tab === "engel") {
     const q = $("#q").value.trim().toLocaleLowerCase("tr"), kur = $("#kurum").value;
@@ -336,7 +380,7 @@ $("#ozetBtn").addEventListener("click", () => ozet(!document.body.classList.cont
 try { if (localStorage.getItem("df.disOzetKapali")) ozet(true); } catch {}
 $("#head").addEventListener("click", e => {
   const th = e.target.closest("th[data-s]"); if (!th) return;
-  st.sira = { k: th.dataset.s, y: st.sira.k === th.dataset.s ? -st.sira.y : (["servis", "uyg", "seg", "dom", "dmz"].includes(th.dataset.s) ? 1 : -1) }; ciz();
+  st.sira = { k: th.dataset.s, y: st.sira.k === th.dataset.s ? -st.sira.y : (["servis", "uyg", "seg", "dom", "dmz", "ai"].includes(th.dataset.s) ? 1 : -1) }; ciz();
 });
 $("#body").addEventListener("click", e => {
   const tr = e.target.closest("tr[data-i]");
@@ -376,9 +420,12 @@ async function ac(x, gun) {
       ${kv("VIP", esc(x.vip ?? ""))}${kv("VIP üyeleri", (x.vipUyeler ?? []).map(u => `<div class="mono small">${esc(u)}</div>`).join(""))}
       ${kv("Etiketler", (x.etiketler ?? []).map(e => `<span class="r et">${esc(e)}</span>`).join(""))}
     </div>
+    ${aiExe(x).length ? `<div class="kv">${aiExe(x).map(e => kv(`Exe yorumu (AI) · ${esc(e.exe)}`, `${aiRozet(e)} <b>${esc(e.ne ?? "")}</b> · ${esc(e.kategori ?? "")}<div class="small">${esc(e.aciklama ?? "")}</div>`)).join("")}</div>` : ""}
+    ${st.ai?.acik ? `<div><div class="tools"><button type="button" id="dAi" class="primary">🤖 AI ile değerlendir</button><span class="sub">Bu servisin tüm bilgileri ve dış IP örnekleri kurumun AI'ına gönderilir; yorum model tahminidir, karar sizde.</span></div><div id="dAiSonuc"></div></div>` : ""}
     <div class="tools"><a class="small" href="./?ip=${encodeURIComponent(x.ip)}" target="_blank" rel="noopener">IP topolojisini aç ↗</a>
       <span class="sub">· dış IP'ye tıklayınca o IP'den bu servise erişim sorgusu açılır</span></div>`;
   $("#dGovde").innerHTML = ust + `<div><span class="spinner"></span> Dış kaynaklar yükleniyor…</div>`;
+  aiBagla(x);
   let d;
   try { d = await getJson(`api/diserisim/servis?ip=${encodeURIComponent(x.ip)}&port=${x.port}${gun ? "&gun=" + gun : ""}`); }
   catch (e) { $("#dGovde").innerHTML = ust + `<div class="err">${esc(e.message)}</div>`; return; }
@@ -405,6 +452,27 @@ async function ac(x, gun) {
         · servis başına günde en çok DisErisim:MaxKaynakIp IP kaydedilir (en çok oturum açanlar)</div>
       <div class="grid" style="max-height:none">${tablo}</div></div>`;
   $("#dGun").onchange = e => ac(x, e.target.value || null);
+  aiBagla(x);
+}
+// sağ panel: tek servis AI değerlendirmesi (sonuç servis başına sayfada tutulur, panel yeniden çizilince kaybolmaz)
+st.aiServis = {};
+function aiBagla(x) {
+  const b = $("#dAi"), k = `${x.ip}:${x.port}`; if (!b) return;
+  const goster = () => { const r = st.aiServis[k]; if (!r) return; $("#dAiSonuc").innerHTML = r.yukleniyor ? `<div class="aiKutu"><span class="spinner"></span> AI düşünüyor…</div>`
+    : r.hata ? `<div class="aiKutu err">${esc(r.hata)}</div>`
+    : `<div class="aiKutu">${esc(r.yorum)}<div class="sub" style="margin-top:6px">${esc(r.model)} · ${tarih(r.zaman)}${r.onbellek ? " · önbellekten" : ""} · model tahminidir</div></div>`;
+    b.textContent = r.yorum ? "↻ Yeniden değerlendir" : "🤖 AI ile değerlendir"; b.disabled = !!r.yukleniyor; };
+  goster();
+  b.onclick = async () => {
+    const yeniden = !!st.aiServis[k]?.yorum;
+    st.aiServis[k] = { yukleniyor: true }; goster();
+    try {
+      const r = await fetch(`api/diserisim/ai/servis?ip=${encodeURIComponent(x.ip)}&port=${x.port}&yeniden=${yeniden}`, { method: "POST" });
+      const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+      st.aiServis[k] = r.ok ? j : { hata: j.error || `HTTP ${r.status}` };
+    } catch (e) { st.aiServis[k] = { hata: e.message }; }
+    if (st.secili === x && $("#dAi")) aiBagla(x);
+  };
 }
 $("#dKapat").addEventListener("click", () => { $("#drawer").hidden = true; st.secili = null; ciz(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#drawer").hidden) $("#dKapat").click(); });
