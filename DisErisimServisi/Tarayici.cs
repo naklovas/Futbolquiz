@@ -245,7 +245,13 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
         var l = new List<(uint Ag, int N)>();
         void Ekle(string? c) { if (Cidr(c) is { } x && !Ozel.Any(o => Icinde(Cidr(o)!.Value, x))) l.Add(x); }
         foreach (var c in D.GetSection("IcAglar").Get<string[]>() ?? []) Ekle(c);
-        if (D.GetValue("SegmentlerdenIcAg", true))
+        bool dbVar = !string.IsNullOrWhiteSpace(D["Baglanti"]) || !string.IsNullOrWhiteSpace(cfg.GetConnectionString("Envanter"));
+        if (!dbVar)
+        {
+            mesaj.Add("Veritabanı tanımsız (ConnectionStrings:Envanter): segment tablosundaki kurum içi public bloklar okunamadı, yalnız DisErisim:IcAglar kullanıldı.");
+            log.LogWarning("Veritabanı tanımsız: kurum içi public bloklar segment tablosundan okunamadı (yalnız DisErisim:IcAglar).");
+        }
+        if (dbVar && D.GetValue("SegmentlerdenIcAg", true))
         {
             string seg = cfg["Envanter:SegmentTablosu"] is { Length: > 0 } t && Regex.IsMatch(t, @"^[A-Za-z0-9_.\[\]]+$") ? t : "dbo.KonsolideSegmentler4";
             try

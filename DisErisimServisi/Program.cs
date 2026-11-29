@@ -23,15 +23,23 @@ var on = new ConfigurationBuilder().SetBasePath(temel)
 
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { Args = args, ContentRootPath = temel });
 builder.Configuration.Sources.Clear();
-if (on["AyarDosyasi"] is { Length: > 0 } ayar)
+// AyarDosyasi: tek yol ya da dizi (ör. DeltaFlow'un appsettings.json'u ve appsettings.Production.json'u — sırayla, sonraki öncekinin üstüne yazar)
+var ayarlar = on.GetSection("AyarDosyasi").GetChildren().Select(c => c.Value).Append(on["AyarDosyasi"])
+    .Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => Path.IsPathRooted(x!) ? x! : Path.GetFullPath(Path.Combine(temel, x!))).ToList();
+var okunan = new List<string>();   // açılışta loga yazılır: hangi ayar dosyası okundu / bulunamadı
+foreach (var yol in ayarlar)
 {
-    string yol = Path.IsPathRooted(ayar) ? ayar : Path.GetFullPath(Path.Combine(temel, ayar));
+    if (!File.Exists(yol)) { okunan.Add($"BULUNAMADI (AyarDosyasi): {yol}"); continue; }
     builder.Configuration.AddJsonFile(yol, optional: false, reloadOnChange: false);
+    okunan.Add($"okundu (AyarDosyasi): {yol}");
 }
-builder.Configuration.AddJsonFile(Path.Combine(temel, "appsettings.json"), true)
-    .AddJsonFile(Path.Combine(temel, "appsettings.Production.json"), true)
-    .AddEnvironmentVariables("DISERISIM_")
-    .AddCommandLine(args);
+foreach (var ad in new[] { "appsettings.json", "appsettings.Production.json" })
+{
+    string yol = Path.Combine(temel, ad);
+    builder.Configuration.AddJsonFile(yol, true);
+    okunan.Add($"{(File.Exists(yol) ? "okundu" : "yok")}: {yol}");
+}
+builder.Configuration.AddEnvironmentVariables("DISERISIM_").AddCommandLine(args);
 
 builder.Services.AddWindowsService(o => o.ServiceName = "DeltaFlowDisErisim");
 // günlük log dosyası: <exe klasörü>\logs\diserisim_yyyyMMdd.log (DisErisim:LogKlasoru ile değişir; son DisErisim:LogSaklamaGun=30 gün)
@@ -43,6 +51,15 @@ bool tekSefer = args.Any(a => a is "--simdi" or "--deneme" || a.StartsWith("--ta
 if (!tekSefer) builder.Services.AddHostedService<Zamanlayici>();
 
 var host = builder.Build();
+{
+    var l0 = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Ayarlar");
+    foreach (var o in okunan) l0.LogInformation("Ayar dosyası {Durum}", o);
+    var c0 = host.Services.GetRequiredService<IConfiguration>();
+    l0.LogInformation("Splunk: {Splunk} · veritabanı: {Db} · firewall indeksi: {Fw}",
+        string.IsNullOrWhiteSpace(c0["Splunk:BaseUrl"]) ? "TANIMSIZ (Splunk:BaseUrl)" : c0["Splunk:BaseUrl"],
+        !string.IsNullOrWhiteSpace(c0["DisErisim:Baglanti"]) ? "DisErisim:Baglanti" : !string.IsNullOrWhiteSpace(c0.GetConnectionString("Envanter")) ? "ConnectionStrings:Envanter" : "TANIMSIZ (ConnectionStrings:Envanter)",
+        c0["Firewall:Index"] ?? "fw_paloalto (varsayılan)");
+}
 if (!tekSefer) { await host.RunAsync(); return; }
 
 var t = host.Services.GetRequiredService<Tarayici>();
