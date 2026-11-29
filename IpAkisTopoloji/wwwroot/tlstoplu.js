@@ -9,6 +9,9 @@ const tt = { id: null, body: null, timer: null, metin: "", saat: 24, filtre: "",
   fqdn: false, sadecePort: true, giden: false, gidenElle: false, yon: "" };
 // "Şifresiz portları da bul" ve "FQDN / endpoint" seçimleri hatırlanır (varsayılan kapalı: ek sorgular sorguyu yavaşlatır)
 try { tt.sifresizKontrol = localStorage.getItem("df.ttSifresiz") === "1"; tt.fqdn = localStorage.getItem("df.ttFqdn") === "1"; } catch { }
+// TLS (AppResponse) sorgusu kapatılabilir (kullanıcı: "AppResponse sorun olabilir, komple TLS'i de kapatabileyim"); varsayılan açık
+tt.tls = true;
+try { tt.tls = localStorage.getItem("df.ttTlsKapali") !== "1"; } catch { }
 // Şifreleme durumu (sunucu: TlsTopluSatir.Sifreleme): tls | sifresiz | protokol | trafikyok | bilinmiyor
 const TT_SIF = {
   tls: ["🔒 TLS", "tt-sif-tls", "El sıkışmalarında TLS görüldü"],
@@ -88,10 +91,11 @@ function ttShell() {
         <div id="ttSay" class="small muted"></div>
         <label>Aralık <select id="ttSaat">${[1, 6, 24].map(h => `<option value="${h}"${tt.saat === h ? " selected" : ""}>son ${h} saat</option>`).join("")}</select></label>
         <label class="small" title="Excel (.xlsx / .xls), CSV ya da TXT dosyasındaki IP'ler (tüm sayfalar)"><input type="file" id="ttDosya" accept=".xlsx,.xlsm,.xls,.csv,.txt" style="max-width:220px"></label>
+        <label class="small" style="display:flex;flex-direction:row;gap:6px;align-items:center" title="AppResponse'tan TLS el sıkışmaları (kullanılan sürüm, istemci sayısı). Kapatılırsa AppResponse'a hiç gidilmez: ERT portları, FQDN / endpoint, web.config ve segment bilgisi yine gelir; TCP trafiği (şifresiz kontrolü) de kapanır."><input type="checkbox" id="ttTlsK"${tt.tls ? " checked" : ""}> TLS sürümünü al (AppResponse)</label>
         <label class="small" style="display:flex;flex-direction:row;gap:6px;align-items:center" title="Servise erişilen adlar: istemcilerin bu IP:port'a (ya da sunucunun üyesi olduğu VIP'e) bağlanırken çözdüğü DNS adı (Carbon Black), IIS logundaki Host başlığı ve istek yolları, Nessus sertifika adları. Grup başına iki ek Splunk sorgusu."><input type="checkbox" id="ttFqdnK"${tt.fqdn ? " checked" : ""}> FQDN / endpoint URL bilgisini de al</label>
         <label class="small" style="display:flex;flex-direction:row;gap:6px;align-items:center" title="Sunucunun istemci olduğu (dışarıya yaptığı) TLS bağlantıları da gelir: hedef IP:port, hedefin ERT uygulaması, kullanılan sürüm. Listede tek IP varsa kendiliğinden işaretlenir."><input type="checkbox" id="ttGidenK"${tt.giden ? " checked" : ""}> Giden bağlantıları da al</label>
         <label class="small" id="ttPortL" style="display:flex;flex-direction:row;gap:6px;align-items:center" hidden title="Listede IP'nin yanında port varsa yalnız o portlar listelenir (veri olmasa da satır çıkar); işaretsizse IP'nin tüm portları"><input type="checkbox" id="ttPortK"${tt.sadecePort ? " checked" : ""}> Yalnız verilen portlar</label>
-        <label class="small" style="display:flex;flex-direction:row;gap:6px;align-items:center" title="Her 20 IP'lik grupta AppResponse'tan ek bir gruplu flow_tcp raporu çekilir: trafik olan ama TLS el sıkışması görülmeyen portlar '⚠ olası şifresiz' olarak işaretlenir. Kapalıyken yalnız TLS verisi çekilir."><input type="checkbox" id="ttSifK"${tt.sifresizKontrol ? " checked" : ""}> TCP trafiğini de al (olası şifresiz portları bulur, sorgu uzar)</label>
+        <label class="small" style="display:flex;flex-direction:row;gap:6px;align-items:center" title="Her 20 IP'lik grupta AppResponse'tan ek bir gruplu flow_tcp raporu çekilir: trafik olan ama TLS el sıkışması görülmeyen portlar '⚠ olası şifresiz' olarak işaretlenir. Kapalıyken yalnız TLS verisi çekilir."><input type="checkbox" id="ttSifK"${tt.sifresizKontrol && tt.tls ? " checked" : ""}${tt.tls ? "" : " disabled"}> TCP trafiğini de al (olası şifresiz portları bulur, sorgu uzar)</label>
         <button type="button" class="primary" id="ttGo">Sorgula</button>
         <button type="button" id="ttDur" hidden>Durdur</button>
       </div>
@@ -123,6 +127,11 @@ function ttShell() {
     e.target.value = "";
   });
   $("#ttGo").addEventListener("click", ttBasla);
+  $("#ttTlsK").addEventListener("change", e => {
+    tt.tls = e.target.checked;
+    try { localStorage.setItem("df.ttTlsKapali", e.target.checked ? "0" : "1"); } catch { }
+    $("#ttSifK").disabled = !tt.tls; $("#ttSifK").checked = tt.tls && tt.sifresizKontrol;
+  });
   $("#ttFqdnK").addEventListener("change", e => { tt.fqdn = e.target.checked; try { localStorage.setItem("df.ttFqdn", e.target.checked ? "1" : "0"); } catch { } });
   $("#ttPortK").addEventListener("change", e => tt.sadecePort = e.target.checked);
   $("#ttGidenK").addEventListener("change", e => { tt.giden = e.target.checked; tt.gidenElle = true; });
@@ -196,12 +205,12 @@ async function ttBasla() {
     const cf = ttCiftler($("#ttIp").value), portlar = {};
     if (tt.sadecePort) for (const [ip, ps] of cf) portlar[ip] = [...ps];
     const r = await fetch("api/tls/toplu", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ips, saat: tt.saat, sifresiz: tt.sifresizKontrol, fqdn: tt.fqdn, portlar, giden: tt.giden }) });
+      body: JSON.stringify({ ips, saat: tt.saat, sifresiz: tt.sifresizKontrol && tt.tls, fqdn: tt.fqdn, portlar, giden: tt.giden, tls: tt.tls }) });
     const b = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
     if (r.status === 403) throw new Error(b.error || "TLS toplu sorgu yetkiniz yok. Yetki DokuPanel'den verilir.");
     if (r.status === 404 || r.status === 405) throw new Error("Sunucudaki DeltaFlow sürümünde toplu TLS ucu yok (DLL güncel değil).");
     if (!r.ok) throw new Error(b.error || `HTTP ${r.status}`);
-    tt.id = b.id; tt.body = { ipSayisi: b.ipSayisi, toplamParca: b.toplamParca, parca: 0, satirlar: [], mesajlar: [], bitti: false, sifresiz: tt.sifresizKontrol, fqdn: tt.fqdn, giden: tt.giden };
+    tt.id = b.id; tt.body = { ipSayisi: b.ipSayisi, toplamParca: b.toplamParca, parca: 0, satirlar: [], mesajlar: [], bitti: false, sifresiz: tt.sifresizKontrol && tt.tls, fqdn: tt.fqdn, giden: tt.giden, tls: tt.tls };
     $("#ttSonuc").hidden = false; ttCiz(); ttIzle();
   } catch (e) {
     $("#ttGo").disabled = false;
@@ -264,8 +273,8 @@ function ttSatirlar() {
   const q = tt.filtre.trim().toLocaleLowerCase("tr");
   return (tt.body?.satirlar ?? []).filter(r =>
     (!tt.yon || (r.yon ?? "gelen") === tt.yon) &&
-    (!tt.yalnizEski || r.surumler?.some(s => tlsEski(s.surum))) &&
-    (!tt.yalnizTls || r.surumler?.length) &&
+    (!tt.yalnizEski || tt.body?.tls === false || r.surumler?.some(s => tlsEski(s.surum))) &&
+    (!tt.yalnizTls || tt.body?.tls === false || r.surumler?.length) &&
     (!tt.yalnizSifresiz || tt.body?.sifresiz === false || r.sifreleme === "sifresiz") &&
     (!q || [r.ip, r.sunucu, r.segment, r.vlan, r.cidr, r.hedefSegment, r.port, r.uygulama, r.url, r.disUrl, r.website, r.vip, r.hedef, r.hedefSunucu, ...(r.uyeler ?? []).flatMap(u => [u.ip, ...(u.sni ?? []), ...(u.adlar ?? [])]), ...(r.surumler ?? []).map(s => s.surum), ...(r.fqdn ?? []).map(f => f.ad), ...(r.uclar ?? []).map(u => u.yol)]
       .some(x => String(x ?? "").toLocaleLowerCase("tr").includes(q))));
@@ -417,7 +426,8 @@ function ttCiz() {
   const ipTls = new Set(all.filter(r => r.surumler?.length).map(r => r.ip)).size;
   const eski = all.filter(r => r.surumler?.some(s => tlsEski(s.surum)));
   const sifresiz = all.filter(r => r.sifreleme === "sifresiz");
-  const sk = b.sifresiz !== false;   // ek trafik sorgusu yapıldıysa şifreleme / trafik kolonları
+  const tk = b.tls !== false;        // TLS (AppResponse) sorgulandıysa sürüm / el sıkışması / istemci kolonları
+  const sk = tk && b.sifresiz !== false;   // ek trafik sorgusu yapıldıysa şifreleme / trafik kolonları
   const fk = !!b.fqdn;               // FQDN / endpoint araması yapıldıysa ad / URL / yol kolonları
   const fqBulunan = all.filter(r => r.fqdn?.length).length;
   const wk = ttWc.acik !== false;   // UCMDB tanımlıysa web.config kolonu
@@ -430,11 +440,11 @@ function ttCiz() {
     <div class="toolbar">
       <h2 style="margin:0">Sonuç</h2>
       ${!b.bitti ? `<span class="small"><span class="spinner"></span> ${fmt(b.parca ?? 0)} / ${fmt(b.toplamParca ?? 0)} grup · %${pct}${b.gecen != null ? ` · ${ttSure(b.gecen)} geçti` : ""}</span>` : b.hata ? `<span class="small" style="color:var(--err)">${esc(b.hata)}</span>` : `<span class="small" style="color:var(--ok)">✓ tamamlandı</span>`}
-      <span class="small muted">${fmt(b.ipSayisi ?? 0)} IP · ${fmt(ipTls)} IP'de TLS görüldü · ${fmt(eski.length)} satırda eski sürüm ${sk ? ` · <b style="color:${sifresiz.length ? "var(--err)" : "inherit"}">${fmt(sifresiz.length)} portta olası şifresiz</b>` : ""}${b.bas ? ` · ${fmtT(b.bas)} – ${fmtT(b.bit)}` : ""}${b.yontem ? ` · ${esc(b.yontem)}` : ""}${fk ? ` · ${fmt(fqBulunan)} / ${fmt(all.filter(r => r.port).length)} portta FQDN bulundu` : ""}${b.istenenPort ? ` · yalnız verilen ${fmt(b.istenenPort)} IP:port` : ""}${gk ? ` · ▼ ${fmt(nGelen)} gelen, ▲ ${fmt(nGiden)} giden` : ""}</span>
+      <span class="small muted">${fmt(b.ipSayisi ?? 0)} IP · ${tk ? `${fmt(ipTls)} IP'de TLS görüldü · ${fmt(eski.length)} satırda eski sürüm` : `<b>TLS sorgulanmadı (kapalı)</b>`} ${sk ? ` · <b style="color:${sifresiz.length ? "var(--err)" : "inherit"}">${fmt(sifresiz.length)} portta olası şifresiz</b>` : ""}${b.bas ? ` · ${fmtT(b.bas)} – ${fmtT(b.bit)}` : ""}${b.yontem ? ` · ${esc(b.yontem)}` : ""}${fk ? ` · ${fmt(fqBulunan)} / ${fmt(all.filter(r => r.port).length)} portta FQDN bulundu` : ""}${b.istenenPort ? ` · yalnız verilen ${fmt(b.istenenPort)} IP:port` : ""}${gk ? ` · ▼ ${fmt(nGelen)} gelen, ▲ ${fmt(nGiden)} giden` : ""}</span>
       ${gk ? `<select id="ttYon" title="Gelen: sunucu hizmet veriyor (port sunucunun portu) · Giden: sunucu başka servisi çağırıyor (port hedefin portu)"><option value="">Yön: Tümü</option><option value="gelen"${tt.yon === "gelen" ? " selected" : ""}>▼ Gelen</option><option value="giden"${tt.yon === "giden" ? " selected" : ""}>▲ Giden</option></select>` : ""}
       <input type="search" id="ttAra" placeholder="ara: IP, sunucu, uygulama, sürüm" value="${esc(tt.filtre)}" style="margin-left:auto;min-width:220px">
-      <label class="small" style="display:flex;flex-direction:row;gap:4px;align-items:center"><input type="checkbox" id="ttEski"${tt.yalnizEski ? " checked" : ""}> Yalnız eski sürüm</label>
-      <label class="small" style="display:flex;flex-direction:row;gap:4px;align-items:center"><input type="checkbox" id="ttTls"${tt.yalnizTls ? " checked" : ""}> Yalnız TLS görülen</label>
+      <label class="small" style="display:flex;flex-direction:row;gap:4px;align-items:center"${tk ? "" : " hidden"}><input type="checkbox" id="ttEski"${tt.yalnizEski && tk ? " checked" : ""}> Yalnız eski sürüm</label>
+      <label class="small" style="display:flex;flex-direction:row;gap:4px;align-items:center"${tk ? "" : " hidden"}><input type="checkbox" id="ttTls"${tt.yalnizTls && tk ? " checked" : ""}> Yalnız TLS görülen</label>
       ${sk ? `<label class="small" style="display:flex;flex-direction:row;gap:4px;align-items:center" title="Trafik var ama TLS el sıkışması yok"><input type="checkbox" id="ttSif"${tt.yalnizSifresiz ? " checked" : ""}> Yalnız olası şifresiz</label>` : ""}
       <button type="button" data-csv id="ttCsv"${all.length ? "" : " disabled"}>Excel (CSV)</button>
     </div>
@@ -444,7 +454,7 @@ function ttCiz() {
       ? `UCMDB web.config listesi hazırlanamadı: ${esc(ttWc.hata)} (5 dk sonra yeniden denenir; ayrıntı: <a href="api/ucmdb/tani" target="_blank" rel="noopener">tanı</a>)`
       : `<span class="spinner"></span> UCMDB web.config listesi hazırlanıyor · ${esc(ttWc.asama)} · ${ttSure(ttWc.gecen)}`}</div>` : ""}
     <div class="tbl-wrap" style="max-height:62vh"><table>
-      <thead><tr><th>IP</th><th>Sunucu</th><th title="KonsolideSegmentler4: segment adı (EPG / Application Profile), VLAN ve CIDR">Segment / VLAN</th>${wk ? `<th title="UCMDB'de bu sunucuya ait web.config (görüntüle; şifre / anahtar değerleri maskeli)">web.config</th>` : ""}${gk ? `<th title="▼ Gelen: bu sunucuya gelen bağlantı (port bu sunucunun portu) · ▲ Giden: bu sunucunun başka sunucuya yaptığı bağlantı (port hedefin portu)">Yön</th><th title="Giden bağlantıda çağrılan sunucu">Hedef (giden)</th>` : ""}<th title="Gelen: bu sunucunun dinlediği port · Giden: hedefin portu">Port</th><th title="Gelen: bu portun ERT uygulaması · Giden: hedefin ERT uygulaması">Uygulama (ERT)</th>${sk ? `<th>Şifreleme</th>` : ""}<th>TLS sürümü</th><th class="num">El sıkışması</th>${sk ? `<th class="num" title="AppResponse flow_tcp: bu porta gelen TCP trafiği (bağlantı / satır sayısı)">TCP trafiği</th>` : ""}<th class="num">İstemci</th><th>Not</th>${fk ? `<th title="Servise erişilen adlar; DNS = istemcilerin bağlanırken çözdüğü ad (Carbon Black), VIP DNS = sunucunun üyesi olduğu VIP'e bağlanırken, IIS = IIS logundaki Host başlığı, sertifika = Nessus'un gördüğü sertifika adları, sunucu DNS = Nessus'un sunucu adı">FQDN</th><th title="En çok kullanılan ad + port + http/https (TLS görüldüyse ya da sertifika varsa https)">Önerilen URL</th><th title="Gelen: IIS logunda görülen istek yolları (sayı / GUID parçaları {n} / {guid}); giden: Palo Alto URL logundaki yollar. IIS dışı gelen servislerde yol ağ verisinde yok">Endpoint (IIS / FW)</th><th>VIP</th><th>IIS website (ERT)</th>` : ""}</tr></thead>
+      <thead><tr><th>IP</th><th>Sunucu</th><th title="KonsolideSegmentler4: segment adı (EPG / Application Profile), VLAN ve CIDR">Segment / VLAN</th>${wk ? `<th title="UCMDB'de bu sunucuya ait web.config (görüntüle; şifre / anahtar değerleri maskeli)">web.config</th>` : ""}${gk ? `<th title="▼ Gelen: bu sunucuya gelen bağlantı (port bu sunucunun portu) · ▲ Giden: bu sunucunun başka sunucuya yaptığı bağlantı (port hedefin portu)">Yön</th><th title="Giden bağlantıda çağrılan sunucu">Hedef (giden)</th>` : ""}<th title="Gelen: bu sunucunun dinlediği port · Giden: hedefin portu">Port</th><th title="Gelen: bu portun ERT uygulaması · Giden: hedefin ERT uygulaması">Uygulama (ERT)</th>${sk ? `<th>Şifreleme</th>` : ""}${tk ? `<th>TLS sürümü</th><th class="num">El sıkışması</th>` : ""}${sk ? `<th class="num" title="AppResponse flow_tcp: bu porta gelen TCP trafiği (bağlantı / satır sayısı)">TCP trafiği</th>` : ""}${tk ? `<th class="num">İstemci</th>` : ""}<th>Not</th>${fk ? `<th title="Servise erişilen adlar; DNS = istemcilerin bağlanırken çözdüğü ad (Carbon Black), VIP DNS = sunucunun üyesi olduğu VIP'e bağlanırken, IIS = IIS logundaki Host başlığı, sertifika = Nessus'un gördüğü sertifika adları, sunucu DNS = Nessus'un sunucu adı">FQDN</th><th title="En çok kullanılan ad + port + http/https (TLS görüldüyse ya da sertifika varsa https)">Önerilen URL</th><th title="Gelen: IIS logunda görülen istek yolları (sayı / GUID parçaları {n} / {guid}); giden: Palo Alto URL logundaki yollar. IIS dışı gelen servislerde yol ağ verisinde yok">Endpoint (IIS / FW)</th><th>VIP</th><th>IIS website (ERT)</th>` : ""}</tr></thead>
       <tbody>${list.length ? list.slice(0, TT_MAX_SATIR).map(r => `<tr${r.surumler?.some(s => tlsEski(s.surum)) || r.sifreleme === "sifresiz" ? ` class="tls-eski-satir"` : ""}>
         <td class="mono"><a href="${esc(ipTabUrl(r.ip))}" target="_blank" rel="noopener" title="IP sorgusunu yeni sekmede aç">${esc(r.ip)}</a></td>
         <td class="small">${esc(r.sunucu ?? "")}</td><td class="small">${ttSegHtml(r.segment, r.vlan, r.cidr)}</td>${wk ? `<td style="white-space:nowrap">${ttWcHtml(r)}</td>` : ""}
@@ -452,10 +462,10 @@ function ttCiz() {
           <td class="small">${ttHedefHtml(r)}</td>` : ""}
         <td class="mono" title="${r.yon === "giden" ? "hedefin portu" : "bu sunucunun portu"}">${esc(r.port || "—")}${gk && r.port ? `<div class="small muted">${r.yon === "giden" ? "hedef portu" : "kendi portu"}</div>` : ""}</td>
         <td>${r.uygulama ? esc(r.uygulama) : `<span class="small muted">${r.port ? "kayıt yok" : ""}</span>`}${r.port && !r.ertPortu && r.uygulama ? ` <span class="small muted" title="Bu port ERT'de yok; IP'nin uygulaması gösteriliyor">(IP)</span>` : ""}</td>
-        ${sk ? `<td>${r.port ? ttSifHtml(r) : ""}</td>` : ""}<td>${ttSurumHtml(r)}</td><td class="num">${r.sayi ? fmt(r.sayi) : ""}</td>${sk ? `<td class="num">${r.trafik ? fmt(r.trafik) : ""}</td>` : ""}<td class="num">${r.istemci ? fmt(r.istemci) : ""}</td>
-        <td class="small muted">${r.surumler?.length ? esc(r.not ?? "") : ""}</td>
+        ${sk ? `<td>${r.port ? ttSifHtml(r) : ""}</td>` : ""}${tk ? `<td>${ttSurumHtml(r)}</td><td class="num">${r.sayi ? fmt(r.sayi) : ""}</td>` : ""}${sk ? `<td class="num">${r.trafik ? fmt(r.trafik) : ""}</td>` : ""}${tk ? `<td class="num">${r.istemci ? fmt(r.istemci) : ""}</td>` : ""}
+        <td class="small muted">${r.surumler?.length || !tk ? esc((r.not ?? "").replace("TLS sorgulanmadı (kapalı)", "").replace(/^ · /, "")) : ""}</td>
         ${fk ? `<td>${ttFqdnHtml(r)}</td><td class="mono small">${r.url ? esc(r.url) : ""}</td><td>${ttUcHtml(r)}</td><td class="mono small">${esc(r.vip ?? "")}</td><td class="small">${esc(r.website ?? "")}</td>` : ""}</tr>`).join("")
-        : `<tr><td colspan="${(sk ? 10 : 8) + 1 + (fk ? 5 : 0) + (gk ? 2 : 0) + (wk ? 1 : 0)}" class="unk">${all.length ? "Filtreye uyan satır yok." : b.bitti ? "Sonuç yok." : "Sonuçlar geldikçe burada listelenecek…"}</td></tr>`}</tbody></table></div>
+        : `<tr><td colspan="${(sk ? 10 : 8) - (tk ? 0 : 3) + 1 + (fk ? 5 : 0) + (gk ? 2 : 0) + (wk ? 1 : 0)}" class="unk">${all.length ? "Filtreye uyan satır yok." : b.bitti ? "Sonuç yok." : "Sonuçlar geldikçe burada listelenecek…"}</td></tr>`}</tbody></table></div>
     ${kesik ? `<div class="small muted" style="margin-top:4px">Ekranda ilk ${fmt(TT_MAX_SATIR)} / ${fmt(list.length)} satır gösteriliyor (tarayıcı donmasın diye). Tamamı Excel (CSV)'de; arama ve süzgeçler tüm satırlarda çalışır.</div>` : ""}
     ${b.mesajlar?.length ? `<div class="msgs">${esc(b.mesajlar.join("\n"))}</div>` : ""}`;
   $("#ttAra").addEventListener("input", e => { tt.filtre = e.target.value; const pos = e.target.selectionStart; ttCiz(); const i = $("#ttAra"); i.focus(); i.setSelectionRange(pos, pos); });

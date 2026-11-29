@@ -1167,7 +1167,7 @@ app.MapPost("/api/tls/toplu", (TlsTopluIstek req, HttpContext ctx, IConfiguratio
             foreach (var pt in ps ?? []) if (int.TryParse(pt?.Trim(), out int pn) && pn is > 0 and < 65536)
                 ((istenen ??= [])[kip] = istenen.GetValueOrDefault(kip) ?? []).Add(pn.ToString());
     var j = TlsToplu.Start(ips, saat, req.Sifresiz ?? false, ctx.User.Identity?.Name ?? "", cfg, factory.CreateClient("appresponse"), envanter,
-        req.Fqdn ?? false, istenen, factory.CreateClient("splunk"), nessus, req.Giden ?? false);
+        req.Fqdn ?? false, istenen, factory.CreateClient("splunk"), nessus, req.Giden ?? false, req.Tls ?? true);
     return Results.Ok(new { id = j.Id, ipSayisi = ips.Count, toplamParca = j.ToplamParca });
 });
 // ?den=N: yalnız N'inci satırdan sonrakiler (satırlar yalnız eklenir, değişmez) — 2000 IP'de her 3 sn'de tüm satırları (on binlerce) göndermesin
@@ -1177,7 +1177,7 @@ app.MapGet("/api/tls/toplu/{id}", (string id, int? den, HttpContext ctx, IConfig
     var j = TlsToplu.Get(id);
     if (j == null) return Results.NotFound(new { error = "İş bulunamadı (süresi dolmuş olabilir)." });
     lock (j) return Results.Ok(new { j.Id, j.Saat, j.Bas, j.Bit, ipSayisi = j.Ips.Count, j.Parca, j.ToplamParca, j.Bitti, j.Hata,
-        yontem = string.Join(", ", j.Yontemler), sifresiz = j.Sifresiz, fqdn = j.Fqdn, giden = j.Giden, istenenPort = j.IstenenPort, mesajlar = j.Mesajlar.ToList(), den = Math.Clamp(den ?? 0, 0, j.Satirlar.Count), satirToplam = j.Satirlar.Count,
+        yontem = string.Join(", ", j.Yontemler), sifresiz = j.Sifresiz, fqdn = j.Fqdn, giden = j.Giden, tls = j.Tls, istenenPort = j.IstenenPort, mesajlar = j.Mesajlar.ToList(), den = Math.Clamp(den ?? 0, 0, j.Satirlar.Count), satirToplam = j.Satirlar.Count,
         satirlar = j.Satirlar.Skip(Math.Clamp(den ?? 0, 0, j.Satirlar.Count)).ToList(),
         gecen = (int)(DateTime.UtcNow - j.Basladi).TotalSeconds, grupGecen = (int)(DateTime.UtcNow - j.GrupBas).TotalSeconds,
         adimlar = j.Adimlar.Select(a => new { ad = a.Ad, durum = a.Durum, bitti = a.Bit != null, sure = (int)((a.Bit ?? DateTime.UtcNow) - a.Bas).TotalSeconds }).ToList() });
@@ -2215,4 +2215,4 @@ record L7Row(string Vifg, string ClientIp, string ServerIp, string Url, int Hit)
 
 // Portlar: girişte IP + port verilen satırlar (ip → portlar; yalnız bu portlar listelenir); Fqdn: FQDN / endpoint araması
 record UcmdbIstek(List<string>? Ips);
-record TlsTopluIstek(List<string>? Ips, int? Saat, bool? Sifresiz, bool? Fqdn = null, Dictionary<string, List<string>>? Portlar = null, bool? Giden = null);
+record TlsTopluIstek(List<string>? Ips, int? Saat, bool? Sifresiz, bool? Fqdn = null, Dictionary<string, List<string>>? Portlar = null, bool? Giden = null, bool? Tls = null);

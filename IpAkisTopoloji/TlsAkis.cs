@@ -358,6 +358,7 @@ class TlsTopluIs
     public bool Sifresiz;   // ek flow_tcp sorgusu yapıldı mı (trafik var / TLS yok ayrımı)
     public bool Fqdn;       // FQDN / endpoint araması yapıldı mı (Carbon Black DNS, IIS logu, Nessus sertifika)
     public bool Giden;      // giden el sıkışmaları da alındı mı (IP istemci)
+    public bool Tls = true; // AppResponse TLS sorgusu yapıldı mı (kullanıcı: "AppResponse sorun olabilir, komple TLS'i de kapatabileyim")
     public int IstenenPort; // girişte IP + port verilen satır sayısı (yalnız o portlar)
     public string? Hata;
     public DateTime Bas, Bit, Basladi = DateTime.UtcNow;
@@ -389,15 +390,17 @@ static class TlsToplu
     public static TlsTopluIs? Get(string id) => _isler.TryGetValue(id, out var j) ? j : null;
 
     public static TlsTopluIs Start(List<string> ips, int saat, bool sifresiz, string kullanici, IConfiguration cfg, HttpClient http, EnvanterService envanter,
-        bool fqdn = false, Dictionary<string, HashSet<string>>? istenen = null, HttpClient? splunk = null, NessusService? nessus = null, bool giden = false)
+        bool fqdn = false, Dictionary<string, HashSet<string>>? istenen = null, HttpClient? splunk = null, NessusService? nessus = null, bool giden = false, bool tls = true)
     {
+        // TLS kapalıyken AppResponse'a hiç gidilmez: şifresiz kontrolü (flow_tcp) de AppResponse olduğu ve TLS verisi olmadan anlamsız olduğu için kapanır
+        if (!tls) sifresiz = false;
         // eski işler (1 saat) temizlenir
         // yalnız BİTMİŞ işler, bittikten 1 saat sonra silinir (2000 IP'lik sorgu 1 saati aşabilir; süren iş silinirse ekran "iş bulunamadı" der)
         foreach (var kv in _isler.Where(kv => kv.Value.Bitti && (DateTime.UtcNow - (kv.Value.BittiZaman ?? kv.Value.Basladi)).TotalHours > 1).ToList()) _isler.TryRemove(kv.Key, out _);
         int parca = Math.Max(1, cfg.GetValue("Tls:TopluParca", 20));
         var (bas, bit) = TlsAkis.Aralik(saat);
         var j = new TlsTopluIs { Kullanici = kullanici, Saat = saat, Ips = ips, Bas = bas, Bit = bit, ToplamParca = (ips.Count + parca - 1) / parca, Sifresiz = sifresiz,
-            Fqdn = fqdn && splunk != null, IstenenPort = istenen?.Sum(x => x.Value.Count) ?? 0, Giden = giden };
+            Fqdn = fqdn && splunk != null, IstenenPort = istenen?.Sum(x => x.Value.Count) ?? 0, Giden = giden, Tls = tls };
         _isler[j.Id] = j;
         // SNI (TLS'te istenen sunucu adı) FQDN / giden kipinde istenir (Tls:TopluSni, varsayılan tls.sni; boş = istenmez)
         string? sniKol = (j.Fqdn || giden) && (cfg["Tls:TopluSni"] ?? "tls.sni") is { Length: > 0 } sk ? sk : null;
@@ -416,7 +419,7 @@ static class TlsToplu
                     var akisTask = sifresiz ? Izle(j, "TCP trafiği (AppResponse flow_tcp)", TlsAkis.AkisAsync(grup, bas, bit, cfg, http, j.Cts.Token)) : null;
                     // FQDN / endpoint: Carbon Black DNS adları + IIS logu + Nessus, TLS sorgusuyla aynı anda
                     var ucTask = j.Fqdn ? UcNoktaAsync(grup, env, cfg, splunk!, nessus, j.Cts.Token, giden, j) : null;
-                    try
+                    if (tls) try
                     {
                         var (s, cihazlar, mesajlar, _) = await TlsAkis.CekAsync(grup, bas, bit, [], !giden, cfg, http, j.Cts.Token, sniKol,
                             (c, d, b) => j.Adim("AppResponse TLS · " + c, d, b));
@@ -465,12 +468,14 @@ static class TlsToplu
                         var ek = uc == null ? [] : uc.Portlar(ip, env);
                         var satirlar = Satirlar(ip, ham.Where(h => TlsAkis.AyniIpDis(h.Srv, ip)).ToList(), ipAkis, sifresiz, env, cfg, ek, sadece);
                         var hamGelen = ham.Where(h => TlsAkis.AyniIpDis(h.Srv, ip)).ToList();
-                        yeni.AddRange(satirlar.Select(r => Zenginlestir(tlsHata ? r with { Not = "TLS verisi alınamadı (hata)", Sifreleme = "bilinmiyor" } : r, uc, env, sadece != null, hamGelen)));
-                        if (giden) gidenTum.AddRange(GidenSatirlar(ip, ham.Where(h => TlsAkis.AyniIpDis(h.Cli, ip) && !TlsAkis.AyniIpDis(h.Srv, ip)).ToList(), uc, env, tlsHata));
+                        yeni.AddRange(satirlar.Select(r => Zenginlestir(tlsHata ? r with { Not = "TLS verisi alınamadı (hata)", Sifreleme = "bilinmiyor" }
+                            : !tls ? r with { Not = "TLS sorgulanmadı (kapalı)" + (r.ErtPortu ? "" : " · ERT'de bu port yok"), Sifreleme = "bilinmiyor" } : r, uc, env, sadece != null, hamGelen)));
+                        if (giden) gidenTum.AddRange(GidenSatirlar(ip, ham.Where(h => TlsAkis.AyniIpDis(h.Cli, ip) && !TlsAkis.AyniIpDis(h.Srv, ip)).ToList(), uc, env, tlsHata)
+                            .Select(r => tls ? r : r with { Not = "TLS sorgulanmadı (kapalı)" }));
                     }
                     // giden hedefi VIP olanların havuz üyeleri (dış bacak) + dış hedeflerin Palo Alto adları: grup başına tek ek sorgu
                     if (gidenTum.Count > 0)
-                        try { gidenTum = await DisBacakAsync(gidenTum, env, cfg, http, splunk, bas, bit, sniKol, j); }
+                        try { gidenTum = await DisBacakAsync(gidenTum, env, cfg, http, splunk, bas, bit, sniKol, j, tls); }
                         catch (OperationCanceledException) when (j.Cts.IsCancellationRequested) { throw; }
                         catch (Exception ex) { lock (j) if (j.Mesajlar.Count < 30) j.Mesajlar.Add("VIP dış bacağı / firewall adları alınamadı: " + ex.Message); }
                     yeni.AddRange(gidenTum);
@@ -793,14 +798,14 @@ static class TlsToplu
     // DIŞ BACAK: giden hedefi VIP olan satırlarda havuz üyelerinin (F5 → gerçek hedef) TLS sürümü ve SNI'si (AppResponse, sunucu = üye; istemci F5
     // olduğu için sunucuya bağlanamayan bacak) + üyelerin ve doğrudan dış hedeflerin Palo Alto loglarındaki adı / URL'si (Tls:FwAdAlanlari).
     static async Task<List<TlsTopluSatir>> DisBacakAsync(List<TlsTopluSatir> satirlar, EnvanterSnapshot env, IConfiguration cfg, HttpClient http, HttpClient? splunk,
-        DateTime bas, DateTime bit, string? sniKol, TlsTopluIs j)
+        DateTime bas, DateTime bit, string? sniKol, TlsTopluIs j, bool tls = true)
     {
         var ct = j.Cts.Token;
         var uyeIp = satirlar.SelectMany(r => r.Uyeler ?? []).Select(u => u.Ip).Distinct().Take(cfg.GetValue("Tls:DisBacakMaxIp", 200)).ToList();
         var disHedef = satirlar.Where(r => r.Uyeler == null && r.Hedef != null && !Ozel(r.Hedef)).Select(r => r.Hedef!).Distinct().ToList();
         // (1) üyelerin TLS el sıkışmaları (gelen = üye sunucu)
         List<TlsAkis.Ham> ham = [];
-        if (uyeIp.Count > 0)
+        if (uyeIp.Count > 0 && tls)
         {
             var (h, cihazlar, mesajlar, _) = await TlsAkis.CekAsync(uyeIp, bas, bit, [], true, cfg, http, ct, sniKol,
                 (c, d, b) => j.Adim($"VIP dış bacağı TLS ({uyeIp.Count} üye) · " + c, d, b));

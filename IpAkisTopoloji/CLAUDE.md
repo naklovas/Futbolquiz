@@ -968,6 +968,12 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   siler (`BittiZaman`; eskiden başlangıçtan 1 saat sonra süren iş de silinirdi → "iş bulunamadı"); GET `/api/tls/toplu/{id}?den=N` yalnız N'den sonraki satırlar (`den`, `satirToplam`;
   satırlar yalnız eklenir), arayüz birleştirir (eski DLL'de den yok sayılır, tümü gelir); tablo ilk `TT_MAX_SATIR`=1000 satırı çizer (not satırı; arama / süzgeç / CSV tüm satırlarda).
   Mock'la: den 0 / 1200 / 2400, 1000 satır çizildi, arama 3600. satırı buldu. Süre: grup (Tls:TopluParca=20) sırayla; 2000 IP = 100 grup, saatler sürebilir.
+  TLS KAPATILABİLİR (kullanıcı: "AppResponse sorun olabilir, ilk çalıştırmada bakacağım, sıkıntı olursa kapatırım"; "komple TLS'i de kapatabileyim"): "TLS sürümünü al
+  (AppResponse)" kutucuğu (varsayılan açık, localStorage `df.ttTlsKapali`; istek `tls`, `TlsTopluIstek.Tls`, `TlsToplu.Start(..., tls)`, `TlsTopluIs.Tls`, GET'te `tls`). Kapalıyken
+  AppResponse'a HİÇ gidilmez: grup TLS sorgusu atlanır, şifresiz kontrolü (flow_tcp) zorla kapanır (kutucuk pasif), dış bacakta üye TLS'i atlanır (Palo Alto adları sürer);
+  satırlar ERT portları + FQDN / endpoint (açıksa) + web.config + segment'ten, Not "TLS sorgulanmadı (kapalı)" (+ "ERT'de bu port yok"). Arayüzde TLS sürümü / El sıkışması /
+  İstemci kolonları ve "Yalnız eski sürüm / Yalnız TLS görülen" süzgeçleri gizli, özette "TLS sorgulanmadı (kapalı)". Gerçek çalıştırmada (AppResponse tanımsız) TLS kapalı
+  2 IP → ERT satırları, açık → "alınamadı" hatası; Playwright'la istek gövdesi ve kolonlar denendi.
 - **web.config taraması** (`WebConfigTarama.cs`, `wwwroot/webconfig.html`, sekme çubuğunda "web.config taraması ↗"; kullanıcı: "verdiğim IP'lerde ya da segmentlerde ya da tüm
   ağda web.config taraması; text arayacağız; içinde http / https geçen adresleri ve exe geçen yerleri arasam da aramasam da listelesin — çok önemli"; "Nessus'un DMZ kategorisini de
   ekleyelim"; "sonuçları Excel'e de çıkalım"): `UcmdbService` artık `partial`. KAPSAM (`WcKapsam`, birleşebilir): IP'ler (`Belgeler(ips)`: UCMDB IP'si / ERT adı), segment adları
