@@ -90,6 +90,10 @@
   .oneri { display: flex; gap: 6px; flex-wrap: wrap; } .oneri button { font-size: 12.5px; padding: 4px 10px; border-radius: 999px; }
   .gir { display: flex; gap: 8px; align-items: flex-end; }
   .gir textarea { flex: 1; min-height: 34px; max-height: 140px; resize: vertical; }
+  .smOk { color: var(--ok); font-weight: 600; } .smUy { color: var(--warn); font-weight: 600; } .smYok { color: var(--err); font-weight: 600; }
+  .smDis { display: inline-block; font-size: 10px; font-weight: 700; border-radius: 4px; padding: 0 5px; background: var(--err); color: #fff; }
+  .smT { margin: 4px 0 8px; } .smT td { white-space: normal !important; vertical-align: top; }
+  details summary { cursor: pointer; font-size: 13px; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -175,6 +179,26 @@ $("#q").addEventListener("input", ciz);
 $("#durum").addEventListener("change", () => { st.kart = $("#durum").value; ciz(); });
 $("#body").addEventListener("click", e => { const tr = e.target.closest("tr[data-id]"); if (tr) ac(+tr.dataset.id); });
 
+
+// ---- SM erişim talepleri (GET api/diserisim/sm; DisErisimSm.cs): IP'nin ROLÜNE göre gruplu — AI'a da aynı gruplarla gider ----
+const SM_GRUP = { A: "Bu servise gelen erişim talepleri (sunucu HEDEF, bu port)", B: "Sunucu HEDEF ama başka port (bu servisi açıklamaz)", C: "Sunucu KAYNAK — başka yere erişiyor; internetten gelen erişimi AÇIKLAMAZ" };
+function smHtml(d, port) {
+  if (!d) return `<div class="sub"><span class="spinner"></span> SM talepleri okunuyor…</div>`;
+  if (d.acik === false) return "";
+  const l = d.satirlar ?? [], a = l.filter(t => t.grup === "A"), dis = a.filter(t => t.disKaynak);
+  const hukum = dis.length ? `<span class="smOk">✔ Bu porta dış / internet kaynaklı ${dis.length} talep var</span>`
+    : a.length ? `<span class="smUy">⚠ Bu porta talep var ama kaynağı dış / internet yazılmamış</span>` : `<span class="smYok">✖ Bu porta erişim talebi yok — internetten erişim SM ile açıklanamıyor</span>`;
+  const satir = t => `<tr><td class="mono small">${esc(t.no ?? "")}${t.adEslesme ? `<div class="muted" title="Talepte o tarafta IP yazılmamış; sunucu adıyla eşleşti">ad eşleşmesi</div>` : ""}</td>
+    <td class="small">${esc(t.tarih ?? "")}</td><td class="small">${esc(t.kisa ?? "")}${t.hedefUyg ? `<div class="muted">hedef uygulama: ${esc(t.hedefUyg)}</div>` : ""}</td>
+    <td class="small">${esc(t.kaynakAdres ?? "")}${t.kaynakAciklama ? `<div class="muted">${esc(t.kaynakAciklama)}</div>` : ""}${t.disKaynak ? ` <span class="smDis">DIŞ</span>` : ""}</td>
+    <td class="small">${esc(t.hedefAdres ?? "")}${t.hedefPort ? `<div class="muted">port ${esc(t.hedefPort)}</div>` : ""}</td></tr>`;
+  const grup = g => { const x = l.filter(t => t.grup === g); return x.length ? `<details ${g === "A" ? "open" : ""}><summary><b>${g})</b> ${SM_GRUP[g]} · ${x.length}</summary>
+      <table class="smT"><thead><tr><th>Talep</th><th>Tarih</th><th>Açıklama</th><th>Kaynak</th><th>Hedef</th></tr></thead><tbody>${x.map(satir).join("")}</tbody></table></details>` : ""; };
+  return `<div><h3>📋 SM erişim talepleri <span class="sub">son ${d.yil} yıl · rol talepteki kolondan (ZT_HEDEF / ZT_KAYNAK) · AI'a bu gruplarla gider</span></h3>
+    ${d.hata ? `<div class="small err">SM okunamadı: ${esc(d.hata)}</div>` : `<div style="margin-bottom:4px">${hukum}</div>`}
+    ${["A", "B", "C"].map(grup).join("") || (d.hata ? "" : `<div class="sub">Bu sunucu için SM'de erişim talebi yok.</div>`)}</div>`;
+}
+
 // ---- ayrıntı (sağ panel) ----
 async function ac(id) {
   st.secili = id; ciz();
@@ -185,6 +209,9 @@ async function ac(id) {
   catch (e) { $("#dGovde").innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
   if (st.secili !== id) return;
   detayCiz();
+  st.sm ??= {};
+  if (!st.sm[id]) { const i = st.detay.inceleme; getJson(`api/diserisim/sm?ip=${encodeURIComponent(i.ip)}&port=${i.port}`).then(d => d, () => ({ acik: false }))
+    .then(d => { st.sm[id] = d; if (st.secili === id && $("#dSm")) $("#dSm").innerHTML = smHtml(d, i.port); }); }
 }
 function servisKv(x) {
   if (!x) return "";
@@ -220,6 +247,7 @@ function detayCiz() {
       <div class="akis" id="dAkis">${s.mesajlar.map(m => `<div class="sMsj ${m.hata ? "hata" : m.rol}">${esc(m.metin)}</div>`).join("")}${s.bekliyor ? `<div class="sMsj assistant"><span class="spinner"></span> AI düşünüyor…</div>` : ""}</div>
       ${s.mesajlar.length ? "" : `<div class="oneri">${ONERI.map(o => `<button type="button" data-oneri="${esc(o)}">${esc(o)}</button>`).join("")}</div>`}
       <div class="gir"><textarea id="dSoru" rows="1" placeholder="AI'a sor… (Enter: gönder · Shift+Enter: yeni satır)"></textarea><button type="button" class="primary" id="dSor" ${s.bekliyor ? "disabled" : ""}>Sor</button></div></div>
+    <div id="dSm">${smHtml(st.sm?.[i.id], i.port)}</div>
     <div><h3>Geçmiş (${fmt(d.olaylar.length)})</h3><div class="zaman">${[...d.olaylar].reverse().map(olayHtml).join("") || `<div class="sub">Kayıt yok.</div>`}</div></div>
     <div><h3>Servis bilgisi ${d.simdi ? `<span class="sub">(güncel)</span>` : `<span class="sub">(taşındığı andaki — servis şu an raporda yok)</span>`}</h3>${servisKv(x)}</div>`;
 }

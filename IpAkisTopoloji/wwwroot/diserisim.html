@@ -152,6 +152,10 @@
   .rs.kritik { background: var(--err); border-color: var(--err); color: #fff; } .rs.yuksek { color: var(--err); border-color: var(--err); }
   .rs.orta { color: var(--warn); border-color: var(--warn); } .rs.dusuk { color: var(--muted); }
   .inc { display: inline-block; font-size: 10.5px; border-radius: 4px; padding: 0 5px; margin-left: 4px; background: var(--in-soft); color: var(--in); border: 1px solid var(--in); white-space: nowrap; }
+  .smOk { color: var(--ok); font-weight: 600; } .smUy { color: var(--warn); font-weight: 600; } .smYok { color: var(--err); font-weight: 600; }
+  .smDis { display: inline-block; font-size: 10px; font-weight: 700; border-radius: 4px; padding: 0 5px; background: var(--err); color: #fff; }
+  .smT { margin: 4px 0 8px; } .smT td { white-space: normal !important; vertical-align: top; }
+  details summary { cursor: pointer; font-size: 13px; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -595,6 +599,7 @@ async function ac(x, gun) {
       ${kv("Etiketler", (x.etiketler ?? []).map(e => `<span class="r et">${esc(e)}</span>`).join(""))}
     </div>
     ${st.ai?.acik || aiExe(x).length ? `<div class="dAi" id="dAiKart"></div>` : ""}
+    <div id="dSm">${smHtml(st.smOnbellek?.[`${x.ip}:${x.port}`], x.port)}</div>
     ${riskOf(x) ? `<div class="kv">${kv("AI risk", `${riskRozet(riskOf(x))} ${esc(riskOf(x).gerekce ?? "")}${riskOf(x).oneri ? `<div class="small"><b>Öneri:</b> ${esc(riskOf(x).oneri)}</div>` : ""}`)}</div>` : ""}
     <div class="tools">${incOf(x) ? `<a href="disinceleme.html?id=${incOf(x).id}" target="_blank" rel="noopener">🔎 İncelemede · ${esc(incOf(x).durum)} ↗</a>
         <button type="button" data-tasi="${esc(x.ip)}:${x.port}" title="Not ve bu servisle yapılan AI görüşmesi incelemeye eklenir">+ incelemeye ekle</button>`
@@ -603,6 +608,9 @@ async function ac(x, gun) {
       <span class="sub">· dış IP'ye tıklayınca o IP'den bu servise erişim sorgusu açılır</span></div>`;
   $("#dGovde").innerHTML = ust + `<div><span class="spinner"></span> Dış kaynaklar yükleniyor…</div>`;
   dAiCiz();
+  st.smOnbellek ??= {};
+  if (!st.smOnbellek[`${x.ip}:${x.port}`]) getJson(`api/diserisim/sm?ip=${encodeURIComponent(x.ip)}&port=${x.port}`).then(d => d, () => ({ acik: false }))
+    .then(d => { st.smOnbellek[`${x.ip}:${x.port}`] = d; if (st.secili === x && $("#dSm")) $("#dSm").innerHTML = smHtml(d, x.port); });
   let d;
   try { d = await getJson(`api/diserisim/servis?ip=${encodeURIComponent(x.ip)}&port=${x.port}${gun ? "&gun=" + gun : ""}`); }
   catch (e) { $("#dGovde").innerHTML = ust + `<div class="err">${esc(e.message)}</div>`; return; }
@@ -630,6 +638,7 @@ async function ac(x, gun) {
       <div class="grid" style="max-height:none">${tablo}</div></div>`;
   $("#dGun").onchange = e => ac(x, e.target.value || null);
   dAiCiz();
+  if (st.smOnbellek?.[`${x.ip}:${x.port}`] && $("#dSm")) $("#dSm").innerHTML = smHtml(st.smOnbellek[`${x.ip}:${x.port}`], x.port);   // panel yeniden çizildi: SM sonucu kaybolmasın
 }
 // ---- AI görüşmesi (POST api/diserisim/ai/sohbet): bağlam = sağ panelde açık servis, yoksa ekrandaki (süzülmüş) liste ----
 // Model hatırlamaz: her soruda bağlam + o bağlamdaki tüm geçmiş gönderilir. Görüşmeler bağlam başına sayfada tutulur (servis değişince kendi görüşmesine geçer).
@@ -699,6 +708,26 @@ $("#sAkis").addEventListener("click", e => {
   const o = e.target.closest("[data-oneri]"); if (o) { sGonder(o.dataset.oneri); return; }
   const a = e.target.closest("[data-bg]"); if (a) { e.preventDefault(); const g = st.gorusme[sBaglam().anahtar], m = g?.mesajlar[+a.dataset.bg]; if (m) { m.acik = !m.acik; sPanelCiz(); } }
 });
+
+
+// ---- SM erişim talepleri (GET api/diserisim/sm; DisErisimSm.cs): IP'nin ROLÜNE göre gruplu — AI'a da aynı gruplarla gider ----
+const SM_GRUP = { A: "Bu servise gelen erişim talepleri (sunucu HEDEF, bu port)", B: "Sunucu HEDEF ama başka port (bu servisi açıklamaz)", C: "Sunucu KAYNAK — başka yere erişiyor; internetten gelen erişimi AÇIKLAMAZ" };
+function smHtml(d, port) {
+  if (!d) return `<div class="sub"><span class="spinner"></span> SM talepleri okunuyor…</div>`;
+  if (d.acik === false) return "";
+  const l = d.satirlar ?? [], a = l.filter(t => t.grup === "A"), dis = a.filter(t => t.disKaynak);
+  const hukum = dis.length ? `<span class="smOk">✔ Bu porta dış / internet kaynaklı ${dis.length} talep var</span>`
+    : a.length ? `<span class="smUy">⚠ Bu porta talep var ama kaynağı dış / internet yazılmamış</span>` : `<span class="smYok">✖ Bu porta erişim talebi yok — internetten erişim SM ile açıklanamıyor</span>`;
+  const satir = t => `<tr><td class="mono small">${esc(t.no ?? "")}${t.adEslesme ? `<div class="muted" title="Talepte o tarafta IP yazılmamış; sunucu adıyla eşleşti">ad eşleşmesi</div>` : ""}</td>
+    <td class="small">${esc(t.tarih ?? "")}</td><td class="small">${esc(t.kisa ?? "")}${t.hedefUyg ? `<div class="muted">hedef uygulama: ${esc(t.hedefUyg)}</div>` : ""}</td>
+    <td class="small">${esc(t.kaynakAdres ?? "")}${t.kaynakAciklama ? `<div class="muted">${esc(t.kaynakAciklama)}</div>` : ""}${t.disKaynak ? ` <span class="smDis">DIŞ</span>` : ""}</td>
+    <td class="small">${esc(t.hedefAdres ?? "")}${t.hedefPort ? `<div class="muted">port ${esc(t.hedefPort)}</div>` : ""}</td></tr>`;
+  const grup = g => { const x = l.filter(t => t.grup === g); return x.length ? `<details ${g === "A" ? "open" : ""}><summary><b>${g})</b> ${SM_GRUP[g]} · ${x.length}</summary>
+      <table class="smT"><thead><tr><th>Talep</th><th>Tarih</th><th>Açıklama</th><th>Kaynak</th><th>Hedef</th></tr></thead><tbody>${x.map(satir).join("")}</tbody></table></details>` : ""; };
+  return `<div><h3>📋 SM erişim talepleri <span class="sub">son ${d.yil} yıl · rol talepteki kolondan (ZT_HEDEF / ZT_KAYNAK) · AI'a bu gruplarla gider</span></h3>
+    ${d.hata ? `<div class="small err">SM okunamadı: ${esc(d.hata)}</div>` : `<div style="margin-bottom:4px">${hukum}</div>`}
+    ${["A", "B", "C"].map(grup).join("") || (d.hata ? "" : `<div class="sub">Bu sunucu için SM'de erişim talebi yok.</div>`)}</div>`;
+}
 
 // ---- sağ paneldeki AI kartı: açık servisle görüşme (aynı st.gorusme kaydı; alttaki çubuk panel açıkken gizli) ----
 const DEGERLENDIR = "Bu servisi değerlendir: ne tür bir servis / süreç; gerçekten internetten erişilen bir servis mi yoksa ajan / tünel / istemci trafiği mi (gerekçesiyle); "

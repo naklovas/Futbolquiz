@@ -54,6 +54,7 @@ topoloji çizer ve şirket içi AI'a etki analizi yaptırır. Canlıda IIS'te, W
 | `WebConfigTarama.cs` | config taraması (`wwwroot/webconfig.html`, `partial UcmdbService`): web.config / applicationHost / machine / *.config; IP / segment / Nessus DMZ / tüm ağ; zafiyet göstergeleri (idunno, anticsrf, csrfsettings), http/https adresleri, exe, metin / regex araması, tanı, Excel |
 | `DisErisim.cs` | İnternetten erişilen servisler raporu (`wwwroot/diserisim.html`): DisErisimServisi'nin DF_DIS_ERISIM* tablolarını okur, envanterle zenginleştirir |
 | `DisErisimRisk.cs` | İnternetten erişilenler · AI risk taraması (satır satır, DF_DIS_ERISIM_AI_RISK), gece otomatik zamanlayıcı, alarm verisi |
+| `DisErisimSm.cs` | Dış erişim · SM erişim talepleri: IP'nin rolüne göre (hedef + bu port / başka port / kaynak) AI'a ve sayfaya |
 | `DisErisimInceleme.cs` | Dış erişim inceleme (`wwwroot/disinceleme.html`): incelemeye taşı, biriken notlar / durum / AI yorumları / görüşmeler (DF_DIS_ERISIM_INCELEME*) |
 | `DisErisimAi.cs` | İnternetten erişilenler · AI yorumu: exe'leri toplu (olası yanlış alarm mı) ve tek servis değerlendirmesi, mevcut `Ai:Url` bağlantısıyla |
 | `../DisErisimServisi/` | AYRI Windows servisi (repo kökünde): her gece önceki günün firewall + Carbon Black verisinden internetten erişilen iç servisleri DF_DIS_ERISIM*'e yazar |
@@ -1140,6 +1141,19 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   "DMZ (EPG / domain)" (rozet altında dayanak), süzgeç "DMZ (EPG / domain / IP)", "DMZ ama Nessus asset'inde yok"; Domain hücresindeki sınıf rozeti yalnız dayanak domain ise;
   sağ panelde "DMZ · dayanak" + "EPG" satırları; Excel DMZ SINIFI, DMZ DAYANAĞI, EPG; inceleme sayfasında "DMZ sınıfı" satırı. Eski Nessus sütunu / süzgeci / kartı aynen duruyor.
   Test: EPG BANK_DMZ_TEST_34 → DMZ (EPG), DMZ_WEB → DMZ (EPG), segmentsiz 172.16.5.5 → DMZ (IP aralığı), zb-core-yonetim → CORE.
+  SM KANITI (`DisErisimSm.cs`; kullanıcı: "AI karar verirken SM tarafına da baktıralım"; "ancak IP'nin hedef ya da kaynak olmasına göre AI'a doğru bilgi iletmemiz lazım, bu kritik"):
+  `SmTalepleriAsync(ips)` — ERT eksikleriyle AYNI kaynak / kurallar (Eksik:SmTablolari = dbo.REQUESTM1, Eksik:SmTarihKolonu = SUBMIT_DATE ≥ son Eksik:SmYil = 3 yıl, NOLOCK,
+  `DisErisim:SmParcaIp`=20 IP / sorgu, TOP 1000): ZT_HEDEF / ZT_KAYNAK LIKE %ip% + hostname LIKE ad% ; C#'ta tam IP regex (10.1.9.9 ≠ 10.1.9.99), hostname YALNIZ o tarafta hiç
+  IP yazılmamışsa (aynı ad + başka IP → başka sunucunun talebi). `DeSmTalep` (No, Tarih, Hedef, Kaynak, AdEslesme, HedefPort, Kaynak / Hedef adres + açıklama, Kisa, uygulamalar,
+  DisKaynak = hedefse kaynak adresinde özel olmayan IP ya da `DisErisim:SmDisIfadeleri` (internet, any, 0.0.0.0, dış kurum…)). IP başına `SmOnbellekDakika`=30 (SM hatası varsa
+  önbelleğe girmez). ROL GRUPLARI (AI'a böyle gider): A) sunucu HEDEF + ZT_HEDEFPORT bu port → bu servise gelen talep (DIŞ işaretli), B) HEDEF ama başka port (açıklamaz),
+  C) sunucu KAYNAK → internetten GELEN erişimi ASLA açıklamaz; HÜKÜM satırı (dış kaynaklı talep VAR / talep var ama iç kaynaklı / YOK). `SmOzet` tek satır risk satırına ve
+  İMZAYA girer (yeni talep → satır yeniden değerlendirilir; risk taraması tüm aday IP'lerin SM'ini okur, `_riskIs.Mesaj` "SM erişim talepleri okunuyor"); `SmMetin` ayrıntılı
+  bölüm `ServisBaglamAsync`'e (servis değerlendirmesi, core / test araştırması, servis görüşmesi); liste görüşmesinde yalnız önbellekte olan özet. Yönergelere (risk, servis,
+  sohbet) rol kuralları. `DisErisim:SmKaniti`=true ile kapanır. GET `/api/diserisim/sm?ip=&port=` (`SmGosterAsync`: gruplu satırlar + AI'a giden metin); sayfalarda
+  `smHtml`: "📋 SM erişim talepleri" (hüküm: ✔ dış kaynaklı talep var / ⚠ iç kaynaklı / ✖ yok; A açık, B / C katlanır; ad eşleşmesi, DIŞ rozeti) — diserisim.html sağ panel
+  (`st.smOnbellek`; panel ikinci kez çizilince yeniden uygulanır — yoksa "okunuyor…"da kalıyordu) ve disinceleme.html ayrıntı. Test: sahte REQUESTM1'de tuzaklar (10.1.9.99,
+  aynı ad + başka IP elendi; sunucu KAYNAK talebi C'ye; adla yazılan "ad eşleşmesi"; iç kaynaklı 443 talebi DIŞ sayılmadı).
 - **Fiziksel envanter** (`FizikselEnvanter.cs`, `wwwroot/fiziksel.js`, sekme "Fiziksel envanter" `data-ui="fiziksel"`, `?fiziksel=1&kabin=&host=`;
   claude.ai sohbetindeki görev tanımı: "Bu kabin kapanırsa hangi uygulamalar etkilenir?"): veri doku DB'de HAZIR — NlyteCollector (nlyte OData →
   dbo.NlyteRaw) + `EXEC dbo.sp_KabinZincirYenile` doldurur; DeltaFlow YALNIZ OKUR (yazmaz, prosedürü çağırmaz). Betik kullanıcıda

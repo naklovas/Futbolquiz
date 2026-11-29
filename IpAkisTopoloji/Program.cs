@@ -1293,6 +1293,7 @@ app.MapPost("/api/diserisim/ai/risk/baslat", (bool? hepsi, string? kaynak, HttpC
     try { return Results.Ok(new { basladi = d.RiskBaslat(hepsi == true, $"{(kaynak == "servis" ? "DisErisimServisi" : "elle")} · {ctx.User?.Identity?.Name ?? "?"}") }); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 });
+app.MapGet("/api/diserisim/sm", async (string ip, int port, DisErisimService d, CancellationToken ct) => Results.Ok(await d.SmGosterAsync(ip, port, ct)));
 app.MapGet("/api/diserisim/inceleme", async (DisErisimService d, CancellationToken ct) =>
 {
     try { return Results.Ok(new { satirlar = await d.IncelemelerAsync(ct), durumlar = DisErisimService.IncelemeDurumlari }); }

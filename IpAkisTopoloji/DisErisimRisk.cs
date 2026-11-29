@@ -92,7 +92,7 @@ sealed partial class DisErisimService
 
     // Satırın AI'a giden özeti; imza bunun özeti (sayılar kaba basamaklarla: her gün küçük oynamada yeniden sorulmasın)
     static string Kaba(long? n) => n is null or 0 ? "0" : n < 10 ? "1-9" : n < 100 ? "10-99" : n < 1000 ? "100-999" : n < 10000 ? "1k-10k" : n < 100000 ? "10k-100k" : "100k+";
-    string RiskSatiri(DeServis x, Func<string, DeExeAi?> exeAi)
+    string RiskSatiri(DeServis x, Func<string, DeExeAi?> exeAi, string? sm = null)
     {
         string ExeMetin(string a)
         {
@@ -109,7 +109,7 @@ sealed partial class DisErisimService
         string kural = x.Kural == null ? "-" : x.Kural.Length > 60 ? x.Kural[..60] + "…" : x.Kural;
         return $"{x.Ip}:{x.Port} | kaynak {kaynak} | son gün izinli oturum {Kaba(x.SonOturum)}, dış IP {Kaba(x.SonDisIp)} | engellenen {Kaba(x.SonEngel)} | " +
             $"görüldüğü gün {x.Gun} | ERT: {x.Uygulama ?? "YOK"} | segment {x.Segment ?? "-"} (EPG {x.Epg ?? "-"}) · domain {x.Kurum ?? "-"} | VIP {x.Vip ?? "-"} | DMZ {dmz} | " +
-            $"exe {(exeler.Count > 0 ? string.Join(", ", exeler) : "-")} | kural {kural} | App-ID {x.FwUygulama ?? "-"}";
+            $"exe {(exeler.Count > 0 ? string.Join(", ", exeler) : "-")} | kural {kural} | App-ID {x.FwUygulama ?? "-"}" + (sm != null ? $" | {sm}" : "");
     }
     static string Imza(string satir) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(satir)))[..32];
 
@@ -127,10 +127,14 @@ sealed partial class DisErisimService
         - orta: DMZ'de, ERT'de kayıtlı, beklenen web servisi (80/443/8443 vb.) ama dikkat gerektiren bir durum var.
         - dusuk: DMZ'de, ERT'de kayıtlı, beklenen yayın; YA DA yalnız Carbon Black'te görülen ve süreci ajan / tünel / istemci olan (Zscaler, VPN, EDR) — bu
           genelde içeriden başlatılmış bağlantının dönüşüdür, gerçek dış erişim değildir.
+        SM ERİŞİM TALEPLERİ (SM özeti / bölümü): ROL kolondan belirlenmiştir, ona güven. A) sunucu HEDEF ve talep portu bu servisin portu: bu servise erişim
+        talebidir — kaynağı DIŞ / İNTERNET ise erişim bilinçli açılmıştır (risk düşer, gerekçede talep no yaz; yine de DMZ dışı / core / test ise belirt). Kaynağı iç
+        ise internetten erişimi AÇIKLAMAZ. B) başka port için talep bu servisi açıklamaz. C) sunucu KAYNAK olan talepler bu sunucunun başka yere erişimidir; internetten
+        GELEN erişimi ASLA açıklamaz, onaylı sayma. Firewall'da izinli dış erişim olup SM'de bu porta dış kaynaklı talep YOKSA bu açıklanamayan bir açıklıktır: risk artar.
         Bilmediğin bilgiyi uydurma; gerekçede satırdaki somut bilgiye dayan. Yalnız JSON dizisi döndür, başka metin yazma:
         [{"servis":"<ip:port aynen>","seviye":"kritik|yuksek|orta|dusuk","puan":<0-100>,"gerekce":"<en çok 2 cümle, Türkçe>","oneri":"<en çok 1 cümle: ne yapılmalı>"}]
 
-        Satırlar (IP:port | kaynak | son gün sayıları | engellenen | gün | ERT uygulaması | segment · domain | VIP | DMZ (domain · Nessus) | exe (AI ön yorumu) | firewall kuralı | App-ID):
+        Satırlar (IP:port | kaynak | son gün sayıları | engellenen | gün | ERT uygulaması | segment · domain | VIP | DMZ (domain · Nessus) | exe (AI ön yorumu) | firewall kuralı | App-ID | SM özeti):
         """;
 
     async Task<string> RiskTaraAsync(bool hepsi, CancellationToken ct)
@@ -143,7 +147,11 @@ sealed partial class DisErisimService
         DeExeAi? ExeAi(string a) => exe.GetValueOrDefault(a);
         DateTime sinir = (l.SonGun ?? DateTime.Today).Date.AddDays(-Math.Max(1, D.GetValue("RiskGun", 7)) + 1);
         int yenile = D.GetValue("RiskYenileGun", 30);
-        var aday = l.Servisler.Where(x => x.Son >= sinir).Select(x => (X: x, Satir: RiskSatiri(x, ExeAi))).ToList();
+        var adayX = l.Servisler.Where(x => x.Son >= sinir).ToList();
+        // SM talepleri (IP'nin rolüne göre özet) satıra ve imzaya girer: yeni talep açılınca satır yeniden değerlendirilir. DisErisim:SmKaniti=false ile kapanır.
+        lock (_riskKilit) _riskIs.Mesaj = $"SM erişim talepleri okunuyor ({adayX.Select(x => x.Ip).Distinct().Count()} IP)";
+        var sm = D.GetValue("SmKaniti", true) ? await SmTalepleriAsync(adayX.Select(x => x.Ip).ToList(), ct) : new();
+        var aday = adayX.Select(x => (X: x, Satir: RiskSatiri(x, ExeAi, D.GetValue("SmKaniti", true) ? SmOzet(x.Port, sm.GetValueOrDefault(x.Ip)) : null))).ToList();
         var sor = aday.Where(a => hepsi || !eski.TryGetValue((a.X.Ip, a.X.Port), out var e) || e.Imza != Imza(a.Satir) || e.Tarih < DateTime.Now.AddDays(-yenile))
             .OrderBy(a => RiskliDomain(a.X) ? 0 : 1).ThenBy(a => a.X.DomainSinif != "DMZ" && a.X.Dmz != true ? 0 : 1).ThenBy(a => (a.X.Kaynak ?? "").Contains("FW") ? 0 : 1).ThenByDescending(a => a.X.SonDisIp ?? 0)
             .Take(D.GetValue("RiskMaxSatir", 2000)).ToList();

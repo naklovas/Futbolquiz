@@ -156,6 +156,8 @@ sealed partial class DisErisimService
             2) Gerçekten internetten erişilen bir servis mi, yoksa ajan / tünel / istemci trafiği (ör. Zscaler, VPN, EDR — bağlantı içeriden başlatılmış, dönüş "gelen" görünmüş) mi? Gerekçesiyle.
             3) Nessus'ta DMZ olarak işaretli değilse ve gerçek dış erişimse bunun riski.
             4) Doğrulamak için bakılacak 2–3 somut şey.
+            SM talepleri: A) bu porta gelen talep (kaynağı DIŞ / İNTERNET ise bilinçli açılmış), B) başka port, C) sunucu KAYNAK — internetten gelen erişimi ASLA açıklamaz;
+            firewall'da izinli dış erişim olup bu porta dış kaynaklı talep yoksa açıklanamayan açıklıktır.
             Emin olmadığın yerde "emin değilim" de; bilmediğin ürün adı uydurma. Yalnız verilen bilgiye dayan.
 
             Bilgiler:
@@ -191,6 +193,8 @@ sealed partial class DisErisimService
         sb.AppendLine($"- Nessus DMZ asset'inde: {(x.Dmz == true ? "evet" : x.Dmz == false ? "HAYIR" : "bilinmiyor")}{(x.DmzNot != null ? " (" + x.DmzNot + ")" : "")}");
         foreach (var e in exeAi) sb.AppendLine($"- Exe ön yorumu ({e.Exe}): {e.Ne} · {e.Kategori} · olası yanlış alarm: {e.YanlisAlarm} · {e.Aciklama}");
         sb.AppendLine($"- Farklı dış IP sayısı (kümülatif): {kaynakSay}; en çok oturum açanlar: {(kaynak.Count > 0 ? string.Join(", ", kaynak) : "kayıt yok")}");
+        if (D.GetValue("SmKaniti", true))
+            sb.Append(SmMetin(port, (await SmTalepleriAsync([ip], ct)).GetValueOrDefault(ip)));
         return sb.ToString();
     }
 
@@ -205,6 +209,8 @@ sealed partial class DisErisimService
         Kurallar: Türkçe ve kısa cevap ver; YALNIZ aşağıdaki bağlamdaki veriye dayan, bağlamda olmayan bir şeyi biliyormuş gibi yazma ("bağlamda yok" de);
         DMZ kararı: EPG adında DMZ geçen (en net), domain'inde host / acc geçen ya da 172.16 / 172.22 aralığındaki segment DMZ'dir (Nessus asset'i eksik olabilir);
         CORE / TEST domaininde internetten erişilen servis ciddi risktir.
+        SM talepleri bağlamda rolüne göre gruplu verilir: A) sunucu HEDEF + bu port (kaynağı dış / internet ise erişim bilinçli açılmış), B) başka port, C) sunucu KAYNAK —
+        C grubu internetten GELEN erişimi ASLA açıklamaz; talep rollerini karıştırma.
         ürün / exe tanımıyorsan uydurma; sayı verirken bağlamdaki sayıları kullan; gerekirse madde işareti kullan.
         """;
 
@@ -262,6 +268,10 @@ sealed partial class DisErisimService
             string satir = $"{x.Ip}:{x.Port} | {x.Kaynak} | {(SonGun(x) ? $"{x.SonOturum ?? 0} / {x.SonDisIp ?? 0}" : "son günde yok")} | {x.SonEngel ?? 0} | {x.Toplam}, {x.Gun} gün | " +
                 $"{D2(x.Ilk)} – {D2(x.Son)} | {x.Uygulama ?? "ERT'de yok"} | {x.Segment ?? "-"} · {x.Kurum ?? "-"} | {x.Vip ?? "-"} | " +
                 $"{(x.DomainSinif == "DMZ" ? $"DMZ ({x.DmzKaynak})" : x.DomainSinif ?? (x.Dmz == true ? "DMZ (Nessus)" : "DMZ DIŞI"))} | {string.Join(", ", ExeAdlari(x.Exe)).IfBos("-")} | {(x.Kural is { Length: > 60 } k ? k[..60] + "…" : x.Kural ?? "-")}";
+            // SM özeti yalnız önbellekte varsa (liste görüşmesinde her turda yüzlerce IP için SM sorgusu atılmaz; risk taraması önbelleği doldurur)
+            List<DeSmTalep>? smL = null;
+            lock (_smKilit) if (_sm.TryGetValue(x.Ip, out var smc)) smL = smc.L;
+            if (smL != null) satir += " | " + SmOzet(x.Port, smL);
             if (sb.Length + satir.Length > max) { sb.AppendLine($"… (karakter sınırı: {sv.Count - yazilan} servis daha bağlama sığmadı; kullanıcıya süzgeçle listeyi daraltmasını önerebilirsin)"); break; }
             sb.AppendLine(satir); yazilan++;
         }
