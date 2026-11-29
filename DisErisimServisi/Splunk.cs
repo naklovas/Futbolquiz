@@ -12,16 +12,18 @@ sealed class Splunk : IDisposable
 {
     readonly IConfiguration _cfg;
     readonly HttpClient _http;
-    public Splunk(IConfiguration cfg)
+    readonly ILogger? _log;
+    public Splunk(IConfiguration cfg, ILogger? log = null)
     {
-        _cfg = cfg;
+        _cfg = cfg; _log = log;
         var h = new HttpClientHandler();
         if (cfg.GetValue("Splunk:IgnoreSslErrors", false)) h.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
         _http = new HttpClient(h) { Timeout = Timeout.InfiniteTimeSpan };
     }
     public void Dispose() => _http.Dispose();
 
-    public async Task<(List<Dictionary<string, string>> Satirlar, List<string> Mesajlar)> AraAsync(string spl, DateTime bas, DateTime bit, CancellationToken ct0)
+    // etiket: logda görünen ad ("Firewall servis" vb.); sorgu sürerken dakikada bir "sürüyor" satırı yazılır
+    public async Task<(List<Dictionary<string, string>> Satirlar, List<string> Mesajlar)> AraAsync(string spl, DateTime bas, DateTime bit, CancellationToken ct0, string etiket = "Splunk")
     {
         var s = _cfg.GetSection("Splunk");
         string baseUrl = (s["BaseUrl"] ?? throw new InvalidOperationException("Splunk:BaseUrl tanımlı değil.")).TrimEnd('/');
@@ -43,6 +45,11 @@ sealed class Splunk : IDisposable
             req.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{u}:{s["Password"]}")));
         else throw new InvalidOperationException("Splunk:Token veya Splunk:Username/Password tanımlı değil.");
 
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        int okunan = 0;
+        _log?.LogInformation("{Etiket}: sorgu gönderildi ({Bas:dd.MM HH:mm} – {Bit:dd.MM HH:mm}) {Url}", etiket, bas, bit, baseUrl);
+        using var nabiz = new Timer(_ => _log?.LogInformation("{Etiket}: sürüyor · {Dk:0} dk · {N} satır alındı", etiket, sw.Elapsed.TotalMinutes, Volatile.Read(ref okunan)),
+            null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
         HttpResponseMessage resp;
         try { resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct); }
         catch (OperationCanceledException) when (!ct0.IsCancellationRequested) { throw new TimeoutException("Splunk sorgusu DisErisim:SorguDakika süresinde bitmedi."); }
@@ -65,11 +72,13 @@ sealed class Splunk : IDisposable
             JsonNode? n;
             try { n = JsonNode.Parse(line); } catch (JsonException) { continue; }
             if (n?["preview"] is JsonValue pv && pv.TryGetValue<bool>(out bool on) && on) continue;
-            if (n?["result"] is JsonObject o) satirlar.Add(o.ToDictionary(kv => kv.Key, kv => Metin(kv.Value)));
+            if (n?["result"] is JsonObject o) { satirlar.Add(o.ToDictionary(kv => kv.Key, kv => Metin(kv.Value))); Interlocked.Increment(ref okunan); }
             if (n?["messages"] is JsonArray ms)
                 foreach (var m in ms)
                     if (m?["text"]?.ToString() is { Length: > 0 } t) mesajlar.Add($"{m["type"]}: {t}");
         }
+        _log?.LogInformation("{Etiket}: bitti · {Sn:0} sn · {N} satır{M}", etiket, sw.Elapsed.TotalSeconds, satirlar.Count,
+            mesajlar.Count > 0 ? " · Splunk mesajları: " + string.Join(" | ", mesajlar) : "");
         return (satirlar, mesajlar);
     }
 

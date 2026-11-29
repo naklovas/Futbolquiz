@@ -1,0 +1,7 @@
+{
+  "profiles": {
+    "Deneme (dün, veritabanına yazmaz)": { "commandName": "Project", "commandLineArgs": "--deneme" },
+    "Şimdi (eksik günleri tara ve yaz)": { "commandName": "Project", "commandLineArgs": "--simdi" },
+    "Zamanlayıcı (servis gibi)": { "commandName": "Project", "commandLineArgs": "" }
+  }
+}

@@ -34,6 +34,9 @@ builder.Configuration.AddJsonFile(Path.Combine(temel, "appsettings.json"), true)
     .AddCommandLine(args);
 
 builder.Services.AddWindowsService(o => o.ServiceName = "DeltaFlowDisErisim");
+// günlük log dosyası: <exe klasörü>\logs\diserisim_yyyyMMdd.log (DisErisim:LogKlasoru ile değişir; son DisErisim:LogSaklamaGun=30 gün)
+builder.Logging.AddProvider(new DosyaLog(builder.Configuration["DisErisim:LogKlasoru"] is { Length: > 0 } lk ? lk : Path.Combine(temel, "logs"),
+    builder.Configuration.GetValue("DisErisim:LogSaklamaGun", 30)));
 builder.Services.AddSingleton<Tarayici>();
 
 bool tekSefer = args.Any(a => a is "--simdi" or "--deneme" || a.StartsWith("--tarih"));
@@ -64,7 +67,10 @@ sealed class Zamanlayici(Tarayici t, IConfiguration cfg, ILogger<Zamanlayici> lo
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
-        try { await Task.Delay(TimeSpan.FromMinutes(cfg.GetValue("DisErisim:AcilisBeklemeDakika", 2.0)), ct); } catch (OperationCanceledException) { return; }
+        double bekle = cfg.GetValue("DisErisim:AcilisBeklemeDakika", 2.0);
+        log.LogInformation("Zamanlayıcı modu: ilk tarama (eksik günler) {Dk} dk sonra başlayacak, sonra her gün {Saat}. Hemen denemek için --deneme ya da --simdi ile çalıştırın.",
+            bekle, cfg["DisErisim:CalismaSaati"] ?? "02:30");
+        try { await Task.Delay(TimeSpan.FromMinutes(bekle), ct); } catch (OperationCanceledException) { return; }
         while (!ct.IsCancellationRequested)
         {
             try { await t.EksikGunleriTaraAsync(ct); }
@@ -75,6 +81,43 @@ sealed class Zamanlayici(Tarayici t, IConfiguration cfg, ILogger<Zamanlayici> lo
             if (sonraki <= DateTime.Now) sonraki = sonraki.AddDays(1);
             log.LogInformation("Sonraki tarama: {Zaman}", sonraki);
             try { await Task.Delay(sonraki - DateTime.Now, ct); } catch (OperationCanceledException) { return; }
+        }
+    }
+}
+
+// Basit günlük dosya logu (dış paket yok): her satır "yyyy-MM-dd HH:mm:ss SEVİYE [kategori] mesaj"
+sealed class DosyaLog(string klasor, int saklamaGun) : ILoggerProvider
+{
+    readonly object _kilit = new();
+    bool _temizlendi;
+    public ILogger CreateLogger(string kategori) => new Yazici(this, kategori.Split('.').Last());
+    public void Dispose() { }
+    void Yaz(string satir)
+    {
+        try
+        {
+            lock (_kilit)
+            {
+                Directory.CreateDirectory(klasor);
+                File.AppendAllText(Path.Combine(klasor, $"diserisim_{DateTime.Now:yyyyMMdd}.log"), satir + Environment.NewLine);
+                if (!_temizlendi)
+                {
+                    _temizlendi = true;
+                    foreach (var f in Directory.GetFiles(klasor, "diserisim_*.log").Where(f => File.GetLastWriteTime(f) < DateTime.Now.AddDays(-Math.Max(1, saklamaGun))))
+                        try { File.Delete(f); } catch { }
+                }
+            }
+        }
+        catch { }   // log yazılamaması taramayı bozmasın
+    }
+    sealed class Yazici(DosyaLog d, string kategori) : ILogger
+    {
+        public IDisposable? BeginScope<T>(T state) where T : notnull => null;
+        public bool IsEnabled(LogLevel l) => l >= LogLevel.Information && (l >= LogLevel.Warning || !kategori.StartsWith("Http"));
+        public void Log<T>(LogLevel l, EventId e, T state, Exception? ex, Func<T, Exception?, string> f)
+        {
+            if (!IsEnabled(l)) return;
+            d.Yaz($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {l.ToString().ToUpperInvariant(),-11} [{kategori}] {f(state, ex)}{(ex != null ? Environment.NewLine + ex : "")}");
         }
     }
 }

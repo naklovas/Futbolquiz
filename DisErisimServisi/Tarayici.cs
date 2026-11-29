@@ -37,6 +37,7 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
     {
         DateTime dun = DateTime.Today.AddDays(-1);
         DateTime? son;
+        log.LogInformation("Veritabanına bağlanılıyor (son başarılı tarama okunacak)…");
         await using (var c = new SqlConnection(Baglanti))
         {
             await c.OpenAsync(ct);
@@ -47,7 +48,8 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
         DateTime ilk = son?.Date ?? dun;
         DateTime enEski = DateTime.Today.AddDays(-Math.Max(1, D.GetValue("MaxGeriGun", 3)));
         if (ilk < enEski) { log.LogWarning("Son başarılı tarama {Son}; en çok {N} gün geriye gidilir.", son, D.GetValue("MaxGeriGun", 3)); ilk = enEski; }
-        if (ilk > dun) { log.LogInformation("Taranacak gün yok (son tarama {Son}).", son); return; }
+        if (ilk > dun) { log.LogInformation("Taranacak gün yok: son başarılı tarama {Son:dd.MM.yyyy} gününü kapsıyor (yeniden taramak için --tarih=yyyy-aa-gg).", son?.AddDays(-1)); return; }
+        log.LogInformation("Taranacak gün(ler): {Ilk:dd.MM.yyyy} – {Dun:dd.MM.yyyy}", ilk, dun);
         for (var g = ilk; g <= dun; g = g.AddDays(1)) await GunuTaraAsync(g, false, ct);
     }
 
@@ -98,7 +100,7 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
         var kesik = new HashSet<(string, int)>();
         Servis S(string ip, int port) { if (!servis.TryGetValue((ip, port), out var x)) servis[(ip, port)] = x = new Servis { Ip = ip, Port = port }; return x; }
         Kaynak K(string ip, int port, string dis) { if (!detay.TryGetValue((ip, port, dis), out var x)) detay[(ip, port, dis)] = x = new Kaynak(); return x; }
-        using var sp = new Splunk(cfg);
+        using var sp = new Splunk(cfg, log);
 
         if (kaynaklar.Contains("fw"))
         {
@@ -111,7 +113,7 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
                         min(eval(if(ok=1, _time, null()))) as ilk, max(eval(if(ok=1, _time, null()))) as son,
                         values(eval(if(ok=1 AND od!=d, od, null()))) as dis_hedef, values(eval(if(ok=1, kural, null()))) as kural,
                         values(eval(if(ok=1, app, null()))) as app by d p
-                """, bas, bit, ct);
+                """, bas, bit, ct, "Firewall servis sorgusu");
             mesaj.AddRange(m.Select(x => "Firewall: " + x));
             foreach (var r in l)
             {
@@ -130,7 +132,7 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
                     | where in(a, {izin})
                     | stats count as n min(_time) as ilk max(_time) as son by d p src
                     {Sinir(maxKaynak)}
-                    """, bas, bit, ct);
+                    """, bas, bit, ct, "Firewall kaynak IP sorgusu");
                 mesaj.AddRange(m.Select(x => "Firewall kaynak: " + x));
                 foreach (var r in l)
                 {
@@ -149,7 +151,7 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
             var (l, m) = await sp.AraAsync($"""
                 {onek}
                 | stats count as n dc(src) as ip min(_time) as ilk max(_time) as son values(process_path) as exe values(computer_name) as sunucu by d p
-                """, bas, bit, ct);
+                """, bas, bit, ct, "Carbon Black servis sorgusu");
             mesaj.AddRange(m.Select(x => "Carbon Black: " + x));
             foreach (var r in l)
             {
@@ -166,7 +168,7 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
                     {onek}
                     | stats count as n min(_time) as ilk max(_time) as son by d p src
                     {Sinir(maxKaynak)}
-                    """, bas, bit, ct);
+                    """, bas, bit, ct, "Carbon Black kaynak IP sorgusu");
                 mesaj.AddRange(m.Select(x => "Carbon Black kaynak: " + x));
                 foreach (var r in l)
                 {
@@ -264,7 +266,7 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
             mesaj.Add($"Kurum içi genel blok sayısı {tek.Count} > DisErisim:MaxIcAg={max}; en geniş {max} blok kullanıldı (dar bloklardaki iç kaynaklar dış sayılabilir).");
             tek = tek.Take(max).ToList();
         }
-        log.LogInformation("Kurum içi genel blok: {N}", tek.Count);
+        log.LogInformation("Kurum içi genel (public) blok: {N} — bunlardan gelen trafik dış sayılmaz", tek.Count);
         return tek.Select(x => $"{new IPAddress(BitConverter.GetBytes(x.Ag).Reverse().ToArray())}/{x.N}").ToList();
     }
 
