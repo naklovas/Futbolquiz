@@ -18,6 +18,7 @@ record DeServis(string Ip, int Port, DateTime? Ilk, DateTime? Son, DateTime? FwI
     public string? Vlan { get; set; }
     public string? Vip { get; set; }          // bu IP:port bir VIP ise havuz; üyeyse üyesi olduğu VIP(ler)
     public List<string>? VipUyeler { get; set; }
+    public List<DeVipUye>? VipUyeDetay { get; set; }   // sağ panel tablosu: havuz üyeleri (VIP satırı) ya da üyesi olunan VIP'ler (üye satırı)
     public string? VipTur { get; set; }      // vip (IP:port VIP envanterinde) | vip-port (IP VIP ama bu port envanterde yok) | uye (havuz üyesi) | null
     public List<string>? Etiketler { get; set; }
     public long[]? Seri { get; set; }        // son N günün izinli oturum sayısı (eski → yeni)
@@ -28,6 +29,8 @@ record DeServis(string Ip, int Port, DateTime? Ilk, DateTime? Son, DateTime? FwI
     public string? Epg { get; set; }         // segment EPGName
     public string? DmzNot { get; set; }      // VIP ise üyelerden DMZ'de olanlar vb.
 }
+// Havuz üyesi / VIP satırı (sağ panel): Ip:Port, F5'teki ad, ERT sunucu adı, ERT uygulaması, segment · VLAN, havuz
+record DeVipUye(string Ip, string? Port, string? Hostname, string? Sunucu, string? Uygulama, string? Segment, string? Vlan, string? Havuz);
 record DeGun(DateTime Tarih, string Ip, int Port, long Izin, int IzinDisIp, long Engel, int EngelDisIp, bool Fw, bool Cb, DateTime? Ilk, DateTime? Son)
 {
     public string? Uygulama { get; set; }
@@ -167,14 +170,14 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
         foreach (var x in servis)
         {
             if (env != null) Zengin(env, x.Ip, x.Port, a => x.Uygulama = a, s => x.ErtSunucu = s, (sg2, k, v) => { x.Segment = sg2; x.Kurum = k; x.Vlan = v; },
-                (v, u, t) => { x.Vip = v; x.VipUyeler = u; x.VipTur = t; }, e => x.Etiketler = e);
+                (v, u, t, d) => { x.Vip = v; x.VipUyeler = u; x.VipTur = t; x.VipUyeDetay = d; }, e => x.Etiketler = e);
             if (seri.TryGetValue((x.Ip, x.Port), out var s)) { x.Seri = s.Izin; x.EngelSeri = s.Engel; }
             x.Epg = env?.FindSegment(x.Ip)?.EpgName;
             (x.DomainSinif, x.DmzKaynak) = Sinifla(x.Ip, x.Epg, x.Kurum);
         }
         foreach (var x in engel)
         {
-            if (env != null) Zengin(env, x.Ip, x.Port, a => x.Uygulama = a, s => x.ErtSunucu = s, (sg2, k, _) => { x.Segment = sg2; x.Kurum = k; }, (v, _, _) => x.Vip = v, _ => { });
+            if (env != null) Zengin(env, x.Ip, x.Port, a => x.Uygulama = a, s => x.ErtSunucu = s, (sg2, k, _) => { x.Segment = sg2; x.Kurum = k; }, (v, _, _, _) => x.Vip = v, _ => { });
             (x.DomainSinif, x.DmzKaynak) = Sinifla(x.Ip, env?.FindSegment(x.Ip)?.EpgName, x.Kurum);
         }
         var (dmzA, dmzHata) = await DmzAsync(ct);
@@ -224,7 +227,7 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
 
     // ERT uygulaması (IP + port, yoksa IP'nin uygulamaları "(IP)"), sunucu adı, segment / kurum / VLAN, VIP (havuz ya da üyelik), etiketler
     static void Zengin(EnvanterSnapshot env, string ip, int port, Action<string?> uyg, Action<string?> sunucu, Action<string?, string?, string?> seg,
-        Action<string?, List<string>?, string?> vip, Action<List<string>?> etiket)
+        Action<string?, List<string>?, string?, List<DeVipUye>?> vip, Action<List<string>?> etiket)
     {
         string p = port.ToString();
         var apps = env.AppsOnIp(ip);
@@ -247,15 +250,27 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
             {
                 var a = env.AppsOnIp(u.Ip).Where(h => h.Port == u.Port).Select(h => h.AppName).OfType<string>().FirstOrDefault();
                 return $"{u.Ip}:{u.Port}{(u.Hostname is { Length: > 0 } hn ? " " + hn : "")}{(a != null ? " · " + a : "")}";
-            }).Distinct().Take(30).ToList(), tamPort ? "vip" : "vip-port");
+            }).Distinct().Take(30).ToList(), tamPort ? "vip" : "vip-port",
+                uyeler.GroupBy(u => (u.Ip, u.Port)).Select(g => g.First()).Take(200).Select(u => UyeSatiri(env, u.Ip, u.Port, u.Hostname, u.Pool)).ToList());
         }
         else
         {
             var uye = env.MemberOf(ip).Where(m => m.Port == p).ToList();
-            if (uye.Count > 0) vip("havuz üyesi · " + string.Join(", ", uye.Select(m => $"{m.LbIp}:{m.LbPort}{(m.Pool is { Length: > 0 } pl ? " (" + pl.Replace("/Common/", "") + ")" : "")}").Distinct().Take(4)), null, "uye");
+            if (uye.Count > 0) vip("havuz üyesi · " + string.Join(", ", uye.Select(m => $"{m.LbIp}:{m.LbPort}{(m.Pool is { Length: > 0 } pl ? " (" + pl.Replace("/Common/", "") + ")" : "")}").Distinct().Take(4)), null, "uye",
+                uye.GroupBy(m => (m.LbIp, m.LbPort)).Select(g => g.First()).Select(m => UyeSatiri(env, m.LbIp, m.LbPort, null, m.Pool)).ToList());   // VIP satırı: Hostname üyenin adı, VIP'in değil
         }
         var e = env.TagsOf(ip);
         etiket(e.Count > 0 ? e : null);
+    }
+    static DeVipUye UyeSatiri(EnvanterSnapshot env, string ip, string? port, string? host, string? havuz)
+    {
+        // ERT: IP + port, yoksa (VIP adresinde) VIP_IP + VIP_PORT, yoksa IP'nin ilk uygulaması
+        var apps = env.AppsOnIp(ip);
+        var m = env.Match(ip, port);
+        string? uyg = m.Kind is "ip-port" or "vip" ? m.Apps.Select(h => h.AppName).OfType<string>().FirstOrDefault() : null;
+        uyg ??= env.AppNamesOnIp(ip).FirstOrDefault();
+        var seg = env.FindSegment(ip);
+        return new DeVipUye(ip, port, host, apps.Select(h => h.UnixName).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)), uyg, seg?.Label, seg?.Vlan, havuz?.Replace("/Common/", ""));
     }
 
     // Bir servisin dış kaynakları (kümülatif) + günlük eğilim + istenirse bir günün ayrıntısı
@@ -299,7 +314,7 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
             q, satirlar = l.Select(k =>
             {
                 string? uyg = null, sun = null, seg = null;
-                if (env != null) Zengin(env, k.Ip, k.Port, a => uyg = a, s => sun = s, (s, _, _) => seg = s, (_, _, _) => { }, _ => { });
+                if (env != null) Zengin(env, k.Ip, k.Port, a => uyg = a, s => sun = s, (s, _, _) => seg = s, (_, _, _, _) => { }, _ => { });
                 return new { k.Ip, k.Port, k.DisIp, k.Ilk, k.Son, k.Toplam, k.Gun, uygulama = uyg, ertSunucu = sun, segment = seg };
             })
         };

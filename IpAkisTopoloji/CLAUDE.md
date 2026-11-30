@@ -1143,6 +1143,11 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   üyelerine düşüyordu, artık metinde "bu port envanterde yok; envanterdeki portlar: …"), "uye" (havuz üyesi), null. Sayfa: servis hücresinde mor "VIP" / "VIP · port envanterde yok" /
   "havuz üyesi" rozeti (`vipRozet`), süzgeç "VIP: hepsi / VIP olanlar / VIP havuz üyesi / VIP değil" (`#vipSuz`), sağ panelde "Hedef bir VIP (F5 sanal adresi, sunucu değil) —
   CB boş olması beklenir". AI bağlamı (`ServisBaglamAsync`): hedef VIP ise "HEDEF BİR VIP … Carbon Black verisinin boş olması BEKLENİR … sunucular havuz üyeleri" satırı.
+  VIP SÜZME + SAĞ PANELDE ÜYELER (kullanıcı: "VIP'leri de süzebileyim, onlara tıklayınca sağ panelde üyeleri çıksın"): `DeServis.VipUyeDetay` [DeVipUye(Ip, Port, Hostname
+  (F5'teki ad), Sunucu (ERT UNIXNAME), Uygulama (ERT IP+port / VIP, yoksa IP'nin ilk uygulaması), Segment, Vlan, Havuz)] — VIP satırında havuz üyeleri (en çok 200), üye satırında
+  üyesi olunan VIP'ler (`UyeSatiri`). Kart "VIP (yük dengeleyici)" (→ `#vipSuz`=vip). Sağ panelde eski düz "VIP üyeleri" listesi yerine `vipTablo`: "⚖ Havuz üyeleri (N)" /
+  "⚖ Üyesi olduğu VIP'ler" tablosu (üye IP:port, sunucu + F5 adı, ERT uygulaması — yoksa kırmızı "ERT'de yok", segment · VLAN, "IP ↗"); üye / VIP de listedeyse "🌐 listede ›"
+  (`data-acsrv` → o servisin paneli açılır).
   Bekleyen öneri (onay yok): AI yönergesine "CB boş = süreç bilinmiyor (ajansız / VIP / SNAT)" ve "IP başına ~1 oturum + App-ID boş / incomplete = internet taraması olabilir".
   Açık işler (yol haritası): App-ID "incomplete" / 0 bayt firewall oturumlarını "yalnız deneme" ayırmak, atılan "dıştan dışa" izinli oturum sayımı (iç tanımlanmamış genel
   bloklar / F5 önde), S2S VPN etiketi (src_zone / tunnel arayüzü; zon sorgusu bekleniyor), yanlış alarm oranı göstergesi, "sorun yok" gözden geçirme hatırlatması.

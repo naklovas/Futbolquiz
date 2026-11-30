@@ -80,6 +80,7 @@
   .r.fw { color: var(--warn); border-color: var(--warn); } .r.cb { color: var(--in); border-color: var(--in); }
   .r.dogr { color: var(--muted); border-style: dashed; font-weight: 600; }
   .r.vipR { color: var(--yeni); border-color: var(--yeni); margin-left: 4px; }
+  .vipT { width: 100%; font-size: 12.5px; } .vipT td, .vipT th { padding: 3px 6px; }
   .r.yeni { background: var(--yeni); border-color: var(--yeni); color: #fff; }
   .r.et { color: var(--text); }
   .r.dmz { color: var(--ok); border-color: var(--ok); }
@@ -487,6 +488,7 @@ function ustCiz() {
     + (v.dmzBilgi ? kart("servis", "nessus", s.filter(x => x.dmz === false).length, "⚠ Nessus'ta DMZ değil", `${fmt(new Set(s.filter(x => x.dmz === false).map(x => x.ip)).size)} IP · internetten erişiliyor`, s.some(x => x.dmz === false)) : "")
     + kart("servis", "dmz", s.filter(dmzDisi).length, "⚠ DMZ dışında", `${fmt(new Set(s.filter(dmzDisi).map(x => x.ip)).size)} IP · EPG / domain / IP + Nessus'a göre`, s.some(dmzDisi))
     + kart("servis", "ert", s.filter(x => !x.uygulama).length, "ERT'de uygulaması yok", "IP + port kaydı bulunamadı")
+    + kart("servis", "vip", s.filter(x => (x.vipTur ?? "").startsWith("vip")).length, "VIP (yük dengeleyici)", "F5 sanal adresi · tıklayınca üyeleri sağ panelde")
     + kart("servis", "dogr", s.filter(yalnizCb).length, "doğrulanmamış (yalnız CB)", "firewall'da karşılığı yok · alarm / AI riske girmez")
     + kart("engel", "", v.engel.length, "yalnız engellenen", `son gün · ${fmt(v.engel.reduce((a, x) => a + x.engel, 0))} deneme`);
 }
@@ -494,7 +496,7 @@ $("#stats").addEventListener("click", e => {
   const k = e.target.closest("[data-tab]"); if (!k) return;
   const f = k.dataset.kart;
   if (k.dataset.tab === "servis") {
-    $("#gorulme").value = f === "son" ? "1" : "0"; $("#yalnizYeni").checked = f === "yeni"; $("#ertYok").checked = f === "ert"; $("#dmz").value = f === "dmz" ? "disi" : f === "riskli" ? "riskli" : ""; $("#nessus").value = f === "nessus" ? "disi" : ""; $("#kaynak").value = f === "dogr" ? "CBYALNIZ" : "";
+    $("#gorulme").value = f === "son" ? "1" : "0"; $("#yalnizYeni").checked = f === "yeni"; $("#ertYok").checked = f === "ert"; $("#dmz").value = f === "dmz" ? "disi" : f === "riskli" ? "riskli" : ""; $("#nessus").value = f === "nessus" ? "disi" : ""; $("#kaynak").value = f === "dogr" ? "CBYALNIZ" : ""; $("#vipSuz").value = f === "vip" ? "vip" : "";
   }
   st.kart = f; sekme(k.dataset.tab);
 });
@@ -656,6 +658,21 @@ $("#disipBtn").addEventListener("click", disipAra);
 $("#disipQ").addEventListener("keydown", e => { if (e.key === "Enter") disipAra(); });
 
 // ---- servis ayrıntısı (sağ panel) ----
+// Sağ panelde VIP'in havuz üyeleri (VIP satırı) ya da sunucunun üyesi olduğu VIP'ler (üye satırı); listede de olanlara tıklayınca o servis açılır
+function vipTablo(x) {
+  const l = x.vipUyeDetay ?? []; if (!l.length) return "";
+  const vip = (x.vipTur ?? "").startsWith("vip");
+  const servis = new Map((st.veri?.servisler ?? []).map(s => [`${s.ip}:${s.port}`, s]));
+  const satir = u => { const s = servis.get(`${u.ip}:${u.port}`);
+    return `<tr><td class="mono"><b>${esc(u.ip)}</b>${u.port ? ":" + esc(u.port) : ""}${s ? ` <a href="#" data-acsrv="${esc(u.ip)}:${esc(u.port)}" title="Bu ${vip ? "üye" : "VIP"} de internetten erişilenler listesinde — aç">🌐 listede ›</a>` : ""}</td>
+      <td>${esc(u.sunucu ?? u.hostname ?? "")}${u.hostname && u.sunucu && u.hostname !== u.sunucu ? `<div class="small muted">F5: ${esc(u.hostname)}</div>` : ""}</td>
+      <td>${u.uygulama ? esc(u.uygulama) : `<span class="err small">ERT'de yok</span>`}</td>
+      <td class="small">${esc(u.segment ?? "")}${u.vlan ? ` · VLAN ${esc(u.vlan)}` : ""}</td>
+      <td class="small"><a href="./?ip=${encodeURIComponent(u.ip)}" target="_blank" rel="noopener">IP ↗</a></td></tr>`; };
+  return `<div><h3>${vip ? `⚖ Havuz üyeleri (${fmt(l.length)})` : `⚖ Üyesi olduğu VIP'ler (${fmt(l.length)})`}
+      <span class="sub">${vip ? `havuz ${esc(l[0].havuz ?? "")} · servisi çalıştıran sunucular` : "bu sunucu bir yük dengeleyici havuzunda"} · VIP envanteri</span></h3>
+    <table class="vipT"><thead><tr><th>${vip ? "Üye" : "VIP"}</th><th>Sunucu</th><th>Uygulama (ERT)</th><th>Segment</th><th></th></tr></thead><tbody>${l.map(satir).join("")}</tbody></table></div>`;
+}
 const disLink = (d, x) => `<a href="./?src=${encodeURIComponent(d)}&dst=${encodeURIComponent(x.ip)}&port=${x.port}" target="_blank" rel="noopener" title="Erişim sorgula: ${esc(d)} → ${esc(x.ip)}:${x.port}">${esc(d)}</a>`;
 async function ac(x, gun) {
   st.secili = x; ciz();
@@ -675,9 +692,10 @@ async function ac(x, gun) {
       ${kv("Public hedef (NAT öncesi)", `<span class="mono">${esc(x.disHedef ?? "")}</span>`)}
       ${kv("Firewall kuralı", esc(x.kural ?? ""))}${kv("App-ID", esc(x.fwUygulama ?? ""))}
       ${kv("Karşılayan süreç (CB)", x.exe ? `<span class="mono small kir">${esc(x.exe)}</span>` : "")}${kv("Sunucu (CB)", esc(x.sunucu ?? ""))}
-      ${kv("VIP", (x.vipTur ?? "").startsWith("vip") ? `<b>Hedef bir VIP</b> (F5 sanal adresi, sunucu değil) — ${esc(x.vip ?? "")}<div class="small muted">Carbon Black'in boş olması beklenir; servisi çalıştıran sunucular aşağıdaki havuz üyeleri.</div>` : esc(x.vip ?? ""))}${kv("VIP üyeleri", (x.vipUyeler ?? []).map(u => `<div class="mono small">${esc(u)}</div>`).join(""))}
+      ${kv("VIP", (x.vipTur ?? "").startsWith("vip") ? `<b>Hedef bir VIP</b> (F5 sanal adresi, sunucu değil) — ${esc(x.vip ?? "")}<div class="small muted">Carbon Black'in boş olması beklenir; servisi çalıştıran sunucular aşağıdaki havuz üyeleri.</div>` : esc(x.vip ?? ""))}
       ${kv("Etiketler", (x.etiketler ?? []).map(e => `<span class="r et">${esc(e)}</span>`).join(""))}
     </div>
+    ${vipTablo(x)}
     ${st.ai?.acik || aiExe(x).length ? `<div class="dAi" id="dAiKart"></div>` : ""}
     <div id="dSm">${smHtml(st.smOnbellek?.[`${x.ip}:${x.port}`], x.port)}</div>
     ${riskOf(x) ? `<div class="kv">${kv("AI risk", `${riskRozet(riskOf(x))} ${esc(riskOf(x).gerekce ?? "")}${riskOf(x).oneri ? `<div class="small"><b>Öneri:</b> ${esc(riskOf(x).oneri)}</div>` : ""}`)}</div>` : ""}
@@ -834,6 +852,8 @@ function dAiCiz() {
   const a = k.querySelector(".dAkis"); if (a) a.scrollTop = a.scrollHeight;
 }
 $("#dGovde").addEventListener("click", e => {
+  const sv = e.target.closest("[data-acsrv]");
+  if (sv) { e.preventDefault(); const x = st.veri?.servisler.find(s => `${s.ip}:${s.port}` === sv.dataset.acsrv); if (x) ac(x); return; }
   const ok = e.target.closest("[data-onay]"); if (ok) { onayEkle(ok.dataset.onay, ok.dataset.anahtar); return; }
   const ky = e.target.closest("[data-onay-kaldir]"); if (ky) { onayKaldir(+ky.dataset.onayKaldir); return; }
   const t = e.target.closest("[data-tasi]"); if (t) { const [ip, port] = t.dataset.tasi.split(":"); tasi(ip, +port); return; }
