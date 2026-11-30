@@ -159,6 +159,9 @@ sealed partial class DisErisimService
          "Firewall'da farklı dış IP sayısı izinli oturum sayısına yakınsa (IP başına ~1 oturum) ve App-ID boş / 'incomplete' / 'not-applicable' ise bu büyük ihtimalle internet taramasıdır " +
          "(Shodan / Censys benzeri): kural açık ama arkada cevap veren servis olmayabilir. 'Olası tarama' diye belirt, bulguyu 'kural gereğinden geniş, kapatılmalı mı?' diye yorumla ve " +
          "oturumların tamamlanıp tamamlanmadığını (App-ID, oturum sonu nedeni, bayt) doğrulamayı öner."),
+        ("SM'de talep bulunamadı ≠ talep yok",
+         "SM'de yalnız son 5 yılın talepleri var. Bu porta dış kaynaklı talep bulunamaması erişimin 5 yıldan eski bir talepte açılmış olabileceği anlamına da gelir: " +
+         "'SM'de son 5 yılda talep bulunamadı' de, 'hiç talep yok / izinsiz açılmış' deme; firewall kuralının oluşturulma tarihini ve kural açıklamasını kontrol etmeyi öner."),
         ("Yalnız Carbon Black = doğrulanmamış",
          "Kaynağı yalnız Carbon Black olan (firewall'da izinli oturumu olmayan) kayıt DOĞRULANMAMIŞTIR; 'gerçek dışı' deme, 'firewall kanıtı yok, doğrulanmalı' de."),
     ];
@@ -173,7 +176,7 @@ sealed partial class DisErisimService
             3) Nessus'ta DMZ olarak işaretli değilse ve gerçek dış erişimse bunun riski.
             4) Doğrulamak için bakılacak 2–3 somut şey.
             SM talepleri: A) bu porta gelen talep (kaynağı DIŞ / İNTERNET ise bilinçli açılmış), B) başka port, C) sunucu KAYNAK — internetten gelen erişimi ASLA açıklamaz;
-            firewall'da izinli dış erişim olup bu porta dış kaynaklı talep yoksa açıklanamayan açıklıktır.
+            firewall'da izinli dış erişim olup bu porta dış kaynaklı talep yoksa belgesiz açıklıktır (SM'de yalnız son 5 yıl var: "son 5 yılda talep bulunamadı" de, "hiç talep yok" deme).
             {KANIT}
             Emin olmadığın yerde "emin değilim" de; bilmediğin ürün adı uydurma. Yalnız verilen bilgiye dayan.
 

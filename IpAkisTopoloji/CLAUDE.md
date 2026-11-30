@@ -1168,6 +1168,10 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   olarak birleşir; ip:port hedefe tıklayınca servis açılır), sağ panelde "📜 Bu servisin geçmişi" (`islemPanelHtml`, her açılışta tazelenir).
   KULLANIM KILAVUZU: `wwwroot/disrehber.html` (statik; başlıkta "📘 Kullanım kılavuzu ↗"): ne gösterir, ekran, rozetler, bir kaydı incelemek, karar (inceleme / sorun yok /
   dışlama tablosu), yanlış alarmlar, AI, işlem geçmişi, SSS.
+  SM 5 YIL (kullanıcı: "SM'de 5 yıl önce girilenler yok, hep son 5 yıl var"): dış erişim SM sorgusu artık `DisErisim:SmYil` (varsayılan 5; eskiden Eksik:SmYil / Islev:SmYil
+  = 3'e bağlıydı — 2 yıl boşa gidiyordu); ERT eksikleri / işlev haritası kendi ayarında. Kanıt kuralı "SM'de talep bulunamadı ≠ talep yok" (5 yıldan eski talep olabilir; "son 5 yılda
+  talep bulunamadı" de, firewall kuralının tarihine / açıklamasına bak); risk / servis yönergelerinde "açıklanamayan" → "belgesiz"; sayfa hükmü "✖ Son N yılda … bulunamadı — daha eski
+  bir talep olabilir" (diserisim.html, disinceleme.html), kılavuz güncellendi.
   ZSATUNNEL TEMİZLİK: `sql/dis_erisim_zsatunnel_temizlik.sql` (tek seferlik; @UYGULA = 0 önizleme / 1 sil, tek transaction): KAYNAK = 'CB' ve EXE'deki süreçlerin HEPSİ
   zsatunnel.exe olan servisler + _GUN (FW = 0) / _DETAY (CB) / _KAYNAK / _AI_RISK; FW+CB ya da başka süreçli olanlara dokunmaz. Kullanıcı "alarmları temizlemiyor sanki" dedi →
   tanı sorgusu verildi (alarmdaki zsatunnel satırlarının KAYNAK / EXE'si), cevap bekleniyor.

@@ -136,7 +136,8 @@ sealed partial class DisErisimService
         SM ERİŞİM TALEPLERİ (SM özeti / bölümü): ROL kolondan belirlenmiştir, ona güven. A) sunucu HEDEF ve talep portu bu servisin portu: bu servise erişim
         talebidir — kaynağı DIŞ / İNTERNET ise erişim bilinçli açılmıştır (risk düşer, gerekçede talep no yaz; yine de DMZ dışı / core / test ise belirt). Kaynağı iç
         ise internetten erişimi AÇIKLAMAZ. B) başka port için talep bu servisi açıklamaz. C) sunucu KAYNAK olan talepler bu sunucunun başka yere erişimidir; internetten
-        GELEN erişimi ASLA açıklamaz, onaylı sayma. Firewall'da izinli dış erişim olup SM'de bu porta dış kaynaklı talep YOKSA bu açıklanamayan bir açıklıktır: risk artar.
+        GELEN erişimi ASLA açıklamaz, onaylı sayma. Firewall'da izinli dış erişim olup SM'de bu porta dış kaynaklı talep YOKSA bu belgesiz bir açıklıktır: risk artar (ama SM'de
+        yalnız son 5 yıl var — erişim daha eski bir talepte açılmış olabilir; gerekçede "SM'de son 5 yılda talep bulunamadı" de, "hiç talep yok" deme).
         {KANIT}
         Bilmediğin bilgiyi uydurma; gerekçede satırdaki somut bilgiye dayan. Yalnız JSON dizisi döndür, başka metin yazma:
         [{"servis":"<ip:port aynen>","seviye":"kritik|yuksek|orta|dusuk","puan":<0-100>,"gerekce":"<en çok 2 cümle, Türkçe>","oneri":"<en çok 1 cümle: ne yapılmalı>"}]

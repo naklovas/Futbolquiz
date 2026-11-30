@@ -5,7 +5,8 @@ using System.Text.RegularExpressions;
 // ---------------------------------------------------------------------------
 // Dış erişim · SM (Service Manager) erişim talepleri — AI risk kararına ve görüşmeye kanıt (kullanıcı: "AI karar verirken SM tarafına da baktıralım";
 // "ancak IP'nin hedef ya da kaynak olmasına göre AI'a doğru bilgi iletmemiz lazım, bu kritik").
-// Sorgu ERT eksikleriyle AYNI kaynak ve kurallar: Eksik:SmTablolari (dbo.REQUESTM1), Eksik:SmTarihKolonu (SUBMIT_DATE) ≥ son Eksik:SmYil (3) yıl, NOLOCK;
+// Sorgu ERT eksikleriyle AYNI kaynak: Eksik:SmTablolari (dbo.REQUESTM1), Eksik:SmTarihKolonu (SUBMIT_DATE) ≥ son DisErisim:SmYil (5) yıl, NOLOCK
+// (kullanıcı: "SM'de hep son 5 yıl var, 5 yıldan eski girilenler yok" → dış erişim tüm SM verisine bakar; ERT eksikleri / işlev haritası kendi ayarında);
 // eşleşme ZT_HEDEF / ZT_KAYNAK'ta IP (tam IP, regex) ya da o tarafta HİÇ IP yazılmamışsa ZT_HEDEFHOSTNAME / ZT_KAYNAKHOSTNAME = sunucu adı (ERT UNIXNAME kısa ad).
 // ROL talep başına kolondan belirlenir ve AI'a gruplanmış gider:
 //   A) sunucu HEDEF ve ZT_HEDEFPORT bu servisin portunu içeriyor → bu servise gelen erişim talebi (kaynak tarafı dış / internet mi ayrıca işaretlenir)
@@ -18,6 +19,9 @@ record DeSmTalep(string? No, string? Tarih, bool Hedef, bool Kaynak, bool AdEsle
 
 sealed partial class DisErisimService
 {
+    // SM'de veri yalnız son 5 yıl: dış erişim hepsine bakar (DisErisim:SmYil, 1–20)
+    int SmYil => Math.Clamp(D.GetValue("SmYil", 5), 1, 20);
+
     static readonly Dictionary<string, (DateTime Zaman, List<DeSmTalep> L)> _sm = new();
     static readonly object _smKilit = new();
     static string? _smHata;
@@ -51,7 +55,7 @@ sealed partial class DisErisimService
         var tablolar = cfg.GetSection("Eksik:SmTablolari").GetChildren().Select(c => c.Value).OfType<string>().ToList();
         if (tablolar.Count == 0) tablolar = ["dbo.REQUESTM1"];
         string tarihKol = cfg["Eksik:SmTarihKolonu"] is { Length: > 0 } dc && Regex.IsMatch(dc, "^[A-Za-z_][A-Za-z0-9_]*$") ? dc : "SUBMIT_DATE";
-        var since = DateTime.Today.AddYears(-Math.Clamp(cfg.GetValue("Eksik:SmYil", cfg.GetValue("Islev:SmYil", 3)), 1, 20));
+        var since = DateTime.Today.AddYears(-SmYil);
         string[] kol = ["NUMBER", "TARIH", "ZT_HEDEF", "ZT_KAYNAK", "ZT_HEDEFHOSTNAME", "ZT_KAYNAKHOSTNAME", "ZT_HEDEFPORT", "BRIEF_DESCRIPTION",
             "ZT_HEDEFACIKLAMA", "ZT_KAYNAKACIKLAMA", "ZT_HEDEFUYGULAMA", "ZT_HEDEFUGULAMA", "ZT_KAYNAKUYGULAMA"];
         // sunucu adı (ERT UNIXNAME) — IP biçimli ad sayılmaz; kısa ad ≥ 4 harf ve yalnız rakam değil (ERT eksikleriyle aynı kural)
@@ -141,7 +145,7 @@ sealed partial class DisErisimService
     string SmMetin(int port, List<DeSmTalep>? l, int max = 8)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"SM ERİŞİM TALEPLERİ (son {cfg.GetValue("Eksik:SmYil", cfg.GetValue("Islev:SmYil", 3))} yıl; ROL talepteki kolondan: ZT_HEDEF = sunucu HEDEF, ZT_KAYNAK = sunucu KAYNAK):");
+        sb.AppendLine($"SM ERİŞİM TALEPLERİ (son {SmYil} yıl; ROL talepteki kolondan: ZT_HEDEF = sunucu HEDEF, ZT_KAYNAK = sunucu KAYNAK):");
         if (l == null || l.Count == 0) { sb.AppendLine(_smHata != null ? $"- SM okunamadı ({_smHata})" : "- Bu sunucu için SM'de hiç erişim talebi YOK."); return sb.ToString(); }
         string T(DeSmTalep t) => $"  · {t.No} ({t.Tarih}){(t.AdEslesme ? " (ad eşleşmesi, IP yazılmamış)" : "")}: {t.Kisa}" +
             $"{(t.HedefPort is { } hp ? " | hedef port " + hp : "")} | kaynak: {t.KaynakAdres ?? "-"}{(t.KaynakAciklama is { } ka ? " (" + ka + ")" : "")}" +
@@ -169,7 +173,7 @@ sealed partial class DisErisimService
         string Grup(DeSmTalep t) => t.Hedef && PortVar(t.HedefPort, port) ? "A" : t.Hedef ? "B" : "C";
         return new
         {
-            hata = _smHata, acik = D.GetValue("SmKaniti", true), yil = cfg.GetValue("Eksik:SmYil", cfg.GetValue("Islev:SmYil", 3)),
+            hata = _smHata, acik = D.GetValue("SmKaniti", true), yil = SmYil,
             satirlar = l.Select(t => new { grup = Grup(t), t.No, t.Tarih, t.Hedef, t.Kaynak, t.AdEslesme, t.HedefPort, t.KaynakAdres, t.HedefAdres, t.KaynakAciklama,
                 t.HedefAciklama, t.Kisa, t.HedefUyg, t.KaynakUyg, t.DisKaynak }).OrderBy(t => t.grup).ThenByDescending(t => t.DisKaynak).ThenByDescending(t => t.Tarih),
             metin = SmMetin(port, l, 50)

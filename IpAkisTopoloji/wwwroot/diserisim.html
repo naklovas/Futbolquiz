@@ -875,7 +875,7 @@ function smHtml(d, port) {
   if (d.acik === false) return "";
   const l = d.satirlar ?? [], a = l.filter(t => t.grup === "A"), dis = a.filter(t => t.disKaynak);
   const hukum = dis.length ? `<span class="smOk">✔ Bu porta dış / internet kaynaklı ${dis.length} talep var</span>`
-    : a.length ? `<span class="smUy">⚠ Bu porta talep var ama kaynağı dış / internet yazılmamış</span>` : `<span class="smYok">✖ Bu porta erişim talebi yok — internetten erişim SM ile açıklanamıyor</span>`;
+    : a.length ? `<span class="smUy">⚠ Bu porta talep var ama kaynağı dış / internet yazılmamış</span>` : `<span class="smYok" title="SM'de yalnız son ${d.yil} yılın talepleri var; erişim daha eski bir talepte açılmış olabilir — firewall kuralının açıklamasına / oluşturulma tarihine bakın">✖ Son ${d.yil} yılda bu porta erişim talebi bulunamadı — daha eski bir talep olabilir</span>`;
   const satir = t => `<tr><td class="mono small">${esc(t.no ?? "")}${t.adEslesme ? `<div class="muted" title="Talepte o tarafta IP yazılmamış; sunucu adıyla eşleşti">ad eşleşmesi</div>` : ""}</td>
     <td class="small">${esc(t.tarih ?? "")}</td><td class="small">${esc(t.kisa ?? "")}${t.hedefUyg ? `<div class="muted">hedef uygulama: ${esc(t.hedefUyg)}</div>` : ""}</td>
     <td class="small">${esc(t.kaynakAdres ?? "")}${t.kaynakAciklama ? `<div class="muted">${esc(t.kaynakAciklama)}</div>` : ""}${t.disKaynak ? ` <span class="smDis">DIŞ</span>` : ""}</td>
