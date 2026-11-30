@@ -1184,6 +1184,9 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   `IcAglarAsync` blok sayısı `MaxIcAg`'ı (500) aşınca en DAR blokları atıyordu → elle verilen /32 UAG IP'leri ilk düşenlerdi; artık IcAglar'daki bloklar (ve onları kapsayan bloklar)
   her zaman kalır. Hızlı çözüm: VDI segmentlerini Dışlamalar sayfasından dışlamak. Kılavuza 6. bölüm "Dışlamalar" eklendi (nasıl dışlanır, önizleme, ne olur / olmaz, geri alma,
   dışlama ↔ sorun yok ↔ IcAglar ayrımı), bölümler 7–10'a kaydı.
+  Kullanıcı: betik "silinecek 0" verdi → sağlamlaştırıldı: @AG'deki sekme / CR / LF / bölünmez boşluk temizlenir (Excel'den yapıştırma), DIS_IP "::ffff:a.b.c.d" IPv4'e
+  indirgenir; özette "listede okunan", "listedeki IP'lerden gelen _KAYNAK satırı", "görüldüğü servis" sayıları; 4) TEŞHİS: en çok sunucuya gelen ilk 60 dış IP (listede mi) —
+  UAG'ler en üstte görünür. 0 çıkmasının iki nedeni: IP'ler tabloda yok / farklı (teşhis tablosu) ya da servislere UAG dışında başka dış IP'ler de gelmiş (karışık → dokunulmaz).
   bloklar / F5 önde), S2S VPN etiketi (src_zone / tunnel arayüzü; zon sorgusu bekleniyor), yanlış alarm oranı göstergesi, "sorun yok" gözden geçirme hatırlatması.
   İNCELEME (`DisErisimInceleme.cs`, `wwwroot/disinceleme.html` AYRI SAYFA; kullanıcı: "dış erişim inceleme ekranı yap, incelemeye taşı dediklerim orada biriksin,
   AI yorumları vs gitsin"): DF_DIS_ERISIM_INCELEME (IP + PORT tekil, DURUM Açık | İnceleniyor | Risk kabul | Yanlış alarm | Kapatıldı, BASLIK, SERVIS_OZET JSON,

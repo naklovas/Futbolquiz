@@ -20,11 +20,15 @@ DECLARE @AG TABLE (CIDR VARCHAR(50) NOT NULL);
 INSERT INTO @AG (CIDR) VALUES
     ('0.0.0.0/32');               -- ÖRNEK, SİLİN: ('a.b.c.d'), ('a.b.c.0/28') ... cihazın IP'leri / blokları
 
+-- Excel'den yapıştırılan sekme / satır sonu / bölünmez boşluk temizlenir
+UPDATE @AG SET CIDR = LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(REPLACE(CIDR, CHAR(9), ''), CHAR(13), ''), CHAR(10), ''), CHAR(160), '')));
+DELETE FROM @AG WHERE CIDR = '';
+
 -- IP → sayı
 IF OBJECT_ID('tempdb..#AG') IS NOT NULL DROP TABLE #AG;
 WITH a AS (
-    SELECT LTRIM(RTRIM(CIDR)) AS C,
-           LEFT(LTRIM(RTRIM(CIDR)), CHARINDEX('/', LTRIM(RTRIM(CIDR)) + '/') - 1) AS IP,
+    SELECT CIDR AS C,
+           LEFT(CIDR, CHARINDEX('/', CIDR + '/') - 1) AS IP,
            CASE WHEN CHARINDEX('/', CIDR) > 0 THEN TRY_CAST(SUBSTRING(CIDR, CHARINDEX('/', CIDR) + 1, 3) AS INT) ELSE 32 END AS N
     FROM @AG),
 b AS (
@@ -35,18 +39,24 @@ b AS (
 SELECT C, S - S % BOY AS BAS, S - S % BOY + BOY - 1 AS BIT
 INTO #AG FROM b WHERE S IS NOT NULL;
 
-IF EXISTS (SELECT 1 FROM @AG a WHERE NOT EXISTS (SELECT 1 FROM #AG g WHERE g.C = LTRIM(RTRIM(a.CIDR))))
-    SELECT 'UYARI: okunamayan satır (geçersiz IP / CIDR), atlandı' AS ne, CIDR FROM @AG a WHERE NOT EXISTS (SELECT 1 FROM #AG g WHERE g.C = LTRIM(RTRIM(a.CIDR)));
+IF EXISTS (SELECT 1 FROM @AG a WHERE NOT EXISTS (SELECT 1 FROM #AG g WHERE g.C = a.CIDR))
+    SELECT 'UYARI: okunamayan satır (geçersiz IP / CIDR), atlandı' AS ne, CIDR FROM @AG a WHERE NOT EXISTS (SELECT 1 FROM #AG g WHERE g.C = a.CIDR);
 
 -- servis başına dış kaynak IP'leri: listede mi?
+-- (DIS_IP "::ffff:a.b.c.d" biçiminde de olabilir — IPv4'e indirgenir)
 IF OBJECT_ID('tempdb..#K') IS NOT NULL DROP TABLE #K;
-SELECT k.IP, k.PORT, k.DIS_IP,
-       CASE WHEN EXISTS (SELECT 1 FROM #AG g
-                         WHERE TRY_CAST(PARSENAME(k.DIS_IP, 4) AS BIGINT) * 16777216 + TRY_CAST(PARSENAME(k.DIS_IP, 3) AS BIGINT) * 65536
-                             + TRY_CAST(PARSENAME(k.DIS_IP, 2) AS BIGINT) * 256 + TRY_CAST(PARSENAME(k.DIS_IP, 1) AS BIGINT) BETWEEN g.BAS AND g.BIT)
-            THEN 1 ELSE 0 END AS CIHAZ
+WITH k0 AS (
+    SELECT k.IP, k.PORT, k.DIS_IP, k.TOPLAM_OTURUM,
+           LTRIM(RTRIM(CASE WHEN k.DIS_IP LIKE '::ffff:%' THEN SUBSTRING(k.DIS_IP, 8, 45) ELSE k.DIS_IP END)) AS V4
+    FROM dbo.DF_DIS_ERISIM_KAYNAK k),
+k1 AS (
+    SELECT *, TRY_CAST(PARSENAME(V4, 4) AS BIGINT) * 16777216 + TRY_CAST(PARSENAME(V4, 3) AS BIGINT) * 65536
+              + TRY_CAST(PARSENAME(V4, 2) AS BIGINT) * 256 + TRY_CAST(PARSENAME(V4, 1) AS BIGINT) AS S
+    FROM k0)
+SELECT IP, PORT, DIS_IP, TOPLAM_OTURUM,
+       CASE WHEN EXISTS (SELECT 1 FROM #AG g WHERE k1.S BETWEEN g.BAS AND g.BIT) THEN 1 ELSE 0 END AS CIHAZ
 INTO #K
-FROM dbo.DF_DIS_ERISIM_KAYNAK k;
+FROM k1;
 
 IF OBJECT_ID('tempdb..#Z') IS NOT NULL DROP TABLE #Z;
 SELECT d.IP, d.PORT, d.KAYNAK, d.EXE, d.SUNUCU, d.ILK_GORULME, d.SON_GORULME, d.TOPLAM_OTURUM,
@@ -57,7 +67,10 @@ WHERE EXISTS (SELECT 1 FROM #K k WHERE k.IP = d.IP AND k.PORT = d.PORT AND k.CIH
   AND NOT EXISTS (SELECT 1 FROM #K k WHERE k.IP = d.IP AND k.PORT = d.PORT AND k.CIHAZ = 0);
 
 -- 1) Özet
-SELECT 'silinecek servis (IP:port) — dış kaynağın hepsi listedeki cihaz' AS ne, COUNT(*) AS sayi FROM #Z
+SELECT 'listede okunan IP / CIDR' AS ne, COUNT(*) AS sayi FROM #AG
+UNION ALL SELECT 'listedeki IP''lerden gelen kayıt (_KAYNAK satırı) — 0 ise IP''ler tabloda hiç yok, aşağıdaki 4) tabloya bakın', COUNT(*) FROM #K WHERE CIHAZ = 1
+UNION ALL SELECT 'listedeki IP''lerin görüldüğü servis (IP:port)', COUNT(*) FROM (SELECT DISTINCT IP, PORT FROM #K WHERE CIHAZ = 1) x
+UNION ALL SELECT 'silinecek servis (IP:port) — dış kaynağın hepsi listedeki cihaz', COUNT(*) FROM #Z
 UNION ALL SELECT 'farklı sunucu (IP)', COUNT(DISTINCT IP) FROM #Z
 UNION ALL SELECT 'günlük satır (_GUN)', COUNT(*) FROM dbo.DF_DIS_ERISIM_GUN g JOIN #Z z ON z.IP = g.IP AND z.PORT = g.PORT
 UNION ALL SELECT 'dış IP ayrıntısı (_DETAY)', COUNT(*) FROM dbo.DF_DIS_ERISIM_DETAY t JOIN #Z z ON z.IP = t.IP AND z.PORT = t.PORT
@@ -76,6 +89,10 @@ SELECT TOP (100) k.IP, k.PORT, SUM(k.CIHAZ) AS cihaz_ip, SUM(1 - k.CIHAZ) AS bas
        (SELECT STRING_AGG(CAST(x.DIS_IP AS NVARCHAR(MAX)), ', ')
         FROM (SELECT TOP (20) k2.DIS_IP FROM #K k2 WHERE k2.IP = k.IP AND k2.PORT = k.PORT AND k2.CIHAZ = 0 ORDER BY k2.DIS_IP) x) AS baska_dis_ip_ornek
 FROM #K k GROUP BY k.IP, k.PORT HAVING MAX(k.CIHAZ) = 1 AND MIN(k.CIHAZ) = 0 ORDER BY baska_dis_ip DESC;
+
+-- 4) TEŞHİS: en çok servise gelen dış IP'ler (UAG / ara cihaz gibi "az IP'den çok sunucuya" gelenler en üstte). Listede değilse cihaz=0.
+SELECT TOP (60) DIS_IP, COUNT(*) AS servis, COUNT(DISTINCT IP) AS sunucu, SUM(TOPLAM_OTURUM) AS oturum, MAX(CIHAZ) AS listede
+FROM #K GROUP BY DIS_IP ORDER BY COUNT(DISTINCT IP) DESC, SUM(TOPLAM_OTURUM) DESC;
 
 IF @UYGULA = 1
 BEGIN
