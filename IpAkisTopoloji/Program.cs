@@ -46,6 +46,7 @@ builder.Services.AddSingleton<ServisImzaService>();
 builder.Services.AddSingleton<NessusService>();
 builder.Services.AddSingleton<UcmdbService>();
 builder.Services.AddSingleton<DisErisimService>();
+builder.Services.AddSingleton<KriptoService>();
 builder.Services.AddHostedService<DisErisimRiskZamanlayici>();   // yeni gece taraması → AI risk taraması (DisErisim:RiskOtomatik)
 builder.Services.AddSingleton<FizikselService>();
 builder.Services.AddSingleton<ZafiyetService>();
@@ -1342,6 +1343,47 @@ app.MapGet("/api/diserisim/excel", async (HttpContext ctx, IConfiguration cfg, D
     try { return Results.File(await d.ExcelAsync(ct), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"internetten_erisilen_{DateTime.Now:yyyyMMdd_HHmm}.xlsx"); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
     catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
+});
+// Kripto envanteri (wwwroot/kripto.html, Kripto.cs): Nessus sonuçlarından sertifika / anahtar / şifre / SSH envanteri — arka plan işi, sonuç DF_KRIPTO_ENVANTER
+app.MapPost("/api/kripto/tara", (KriptoIstek req, HttpContext ctx, KriptoService k) =>
+{
+    try { var j = k.Baslat(req, ctx.User?.Identity?.Name ?? "?"); return Results.Ok(new { id = j.Id }); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+});
+app.MapPost("/api/kripto/durdur", (KriptoService k) => { k.Durdur(); return Results.Ok(); });
+app.MapGet("/api/kripto/durum", (KriptoService k) => k.Is is not { } j ? Results.Ok(new { calisiyor = false }) : Results.Ok(new
+{
+    calisiyor = j.Durum == "calisiyor", j.Id, j.Durum, j.Asama, j.Okunan, j.Toplam, j.Kapsam, j.Kullanici, j.Baslangic, j.Bitis, j.Hata, j.Kesik,
+    uyarilar = j.Uyarilar.ToList(), j.KayitId, satir = j.Satirlar?.Count
+}));
+app.MapGet("/api/kripto/sonuc", async (int? kayit, KriptoService k, CancellationToken ct) =>
+{
+    try
+    {
+        var r = await k.SonucAsync(kayit, ct);
+        return r is not { } x ? Results.Ok(new { yok = true }) : Results.Ok(new { kayit = x.Kayit, uyarilar = x.Uyarilar, satirlar = x.Satirlar });
+    }
+    catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message }); }
+});
+app.MapGet("/api/kripto/kayitlar", async (KriptoService k, CancellationToken ct) =>
+{
+    try { return Results.Ok(new { kayitlar = await k.KayitlarAsync(ct) }); }
+    catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.Ok(new { kayitlar = Array.Empty<object>(), hata = ex.Message }); }
+});
+app.MapGet("/api/kripto/segmentler", async (SegmentTaramaService seg, IConfiguration cfg, CancellationToken ct) =>
+{
+    try { return Results.Ok(new { segmentler = (await seg.ListeAsync(ct)).Select(x => new { ad = x.Ad, cidrler = x.Cidrler, sunucu = x.ErtSunucu }), dmzAsset = cfg["Zafiyet:DmzAsset"] }); }
+    catch (Exception ex) when (ex is not OperationCanceledException) { return Results.Ok(new { segmentler = Array.Empty<object>(), dmzAsset = cfg["Zafiyet:DmzAsset"], hata = ex.Message }); }
+});
+app.MapGet("/api/kripto/excel", async (int? kayit, HttpContext ctx, IConfiguration cfg, KriptoService k, CancellationToken ct) =>
+{
+    if (!Yetki.Var(cfg, ctx, Yetki.Disari)) return Yetki.Red(ctx, "Dışa aktarma");
+    try
+    {
+        if (await k.SonucAsync(kayit, ct) is not { } x) return Results.NotFound(new { error = "Kayıtlı kripto envanteri yok." });
+        return Results.File(KriptoService.Excel(x.Kayit, x.Uyarilar, x.Satirlar), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"kripto_envanteri_{DateTime.Now:yyyyMMdd_HHmm}.xlsx");
+    }
+    catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message }); }
 });
 // web.config taraması sayfası (wwwroot/webconfig.html): kapsam (IP / segment / Nessus DMZ / tüm ağ) → arka plan işi; listeler artımlı (?db=&du=&de=&da=)
 app.MapGet("/api/ucmdb/segmentler", async (SegmentTaramaService seg, IConfiguration cfg, CancellationToken ct) =>

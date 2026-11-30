@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeltaFlow · Kripto envanteri</title>
+<link rel="icon" href="deltaflow.svg">
+<!--
+  Kripto envanteri (Kripto.cs): Tenable.sc'deki birikmiş Nessus sonuçlarından sunucu × port bazında sertifika anahtarı (tür + boy), imza algoritması,
+  sertifika bitişi, TLS / SSL sürümleri, anahtar değişimi (RSA = ileri gizlilik yok), zayıf şifreler, SSH algoritmaları (kuantum sonrası hibrit var mı).
+  Yeni tarama yapılmaz. Sonuç DF_KRIPTO_ENVANTER'e kaydedilir; sayfa açılınca son kayıt gelir.
+-->
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --text: #1d2330; --muted: #677084; --line: #dde1e8;
+    --in: #2f6fd6; --in-soft: #e5eefc; --ok: #2e8b57; --err: #c8353a; --warn: #b7791f; --pq: #6b3fa0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14171d; --panel: #1c2028; --text: #e4e7ec; --muted: #9098a8; --line: #2d333e;
+      --in: #6ea0f0; --in-soft: #1f2d45; --ok: #5cc28a; --err: #ef6b6f; --warn: #e0b050; --pq: #b48ce6;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14171d; --panel: #1c2028; --text: #e4e7ec; --muted: #9098a8; --line: #2d333e;
+    --in: #6ea0f0; --in-soft: #1f2d45; --ok: #5cc28a; --err: #ef6b6f; --warn: #e0b050; --pq: #b48ce6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { padding: 14px 20px; background: var(--panel); border-bottom: 1px solid var(--line); display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  header img { width: 30px; height: 30px; }
+  header h1 { margin: 0; font-size: 19px; }
+  header a { color: var(--muted); text-decoration: none; font-size: 13px; }
+  header a:hover { color: var(--in); }
+  header .sp { flex: 1; }
+  #me { font-size: 12.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; }
+  main { padding: 18px 20px 40px; max-width: 1900px; margin: 0 auto; display: grid; gap: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .sub { color: var(--muted); font-size: 12.5px; }
+  input, select, button, textarea { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  textarea { font-family: Consolas, ui-monospace, monospace; font-size: 12.5px; resize: vertical; width: 100%; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--in); border-color: var(--in); color: #fff; font-weight: 600; }
+  .kapsam { display: flex; gap: 8px 18px; flex-wrap: wrap; align-items: center; font-size: 13.5px; }
+  .kapsam label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .tools .sp { flex: 1; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chips span { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; background: var(--bg); }
+  .chips span b { cursor: pointer; margin-left: 4px; color: var(--muted); }
+  .run { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; background: var(--bg); display: grid; gap: 6px; font-size: 13px; }
+  .run.hata { border-color: var(--err); color: var(--err); }
+  .bar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; } .bar i { display: block; height: 100%; background: var(--in); }
+  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--in); border-radius: 50%; animation: sp 0.8s linear infinite; vertical-align: -2px; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .uyari { font-size: 12.5px; color: var(--warn); }
+  .stats { display: flex; gap: 8px; flex-wrap: wrap; }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; min-width: 130px; background: var(--bg); cursor: pointer; }
+  .stat b { display: block; font-size: 20px; }
+  .stat span { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+  .stat small { display: block; color: var(--muted); font-size: 11.5px; }
+  .stat.on { outline: 2px solid var(--in); }
+  .stat.acil b { color: var(--err); } .stat.yuksek b { color: var(--warn); } .stat.pq b { color: var(--pq); } .stat.plan b { color: var(--in); }
+  .grid { border: 1px solid var(--line); border-radius: 10px; overflow: auto; max-height: calc(100vh - 140px); }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  th { position: sticky; top: 0; background: var(--bg); color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; text-align: left;
+    padding: 7px 8px; border-bottom: 1px solid var(--line); z-index: 1; white-space: nowrap; }
+  th[data-s] { cursor: pointer; } th[data-s]:hover { color: var(--in); }
+  td { padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr.s:hover td { background: var(--in-soft); cursor: pointer; }
+  tr.ac td { background: var(--in-soft); }
+  .mono { font-family: Consolas, ui-monospace, monospace; }
+  .muted { color: var(--muted); } .small { font-size: 11.5px; }
+  .sv { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 8px; color: #fff; white-space: nowrap; }
+  .sv.acil { background: var(--err); } .sv.yuksek { background: var(--warn); } .sv.plan { background: var(--in); } .sv.pq { background: var(--pq); } .sv.bilinmiyor { background: var(--muted); }
+  .r { display: inline-block; font-size: 10.5px; font-weight: 700; border-radius: 4px; padding: 0 5px; margin: 0 3px 2px 0; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .r.k { color: var(--err); border-color: var(--err); } .r.u { color: var(--warn); border-color: var(--warn); } .r.i { color: var(--ok); border-color: var(--ok); } .r.p { color: var(--pq); border-color: var(--pq); }
+  .kirmizi { color: var(--err); font-weight: 600; } .turuncu { color: var(--warn); font-weight: 600; }
+  .ned { margin: 0; padding-left: 16px; } .ned li { margin: 0 0 2px; }
+  .detay { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px 18px; padding: 6px 4px; }
+  .detay h4 { margin: 0 0 3px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .bilgi { font-size: 12.5px; color: var(--muted); }
+  .bilgi summary { cursor: pointer; color: var(--text); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <img src="deltaflow.svg" alt="">
+  <div><h1>Kripto envanteri</h1>
+    <div class="sub">Nessus (Tenable.sc) sonuçlarından sunucu × port bazında sertifika anahtarı, imza, TLS sürümü, anahtar değişimi ve SSH algoritmaları · yeni tarama yapılmaz · RSA ve kuantum sonrası (PQC) geçiş önceliği</div></div>
+  <span class="sp"></span>
+  <a href="./">← DeltaFlow</a>
+  <span id="me"></span>
+</header>
+<main>
+  <section class="panel" id="formPanel">
+    <div class="tools">
+      <div class="kapsam">
+        <b>Kapsam:</b>
+        <label><input type="radio" name="kapsam" value="tum" checked> Tüm Nessus repository</label>
+        <label><input type="radio" name="kapsam" value="dmz"> Nessus DMZ asset'i <span class="sub" id="dmzAd"></span></label>
+        <label><input type="radio" name="kapsam" value="segment"> Segment</label>
+        <label><input type="radio" name="kapsam" value="ip"> IP / CIDR listesi</label>
+      </div>
+      <span class="sp"></span>
+      <button class="primary" id="basla">Envanteri çıkar</button>
+      <button id="durdur" hidden>Durdur</button>
+    </div>
+    <div id="segKutu" hidden style="margin-top:10px" class="tools">
+      <input id="segAra" list="segListe" placeholder="segment adı ya da CIDR yazıp Enter" style="min-width:320px"><datalist id="segListe"></datalist>
+      <div class="chips" id="segChips"></div>
+    </div>
+    <div id="ipKutu" hidden style="margin-top:10px">
+      <textarea id="ips" rows="4" placeholder="IP ya da CIDR'ları yapıştırın (satır, virgül, sekme — Excel'den de olur)"></textarea>
+      <div class="sub" id="ipSay"></div>
+    </div>
+    <div class="tools" style="margin-top:10px">
+      <span class="sub">Kayıtlı envanter:</span>
+      <select id="kayit"><option value="">(son)</option></select>
+      <span class="sub" id="kayitBilgi"></span>
+    </div>
+    <details class="bilgi" style="margin-top:8px">
+      <summary>Bu liste neyi gösterir, neyi göstermez?</summary>
+      <ul>
+        <li><b>Kaynak:</b> Nessus'un daha önce yaptığı taramaların sonuçları (sertifika bilgisi 10863, şifre takımları 21643, SSH algoritmaları 70657, TLS sürümleri, ilgili bulgular). Yalnız Nessus'un taradığı ve TLS / SSH konuştuğunu gördüğü portlar listelenir.</li>
+        <li><b>Görünmeyenler:</b> taranmayan sunucu / port, uygulama içindeki anahtarlar (kod imzalama, HSM, veritabanı şifrelemesi / TDE, VPN, iç PKI'nin kendisi), istemci tarafı sertifikalar ve TLS'te kuantum sonrası hibrit grup (X25519MLKEM768) desteği.</li>
+        <li><b>Seviyeler:</b> <span class="sv acil">ACİL</span> bugün de zayıf (RSA &lt; 2048, DSA, SHA-1 / MD5 imza, SSL / TLS 1.0 / 1.1, zayıf şifre, süresi dolmuş) ·
+          <span class="sv yuksek">YÜKSEK</span> RSA anahtar değişimi (ileri gizlilik yok: tek özel anahtar kaydedilmiş tüm trafiği açar) ya da sertifika 30 gün içinde bitiyor ·
+          <span class="sv plan">PLANLA</span> klasik algoritma — RSA da EC de kuantuma dayanıklı değil, PQC geçiş planına ·
+          <span class="sv pq">PQ HİBRİT</span> SSH'ta kuantum sonrası hibrit anahtar değişimi (mlkem / sntrup) var.</li>
+        <li><b>Öncelik:</b> aynı seviyede internetten erişilen (DF_DIS_ERISIM) ve DMZ'deki servisler üstte.</li>
+      </ul>
+    </details>
+  </section>
+
+  <section class="run" id="run" hidden></section>
+  <div id="uyarilar"></div>
+
+  <section class="panel" id="sonuc" hidden>
+    <div class="stats" id="stats"></div>
+    <div class="stats" id="stats2" style="margin-top:8px"></div>
+    <div class="tools" style="margin:12px 0 10px">
+      <input id="ara" placeholder="ara: IP, sunucu, uygulama, segment, CN, CA, algoritma…" style="min-width:300px">
+      <select id="fSev"><option value="">Seviye: hepsi</option><option value="acil">Acil</option><option value="yuksek">Yüksek</option><option value="plan">Planla</option><option value="pq">PQ hibrit</option><option value="bilinmiyor">Bilinmiyor</option></select>
+      <select id="fTur"><option value="">Tür: hepsi</option><option>TLS</option><option>SSH</option></select>
+      <select id="fAnahtar"><option value="">Anahtar: hepsi</option><option value="rsa-">RSA &lt; 2048</option><option value="rsa2048">RSA 2048</option><option value="rsa+">RSA ≥ 3072</option><option value="ec">EC</option><option value="diger">diğer / bilinmiyor</option></select>
+      <select id="fErisim"><option value="">Erişim: hepsi</option><option value="port">İnternetten (bu port)</option><option value="sunucu">İnternetten (sunucu)</option><option value="dmz">DMZ (EPG / domain / IP ya da Nessus)</option><option value="ic">İç (DMZ değil, internet yok)</option></select>
+      <select id="fKurum"><option value="">Kurum: hepsi</option></select>
+      <span class="sp"></span>
+      <span class="sub" id="say"></span>
+      <button id="xlsx">📊 Excel</button>
+    </div>
+    <div class="grid"><table>
+      <thead><tr>
+        <th data-s="seviye">Seviye</th><th data-s="ip">Sunucu · port</th><th data-s="uygulama">Uygulama (ERT)</th><th data-s="segment">Segment · kurum</th><th>Erişim</th>
+        <th data-s="anahtar">Anahtar</th><th>İmza</th><th data-s="bitis">Sertifika (CN · veren · bitiş)</th><th>Protokol</th><th>Anahtar değişimi</th><th>Nedenler</th>
+      </tr></thead>
+      <tbody id="tb"></tbody>
+    </table></div>
+    <div class="tools" style="margin-top:8px"><button id="daha" hidden>Daha fazla</button></div>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = n => n == null ? "" : Number(n).toLocaleString("tr-TR");
+const tarih = d => d ? new Date(d).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+const gun = d => d ? new Date(d).toLocaleDateString("tr-TR") : "";
+const SEV = { acil: "ACİL", yuksek: "YÜKSEK", plan: "PLANLA", pq: "PQ HİBRİT", bilinmiyor: "?" }, SIRA = { acil: 0, yuksek: 1, plan: 2, pq: 3, bilinmiyor: 4 };
+const st = { yetki: {}, satirlar: [], seg: [], limit: 500, acik: new Set(), sirala: null, yon: 1, kart: null };
+
+async function getJson(url, opt) {
+  const r = await fetch(url, opt);
+  const b = await r.json().catch(() => ({}));
+  if (r.status === 404 || r.status === 405) throw new Error("Sunucudaki DeltaFlow sürümünde kripto envanteri yok (DLL güncel değil).");
+  if (r.status === 403) throw new Error(b.error || "Kripto envanteri yetkiniz yok (DokuPanel).");
+  if (!r.ok) throw new Error(b.error || `HTTP ${r.status}`);
+  return b;
+}
+const kapsam = () => document.querySelector('input[name=kapsam]:checked').value;
+document.querySelectorAll('input[name=kapsam]').forEach(r => r.addEventListener("change", () => { $("#segKutu").hidden = kapsam() !== "segment"; $("#ipKutu").hidden = kapsam() !== "ip"; }));
+$("#ips").addEventListener("input", () => { const n = ($("#ips").value.match(/\b\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?\b/g) ?? []).length; $("#ipSay").textContent = n ? `${fmt(n)} IP / CIDR` : ""; });
+$("#segAra").addEventListener("keydown", e => {
+  if (e.key !== "Enter") return;
+  const v = $("#segAra").value.trim(); if (!v) return;
+  if (!st.seg.includes(v)) st.seg.push(v);
+  $("#segAra").value = ""; segCiz();
+});
+function segCiz() { $("#segChips").innerHTML = st.seg.map((s, i) => `<span>${esc(s)}<b data-i="${i}">×</b></span>`).join(""); }
+$("#segChips").addEventListener("click", e => { const b = e.target.closest("b[data-i]"); if (b) { st.seg.splice(+b.dataset.i, 1); segCiz(); } });
+
+// ---- tarama ----
+$("#basla").addEventListener("click", async () => {
+  const k = kapsam();
+  const govde = { kapsam: k, ipler: k === "ip" ? [$("#ips").value] : null, segmentler: k === "segment" ? st.seg : null };
+  if (k === "segment" && !st.seg.length) { alert("Segment ekleyin (yazıp Enter)."); return; }
+  try { await getJson("api/kripto/tara", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(govde) }); }
+  catch (e) { alert("Başlatılamadı: " + e.message); return; }
+  izle();
+});
+$("#durdur").addEventListener("click", () => fetch("api/kripto/durdur", { method: "POST" }));
+let izleT = null;
+async function izle() {
+  clearTimeout(izleT);
+  let d;
+  try { d = await getJson("api/kripto/durum"); } catch (e) { runCiz({ durum: "hata", hata: e.message }); return; }
+  runCiz(d);
+  if (d.calisiyor) { izleT = setTimeout(izle, 2000); return; }
+  if (d.durum === "bitti") { await kayitlarYukle(); await sonucYukle(""); }
+}
+function runCiz(d) {
+  const r = $("#run");
+  $("#basla").disabled = !!d.calisiyor; $("#durdur").hidden = !d.calisiyor;
+  if (!d || d.durum == null || (!d.calisiyor && d.durum === "bitti")) { r.hidden = true; return; }
+  r.hidden = false; r.classList.toggle("hata", d.durum === "hata");
+  const yuz = d.toplam ? Math.min(100, Math.round(d.okunan / d.toplam * 100)) : 0;
+  r.innerHTML = d.calisiyor
+    ? `<div><span class="spinner"></span> <b>${esc(d.asama)}</b> · ${esc(d.kapsam || "")} ${d.toplam ? `· ${fmt(d.okunan)} / ${fmt(d.toplam)} Nessus kaydı` : ""}</div>${d.toplam ? `<div class="bar"><i style="width:${yuz}%"></i></div>` : ""}`
+    : d.durum === "hata" ? `<div>Envanter çıkarılamadı: ${esc(d.hata)}</div>` : `<div>Tarama ${esc(d.durum)}.</div>`;
+}
+
+// ---- kayıtlar / sonuç ----
+async function kayitlarYukle() {
+  try {
+    const d = await getJson("api/kripto/kayitlar");
+    $("#kayit").innerHTML = `<option value="">(son)</option>` + (d.kayitlar ?? []).map(k => `<option value="${k.id}">${tarih(k.tarih)} · ${esc(k.kapsam)} · ${fmt(k.satir)} satır${k.kesik ? " · KESİK" : ""}</option>`).join("");
+    $("#kayitBilgi").textContent = d.hata ? d.hata : "";
+  } catch (e) { $("#kayitBilgi").textContent = e.message; }
+}
+$("#kayit").addEventListener("change", () => sonucYukle($("#kayit").value));
+async function sonucYukle(id) {
+  let d;
+  try { d = await getJson("api/kripto/sonuc" + (id ? "?kayit=" + id : "")); } catch (e) { $("#uyarilar").innerHTML = `<div class="uyari">${esc(e.message)}</div>`; return; }
+  if (d.yok) { $("#sonuc").hidden = true; $("#uyarilar").innerHTML = `<div class="sub">Henüz kripto envanteri çıkarılmadı — kapsam seçip "Envanteri çıkar"a basın.</div>`; return; }
+  st.satirlar = d.satirlar ?? []; st.kayit = d.kayit; st.acik.clear(); st.limit = 500;
+  $("#uyarilar").innerHTML = (d.kayit ? `<div class="sub">📁 ${esc(d.kayit.kapsam)} · ${tarih(d.kayit.tarih)}${d.kayit.kullanici ? " · " + esc(d.kayit.kullanici) : ""} · ${fmt(st.satirlar.length)} satır, ${fmt(new Set(st.satirlar.map(s => s.ip)).size)} sunucu${d.kayit.kesik ? ` · <span class="kirmizi">kesik</span>` : ""}</div>` : "")
+    + (d.uyarilar ?? []).map(u => `<div class="uyari">⚠ ${esc(u)}</div>`).join("");
+  const kurumlar = [...new Set(st.satirlar.map(s => s.kurum).filter(Boolean))].sort();
+  $("#fKurum").innerHTML = `<option value="">Kurum: hepsi</option>` + kurumlar.map(k => `<option>${esc(k)}</option>`).join("");
+  $("#sonuc").hidden = false;
+  ciz();
+}
+
+// ---- süzme / çizim ----
+const rsa = s => (s.anahtarAlg ?? "").includes("RSA");
+const KARTLAR = [
+  ["acil", "Acil", "bugün de zayıf", s => s.seviye === "acil"],
+  ["yuksek", "Yüksek", "ileri gizlilik yok / bitiyor", s => s.seviye === "yuksek"],
+  ["plan", "Planla", "klasik — PQC geçişine", s => s.seviye === "plan"],
+  ["pq", "PQ hibrit", "SSH mlkem / sntrup", s => s.seviye === "pq"],
+  ["bilinmiyor", "Bilinmiyor", "anahtar / şifre bilgisi yok", s => s.seviye === "bilinmiyor"],
+];
+const KARTLAR2 = [
+  ["k-rsa1024", "RSA < 2048", "", s => s.anahtarAlg === "RSA" && s.anahtarBit < 2048],
+  ["k-rsa2048", "RSA 2048", "bugün yeterli — PQC planına", s => s.anahtarAlg === "RSA" && s.anahtarBit === 2048],
+  ["k-rsa3072", "RSA ≥ 3072", "", s => s.anahtarAlg === "RSA" && s.anahtarBit >= 3072],
+  ["k-ec", "EC sertifika", "", s => s.anahtarAlg === "EC"],
+  ["k-fs", "İleri gizlilik yok", "RSA anahtar değişimi", s => s.rsaKex],
+  ["k-eski", "Eski protokol", "SSL / TLS 1.0 / 1.1", s => (s.surumler ?? []).some(v => v.startsWith("SSL") || v === "TLS 1.0" || v === "TLS 1.1")],
+  ["k-sha1", "SHA-1 / MD5 imza", "", s => /md5|md2|sha-?1(?![0-9])/i.test(s.imzaAlg ?? "")],
+  ["k-bitis", "Sertifika bitiyor", "dolmuş ya da ≤ 30 gün", s => s.bitis && new Date(s.bitis) < new Date(Date.now() + 30 * 864e5)],
+  ["k-internet", "İnternetten", "bu port erişiliyor", s => s.internet === "port"],
+];
+const kartFn = id => [...KARTLAR, ...KARTLAR2].find(k => k[0] === id)?.[3];
+function suz() {
+  const q = $("#ara").value.trim().toLowerCase(), sev = $("#fSev").value, tur = $("#fTur").value, an = $("#fAnahtar").value, er = $("#fErisim").value, ku = $("#fKurum").value;
+  const kf = st.kart ? kartFn(st.kart) : null;
+  let l = st.satirlar.filter(s => {
+    if (sev && s.seviye !== sev) return false;
+    if (tur && s.tur !== tur) return false;
+    if (ku && s.kurum !== ku) return false;
+    if (an === "rsa-" && !(s.anahtarAlg === "RSA" && s.anahtarBit < 2048)) return false;
+    if (an === "rsa2048" && !(s.anahtarAlg === "RSA" && s.anahtarBit === 2048)) return false;
+    if (an === "rsa+" && !(s.anahtarAlg === "RSA" && s.anahtarBit >= 3072)) return false;
+    if (an === "ec" && s.anahtarAlg !== "EC") return false;
+    if (an === "diger" && (s.anahtarAlg === "RSA" || s.anahtarAlg === "EC")) return false;
+    const dmz = s.dmzSinif === "DMZ" || s.nessusDmz === true;
+    if (er === "port" && s.internet !== "port") return false;
+    if (er === "sunucu" && !s.internet) return false;
+    if (er === "dmz" && !dmz) return false;
+    if (er === "ic" && (dmz || s.internet)) return false;
+    if (kf && !kf(s)) return false;
+    if (q && ![s.ip, s.port, s.sunucu, s.dns, s.uygulama, s.segment, s.kurum, s.konu, s.veren, s.anahtarAlg, s.imzaAlg, ...(s.kex ?? []), ...(s.sshKex ?? []), ...(s.sshAnahtar ?? []), ...(s.zayif ?? []), ...(s.nedenler ?? [])]
+      .some(x => String(x ?? "").toLowerCase().includes(q))) return false;
+    return true;
+  });
+  if (st.sirala) {
+    const k = st.sirala, y = st.yon;
+    const v = s => k === "seviye" ? SIRA[s.seviye] : k === "ip" ? s.ip.split(".").map(n => n.padStart(3, "0")).join(".") + ":" + String(s.port).padStart(5, "0")
+      : k === "anahtar" ? (s.anahtarAlg ?? "zz") + String(s.anahtarBit ?? 0).padStart(5, "0") : k === "bitis" ? (s.bitis ?? "9999") : String(s[k] ?? "").toLowerCase() || "￿";
+    l = [...l].sort((a, b) => (v(a) < v(b) ? -1 : v(a) > v(b) ? 1 : 0) * y);
+  }
+  return l;
+}
+function kartHtml(k, l) { const n = l.filter(k[3]).length; return `<div class="stat ${k[0]} ${st.kart === k[0] || $("#fSev").value === k[0] ? "on" : ""}" data-kart="${k[0]}"><b>${fmt(n)}</b><span>${esc(k[1])}</span>${k[2] ? `<small>${esc(k[2])}</small>` : ""}</div>`; }
+function ciz() {
+  const l = st.satirlar;
+  $("#stats").innerHTML = KARTLAR.map(k => kartHtml(k, l)).join("");
+  $("#stats2").innerHTML = KARTLAR2.map(k => kartHtml(k, l)).join("");
+  $("#xlsx").hidden = st.yetki.disari === false;
+  const v = suz();
+  $("#say").textContent = `${fmt(v.length)} / ${fmt(l.length)} satır`;
+  $("#tb").innerHTML = v.slice(0, st.limit).map(satir).join("") || `<tr><td colspan="11" class="muted" style="padding:30px;text-align:center">Kayıt yok.</td></tr>`;
+  $("#daha").hidden = v.length <= st.limit; $("#daha").textContent = `Daha fazla (${fmt(v.length - st.limit)} satır kaldı)`;
+  document.querySelectorAll("th[data-s]").forEach(th => th.textContent = th.textContent.replace(/ [▲▼]$/, "") + (st.sirala === th.dataset.s ? (st.yon > 0 ? " ▲" : " ▼") : ""));
+}
+function anahtarHtml(s) {
+  if (!s.anahtarAlg) return `<span class="muted">—</span>`;
+  const zayif = s.anahtarAlg === "RSA" && s.anahtarBit < 2048 || (s.anahtarAlg.includes("DSA") && !s.anahtarAlg.includes("ECDSA"));
+  return `<span class="${zayif ? "kirmizi" : ""}">${esc(s.anahtarAlg)}${s.anahtarBit ? " " + s.anahtarBit : ""}</span>`;
+}
+function bitisHtml(s) {
+  if (!s.bitis) return "";
+  const d = new Date(s.bitis), kalan = (d - Date.now()) / 864e5;
+  return `<span class="${kalan < 0 ? "kirmizi" : kalan < 30 ? "turuncu" : "muted"}">${gun(s.bitis)}${kalan < 0 ? " · dolmuş" : kalan < 30 ? ` · ${Math.floor(kalan)} gün` : ""}</span>`;
+}
+function protokolHtml(s) {
+  if (s.tur === "SSH") return `<span class="r">SSH</span>`;
+  return (s.surumler ?? []).map(v => `<span class="r ${v.startsWith("SSL") || v === "TLS 1.0" || v === "TLS 1.1" ? "k" : v === "TLS 1.3" ? "i" : ""}">${esc(v)}</span>`).join("") || `<span class="muted">—</span>`;
+}
+function kexHtml(s) {
+  if (s.tur === "SSH") return (s.pqKex ? `<span class="r p">PQ hibrit</span>` : "") + `<span class="small muted">${esc((s.sshKex ?? []).slice(0, 3).join(", "))}${(s.sshKex ?? []).length > 3 ? " …" : ""}</span>`;
+  if (s.ileriGizlilik == null) return `<span class="muted small">şifre listesi yok</span>`;
+  return (s.rsaKex ? `<span class="r k" title="RSA anahtar değişimi: ileri gizlilik yok">RSA (FS yok)</span>` : "") + (s.kex ?? []).filter(k => k !== "RSA").map(k => `<span class="r i">${esc(k)}</span>`).join("");
+}
+function erisimHtml(s) {
+  return (s.internet === "port" ? `<span class="r k" title="Bu IP:port internetten erişiliyor (DF_DIS_ERISIM)">🌐 internet</span>` : s.internet === "sunucu" ? `<span class="r u" title="Bu sunucunun başka bir portu internetten erişiliyor">🌐 sunucu</span>` : "")
+    + (s.dmzSinif ? `<span class="r ${s.dmzSinif === "DMZ" ? "u" : "k"}">${esc(s.dmzSinif)}</span>` : "")
+    + (s.nessusDmz ? `<span class="r" title="Nessus DMZ asset'inde">Nessus DMZ</span>` : "");
+}
+function satir(s, i) {
+  const anah = `${s.ip}:${s.port}`, ac = st.acik.has(anah);
+  const ned = (s.nedenler ?? []);
+  return `<tr class="s ${ac ? "ac" : ""}" data-k="${esc(anah)}">
+    <td><span class="sv ${s.seviye}">${SEV[s.seviye] ?? esc(s.seviye)}</span></td>
+    <td><span class="mono"><b>${esc(s.ip)}</b>:${esc(s.port)}</span><div class="small muted">${esc(s.sunucu ?? "")}</div></td>
+    <td>${esc(s.uygulama ?? "")}</td>
+    <td>${esc(s.segment ?? "")}<div class="small muted">${esc([s.kurum, s.vlan ? "VLAN " + s.vlan : null].filter(Boolean).join(" · "))}</div></td>
+    <td>${erisimHtml(s)}</td>
+    <td>${anahtarHtml(s)}</td>
+    <td class="small ${/md5|md2|sha-?1(?![0-9])/i.test(s.imzaAlg ?? "") ? "kirmizi" : ""}">${esc(s.imzaAlg ?? "")}</td>
+    <td class="small">${esc(s.konu ?? "")}${s.kendindenImzali ? ` <span class="r u">kendinden imzalı</span>` : ""}<div class="muted">${esc(s.veren ?? "")}</div>${bitisHtml(s)}</td>
+    <td>${protokolHtml(s)}</td>
+    <td>${kexHtml(s)}</td>
+    <td class="small"><ul class="ned">${ned.slice(0, ac ? 99 : 2).map(n => `<li>${esc(n)}</li>`).join("")}${!ac && ned.length > 2 ? `<li class="muted">+${ned.length - 2} …</li>` : ""}</ul></td></tr>`
+    + (ac ? `<tr><td colspan="11"><div class="detay">
+      <div><h4>Sunucu</h4>${esc(s.sunucu ?? "")} ${s.dns && s.dns !== s.sunucu ? `· DNS ${esc(s.dns)}` : ""}<br>son görülme (Nessus): ${esc(s.son ?? "")}<br><a href="./?ip=${encodeURIComponent(s.ip)}" target="_blank" rel="noopener">IP topolojisini aç ↗</a></div>
+      ${s.tur !== "SSH" ? `<div><h4>Şifre takımları</h4>${s.sifreler ? `${fmt(s.sifreler)} takım · anahtar değişimi: ${esc((s.kex ?? []).join(", "))}` : "Nessus şifre listesi (21643) yok"}</div>` : ""}
+      ${s.tur === "SSH" ? `<div><h4>SSH kex</h4>${esc((s.sshKex ?? []).join(", ")) || "—"}</div><div><h4>SSH host anahtarı</h4>${esc((s.sshAnahtar ?? []).join(", ")) || "—"}</div><div><h4>SSH şifreleri</h4>${esc((s.sshSifre ?? []).join(", ")) || "—"}</div>` : ""}
+      <div><h4>Zayıf algoritmalar</h4>${(s.zayif ?? []).length ? `<span class="kirmizi">${esc(s.zayif.join(", "))}</span>` : "—"}</div>
+      <div><h4>Nessus bulguları</h4>${esc((s.bulgular ?? []).join(" · ")) || "—"}</div>
+    </div></td></tr>` : "");
+}
+["#ara", "#fSev", "#fTur", "#fAnahtar", "#fErisim", "#fKurum"].forEach(s => $(s).addEventListener("input", () => { st.limit = 500; ciz(); }));
+$("#daha").addEventListener("click", () => { st.limit += 1000; ciz(); });
+$("#sonuc").addEventListener("click", e => {
+  const k = e.target.closest("[data-kart]");
+  if (k) {
+    const id = k.dataset.kart;
+    if (KARTLAR.some(x => x[0] === id)) $("#fSev").value = $("#fSev").value === id ? "" : id;
+    else st.kart = st.kart === id ? null : id;
+    st.limit = 500; ciz(); return;
+  }
+  const th = e.target.closest("th[data-s]");
+  if (th) { if (st.sirala === th.dataset.s) st.yon = -st.yon; else { st.sirala = th.dataset.s; st.yon = 1; } ciz(); return; }
+  if (e.target.closest("a")) return;
+  const tr = e.target.closest("tr.s");
+  if (tr) { const a = tr.dataset.k; st.acik.has(a) ? st.acik.delete(a) : st.acik.add(a); ciz(); }
+});
+$("#xlsx").addEventListener("click", () => { location.href = "api/kripto/excel" + (st.kayit?.id ? "?kayit=" + st.kayit.id : ""); });
+
+// ---- açılış ----
+async function acilis() {
+  const me = await fetch("api/me").then(r => r.ok ? r.json() : null).catch(() => null);
+  if (me?.name) $("#me").textContent = "👤 " + me.name;
+  st.yetki = me?.yetki || {};
+  if (st.yetki.kripto === false) {
+    document.querySelectorAll("main input, main select, main textarea, main button").forEach(x => x.disabled = true);
+    $("#formPanel").insertAdjacentHTML("afterbegin", `<div class="kirmizi" style="padding-bottom:10px">🔒 Kripto envanteri yetkiniz yok${me?.name ? " (" + esc(me.name) + ")" : ""} — Yetki DokuPanel'den verilir.</div>`);
+    return;
+  }
+  getJson("api/kripto/segmentler").then(b => {
+    $("#segListe").innerHTML = (b.segmentler ?? []).map(s => `<option value="${esc(s.ad)}">${esc((s.cidrler ?? []).slice(0, 3).join(", "))} · ${fmt(s.sunucu)} sunucu</option>`).join("");
+    $("#dmzAd").textContent = b.dmzAsset ? `(${b.dmzAsset})` : "(Zafiyet:DmzAsset tanımlı değil)";
+  }).catch(() => {});
+  await kayitlarYukle();
+  const d = await getJson("api/kripto/durum").catch(() => null);
+  if (d?.calisiyor) izle();
+  await sonucYukle("");
+}
+acilis();
+</script>
+</body>
+</html>

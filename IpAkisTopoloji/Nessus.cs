@@ -381,6 +381,47 @@ sealed class NessusService(IConfiguration cfg, IHttpClientFactory factory, ILogg
     }
     public string[] RepoListesi => Repolar;
 
+    // Kripto envanteri (Kripto.cs): verilen plugin'lerin ham çıktıları. Kapsam: IP / CIDR listesi (100'erli), asset ya da (ikisi de yoksa) tüm repo
+    // (Nessus:Repolar). Son görülme `gun`; sayfa başına Nessus:SayfaBoyutu, kapsam başına en çok maxSayfa sayfa (aşılırsa Kesik).
+    public record NessusKayit(string Ip, string? Dns, string? Netbios, string PluginId, string PluginAd, string Port, string Protokol, string Metin, long Son);
+    public async Task<(List<NessusKayit> L, bool Kesik)> PluginKayitlariAsync(IReadOnlyCollection<int> pluginler, IReadOnlyCollection<string>? ipler, string? assetId,
+        int gun, int maxSayfa, Action<int, long>? ilerleme, CancellationToken ct)
+    {
+        if (!Acik) throw new InvalidOperationException("Nessus tanımlı değil (Nessus:BaseUrl).");
+        var l = new List<NessusKayit>();
+        bool kesik = false;
+        int sayfa = Math.Clamp(cfg.GetValue("Nessus:SayfaBoyutu", 2000), 100, 10000), okunan = 0;
+        var kapsamlar = ipler is { Count: > 0 } ? ipler.Chunk(100).Select(c => (JsonNode?)IpFiltre(c)).ToList()
+            : assetId != null ? [AssetFiltre(assetId)] : new List<JsonNode?> { null };
+        foreach (var kapsam in kapsamlar)
+            for (int i = 0, bas = 0; ; i++, bas += sayfa)
+            {
+                if (i >= maxSayfa) { kesik = true; break; }
+                var filtre = new JsonArray { new JsonObject { ["filterName"] = "pluginID", ["operator"] = "=", ["value"] = string.Join(",", pluginler) } };
+                if (kapsam != null) filtre.Add(kapsam.DeepClone());
+                else if (Repolar.Length > 0)
+                    filtre.Add(new JsonObject { ["filterName"] = "repository", ["operator"] = "=", ["value"] = new JsonArray(Repolar.Select(r => (JsonNode)new JsonObject { ["id"] = r }).ToArray()) });
+                if (gun > 0) filtre.Add(new JsonObject { ["filterName"] = "lastSeen", ["operator"] = "=", ["value"] = $"0:{gun}" });
+                var govde = new JsonObject
+                {
+                    ["type"] = "vuln", ["sourceType"] = "cumulative",
+                    ["query"] = new JsonObject { ["type"] = "vuln", ["tool"] = "vulndetails", ["startOffset"] = bas, ["endOffset"] = bas + sayfa, ["filters"] = filtre }
+                };
+                var r = (await GonderAsync(Istek(HttpMethod.Post, "/rest/analysis", govde), ct))["response"];
+                var res = r?["results"]?.AsArray().OfType<JsonNode>().ToList() ?? [];
+                foreach (var x in res)
+                    if (S(x, "ip") is { Length: > 0 } ip)
+                        l.Add(new NessusKayit(ip, S(x, "dnsName") is { Length: > 0 } d ? d : null, S(x, "netbiosName") is { Length: > 0 } nb ? nb : null,
+                            S(x, "pluginID") ?? "", S(x, "pluginName") ?? "", S(x, "port") ?? "0", (S(x, "protocol") ?? "tcp").ToLowerInvariant(), Cikti(x),
+                            long.TryParse(S(x, "lastSeen"), out long u) ? u : 0));
+                okunan += res.Count;
+                long.TryParse(r?["totalRecords"]?.ToString(), out long top);
+                ilerleme?.Invoke(okunan, top);
+                if (top == 0 || bas + sayfa >= top || res.Count == 0) break;
+            }
+        return (l, kesik);
+    }
+
     // CVE numarasına göre bulgular (plugin yayımlanmamışsa boş)
     public async Task<(List<NessusBulgu> L, bool Kesik)> CveAsync(string cve, CancellationToken ct, IReadOnlyCollection<string>? ips = null, string? assetId = null)
     {

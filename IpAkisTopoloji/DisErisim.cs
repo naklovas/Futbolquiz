@@ -74,6 +74,17 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
         finally { _dmzKilit.Release(); }
     }
 
+    // Kripto envanteri (Kripto.cs) için: Nessus DMZ asset'inde mi (asset tanımsız / okunamadıysa null + neden) ve internetten erişilen IP:port'lar (DF_DIS_ERISIM)
+    internal async Task<(Func<string, bool>? Icerir, string? Hata)> DmzIcerirAsync(CancellationToken ct)
+    {
+        var (a, h) = await DmzAsync(ct);
+        if (a == null) return (null, h);
+        var repo = DmzRepolar;
+        return (ip => a.Icerir(ip, null, repo), null);
+    }
+    internal async Task<HashSet<string>> DisErisilenlerAsync(CancellationToken ct) =>
+        (await OkuAsync($"SELECT IP, PORT FROM {TAna}", r => $"{Convert.ToString(r.GetValue(0))}:{Convert.ToInt32(r.GetValue(1))}", ct)).ToHashSet();
+
     IConfigurationSection D => cfg.GetSection("DisErisim");
     string Tablo(string ad, string v)
     {

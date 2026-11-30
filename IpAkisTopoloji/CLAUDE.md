@@ -58,6 +58,7 @@ topoloji çizer ve şirket içi AI'a etki analizi yaptırır. Canlıda IIS'te, W
 | `DisErisimInceleme.cs` | Dış erişim inceleme (`wwwroot/disinceleme.html`): incelemeye taşı, biriken notlar / durum / AI yorumları / görüşmeler (DF_DIS_ERISIM_INCELEME*) |
 | `DisErisimAi.cs` | İnternetten erişilenler · AI yorumu: exe'leri toplu (olası yanlış alarm mı) ve tek servis değerlendirmesi, mevcut `Ai:Url` bağlantısıyla |
 | `../DisErisimServisi/` | AYRI Windows servisi (repo kökünde): her gece önceki günün firewall + Carbon Black verisinden internetten erişilen iç servisleri DF_DIS_ERISIM*'e yazar |
+| `Kripto.cs` | Kripto envanteri (`wwwroot/kripto.html`): Nessus sertifika (10863) / şifre takımı (21643) / SSH (70657) / TLS sürümü sonuçlarından sunucu × port anahtar, imza, ileri gizlilik, PQC önceliği (DF_KRIPTO_ENVANTER) |
 | `Yetki.cs` | İşlem + sayfa yetkileri (yazma, topoloji, dışa aktarma, toplu tahmin, TLS, fiziksel, açıklık taraması, erişim, işlev, etiket, eksik, imza, segment) — DokuPanel site kayıtları |
 | `AuthHelper.cs` | Kullanıcının verdiği DokuPanel yetki helper'ı (namespace `AppRel`), anahtar config'den |
 
@@ -1582,3 +1583,24 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
 - Carbon Black'e Splunk yerine doğrudan API ile bağlanmak (kullanıcı API bilgisini verirse).
 - Sistem portu listesini tamamen appsettings'e taşımak (kullanıcıya soruldu, cevap bekleniyor).
 - Projeyi `Futbolquiz` yerine kendi reposuna taşımak.
+
+## Kripto envanteri (`Kripto.cs`, `wwwroot/kripto.html`, `sql/kripto_envanter.sql`)
+Kullanıcı: "RSA açıklığı çıktı, 2048 çözüldü deniyor" (Kasım 2026 söylentisi; doğrulanmış kırılma yok, 896 bit rekor, kuantum tahminleri) → "elimizdekilerle envanteri çıkar mı" →
+"ayrı sayfa olsun". YENİ TARAMA YOK: `NessusService.PluginKayitlariAsync(pluginler, ipler|CIDR, assetId, gun, maxSayfa, ilerleme)` (Tenable.sc vulndetails, pluginID süzgeci;
+kapsam yoksa Nessus:Repolar; IP / CIDR 100'erli; lastSeen `Kripto:NessusGun` = Zafiyet:NessusGun 90) → `KriptoService` (tek arka plan işi): `Kripto:Pluginler` varsayılan 10863 (sertifika:
+Subject / Issuer CN, Signature Algorithm, Not Valid After, Public Key Info Algorithm + Key Length → RSA / EC / DSA / Ed25519, kendinden imzalı = konu == veren ya da 57582), 21643
+(şifre takımları; satır biçimleri "Ad 0xC0, 0x27 KEX Auth Enc MAC" ve eski "Kx= Au= Enc= Mac="; SSL Version başlığı → sürüm; KEX RSA = ileri gizlilik yok (`RsaKex`), ECDH → ECDHE,
+DH → DHE, TLS 1.3 "-" → "ECDHE (TLS 1.3)"; Low / Medium strength ya da RC4 / DES / 3DES / NULL / EXPORT / anon → `Zayif`), 70657 (SSH "options for kex_algorithms / server_host_key_algorithms /
+encryption…" bölümleri; mlkem / sntrup / kyber → `PqKex`; group1-sha1, ssh-dss, arcfour, *-cbc, 3des, hmac-md5 → zayıf; group14-sha1 / gex-sha1 / ssh-rsa → not), 56984 / 20007 /
+104743 / 121010 / 157288 / 136318 / 138330 (sürümler), bulgu adları 69551 / 35291 / 57582 / 51192 / 15901 / 42873 / 65821 / 31705 / 26928. Satır = IP × port × protokol (port 0 atılır).
+Zenginleştirme: ERT `env.Match(ip, port)` uygulama (IP düzeyi eşleşmede "(IP)"), UNIXNAME, segment / VLAN / Domain, `KurumBilgi.Of`, `DisErisimService.Sinifla` (DMZ / CORE / TEST),
+`DmzIcerirAsync` (Nessus DMZ asset'i), `DisErisilenlerAsync` (DF_DIS_ERISIM IP:port → internet "port" | "sunucu"). SEVİYE (`Seviyele`): acil = RSA < 2048, DSA, MD5 / SHA-1 imza, SSL /
+TLS 1.0 / 1.1, zayıf algoritma, süresi dolmuş, acil Nessus bulgusu; yuksek = RSA anahtar değişimi ya da sertifika ≤ 30 gün; pq = SSH hibrit kex; plan = klasik (RSA ve EC ikisi de
+kuantuma dayanıksız); bilinmiyor. Sıra: seviye → internetten erişilen önce → IP / port. Kayıt DF_KRIPTO_ENVANTER (ID, KAPSAM, TARIH, KULLANICI, SATIR, KESIK, SONUC gzip JSON
+{uyarilar, satirlar}; son `Kripto:KayitSayisi`=10; tablo yoksa yalnız bellekte + uyarı); kayıttan okununca seviye bugüne göre yeniden hesaplanır (bitiş). Uçlar (yetki `Kripto`,
+Topoloji'ye düşer): POST /api/kripto/tara {kapsam tum | dmz | segment | ip, ipler, segmentler}, POST /durdur, GET /durum, GET /sonuc?kayit= (yoksa bellekteki biten iş, o da yoksa son
+kayıt), GET /kayitlar, GET /segmentler, GET /excel?kayit= (Disari; Özet, Envanter, Acil ve yüksek). Sayfa: kapsam radyoları (segment çipleri datalist'ten, IP / CIDR metinden), ilerleme,
+kayıtlı envanter seçici, "neyi göstermez" açıklaması (taranmayan port, kod imzalama / HSM / TDE / VPN / iç PKI, istemci sertifikaları, TLS PQ hibrit grubu Nessus'ta görünmez),
+seviye kartları + RSA < 2048 / 2048 / ≥ 3072 / EC / ileri gizlilik yok / eski protokol / SHA-1 imza / bitiyor / internetten kartları (tıkla süz), arama + seviye / tür / anahtar /
+erişim / kurum süzgeçleri, sıralanabilir başlıklar, satıra tıkla → ayrıntı (şifre takımları, SSH algoritmaları, zayıflar, bulgular, IP topolojisi). topoloji.html sekme çubuğunda
+"Kripto envanteri ↗". Sahte Tenable (gerçekçi 10863 / 21643 / 70657 çıktıları) + Playwright ile denendi; canlı Nessus çıktı biçimi (özellikle 21643 kolonları) teyit edilmedi.
