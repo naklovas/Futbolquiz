@@ -22,6 +22,7 @@ sealed partial class DisErisimService
     string TInceleme => Tablo("Inceleme", "dbo.DF_DIS_ERISIM_INCELEME");
     string TOlay => Tablo("IncelemeOlay", "dbo.DF_DIS_ERISIM_INCELEME_OLAY");
     string TOnay => Tablo("Onay", "dbo.DF_DIS_ERISIM_ONAY");
+    string TDislama => Tablo("Dislama", "dbo.DF_DIS_ERISIM_DISLAMA");
     const string EkBetik = "sql/dis_erisim_inceleme.sql";
 
     // İnceleme / risk tabloları için okuma-yazma (tablo yoksa betik adıyla hata)
@@ -76,16 +77,19 @@ sealed partial class DisErisimService
         }
         _ = Task.Run(async () =>
         {
+            await IslemYazAsync(baslatan, "risk-baslat", "tum", hepsi ? "tüm satırlar yeniden değerlendirilecek" : "yeni / değişen satırlar");
             try
             {
                 string m = await RiskTaraAsync(hepsi, CancellationToken.None);
                 lock (_riskKilit) { _riskIs.Calisiyor = false; _riskIs.Bitis = DateTime.Now; _riskIs.Mesaj = m; }
+                await IslemYazAsync(baslatan, "risk-bitti", "tum", m);
                 log.LogInformation("Dış erişim AI risk taraması bitti ({Kim}): {M}", baslatan, m);
             }
             catch (Exception ex)
             {
                 log.LogWarning(ex, "Dış erişim AI risk taraması başarısız ({Kim})", baslatan);
                 lock (_riskKilit) { _riskIs.Calisiyor = false; _riskIs.Bitis = DateTime.Now; _riskIs.Hata = ex.Message; }
+                await IslemYazAsync(baslatan, "risk-bitti", "tum", "HATA: " + ex.Message);
             }
         });
         return true;
@@ -114,7 +118,8 @@ sealed partial class DisErisimService
     }
     static string Imza(string satir) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(satir)))[..32];
 
-    const string RiskYonerge = """
+    static string RiskYonerge => RiskYonergeHam.Replace("{KANIT}", KanitKurallariMetin);
+    const string RiskYonergeHam = """
         Sen bir kurumsal ağ güvenliği uzmanısın (bankacılık). Aşağıdaki her satır, KAYNAĞI İNTERNET (public IP) olan bağlantılar almış bir iç servistir (IP:port).
         DMZ KARARI SATIRDAKİ "DMZ" ALANINA GÖREDİR: EPG adında DMZ geçen (en net), domain'inde "host" / "acc" geçen ya da 172.16 / 172.22 aralığındaki
         segmentler DMZ'dir; Nessus DMZ asset'i eksik olabilir, Nessus "hayır" dese de satır "DMZ EVET" ise DMZ kabul et. CORE ve TEST domainleri iç ağdır: buradaki bir servise internetten erişim CİDDİ RİSKTİR — en az "yuksek",
@@ -132,6 +137,7 @@ sealed partial class DisErisimService
         talebidir — kaynağı DIŞ / İNTERNET ise erişim bilinçli açılmıştır (risk düşer, gerekçede talep no yaz; yine de DMZ dışı / core / test ise belirt). Kaynağı iç
         ise internetten erişimi AÇIKLAMAZ. B) başka port için talep bu servisi açıklamaz. C) sunucu KAYNAK olan talepler bu sunucunun başka yere erişimidir; internetten
         GELEN erişimi ASLA açıklamaz, onaylı sayma. Firewall'da izinli dış erişim olup SM'de bu porta dış kaynaklı talep YOKSA bu açıklanamayan bir açıklıktır: risk artar.
+        {KANIT}
         Bilmediğin bilgiyi uydurma; gerekçede satırdaki somut bilgiye dayan. Yalnız JSON dizisi döndür, başka metin yazma:
         [{"servis":"<ip:port aynen>","seviye":"kritik|yuksek|orta|dusuk","puan":<0-100>,"gerekce":"<en çok 2 cümle, Türkçe>","oneri":"<en çok 1 cümle: ne yapılmalı>"}]
 
@@ -151,7 +157,7 @@ sealed partial class DisErisimService
         // Kullanıcı (30.11.2026): yalnız Carbon Black'te görülen (firewall'da izinli karşılığı olmayan) servisler DOĞRULANMAMIŞ — Zscaler (zsatunnel) yakalaması,
         // UDP / DNS cevabı gibi yanlış "gelen" kayıtları; AI risk taramasına girmez (DisErisim:RiskYalnizCb=true ile girer).
         bool yalnizCb = D.GetValue("RiskYalnizCb", false);
-        var adayX = l.Servisler.Where(x => x.Son >= sinir && (yalnizCb || YalnizCb(x) == false)).ToList();
+        var adayX = l.Servisler.Where(x => x.Son >= sinir && x.Dislama == null && (yalnizCb || YalnizCb(x) == false)).ToList();   // dışlananlar (disdislama.html) sorulmaz
         // SM talepleri (IP'nin rolüne göre özet) satıra ve imzaya girer: yeni talep açılınca satır yeniden değerlendirilir. DisErisim:SmKaniti=false ile kapanır.
         lock (_riskKilit) _riskIs.Mesaj = $"SM erişim talepleri okunuyor ({adayX.Select(x => x.Ip).Distinct().Count()} IP)";
         var sm = D.GetValue("SmKaniti", true) ? await SmTalepleriAsync(adayX.Select(x => x.Ip).ToList(), ct) : new();

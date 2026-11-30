@@ -67,3 +67,35 @@ CREATE TABLE dbo.DF_DIS_ERISIM_ONAY (
     KALDIRMA        DATETIME2(0)   NULL
 );
 GO
+
+-- Dışlamalar (wwwroot/disdislama.html): segment ya da IP / CIDR. Dışlanan servisler listede varsayılan gizli, alarm bandına ve AI'a (risk taraması, görüşme,
+-- exe yorumu) girmez; veri silinmez. Geri alınınca AKTIF = 0 (geçmiş kalır).
+IF OBJECT_ID('dbo.DF_DIS_ERISIM_DISLAMA') IS NULL
+CREATE TABLE dbo.DF_DIS_ERISIM_DISLAMA (
+    ID              INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_DF_DIS_ERISIM_DISLAMA PRIMARY KEY,
+    TUR             VARCHAR(10)    NOT NULL,   -- segment | ip (IP ya da CIDR)
+    ANAHTAR         NVARCHAR(200)  NOT NULL,
+    NOT_METNI       NVARCHAR(1000) NULL,
+    KULLANICI       NVARCHAR(200)  NULL,
+    TARIH           DATETIME2(0)   NOT NULL DEFAULT SYSDATETIME(),
+    AKTIF           BIT            NOT NULL DEFAULT 1,
+    KALDIRAN        NVARCHAR(200)  NULL,
+    KALDIRMA        DATETIME2(0)   NULL
+);
+GO
+
+-- İşlem geçmişi (kim ne yaptı): incelemeye taşıma, durum / not, "sorun yok", dışlama, AI risk taraması (başlatan, bitiş), Excel. Gece taramaları ayrıca
+-- DF_DIS_ERISIM_CALISMA'da. Sayfada "İşlem geçmişi" sekmesi ve servis panelinde "Bu servisin geçmişi".
+IF OBJECT_ID('dbo.DF_DIS_ERISIM_ISLEM') IS NULL
+CREATE TABLE dbo.DF_DIS_ERISIM_ISLEM (
+    ID              BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_DF_DIS_ERISIM_ISLEM PRIMARY KEY,
+    TARIH           DATETIME2(0)   NOT NULL DEFAULT SYSDATETIME(),
+    KULLANICI       NVARCHAR(200)  NULL,
+    ISLEM           VARCHAR(40)    NOT NULL,   -- inceleme-tasi | inceleme-durum | inceleme-not | inceleme-gorusme | sorunyok-ekle | sorunyok-kaldir | dislama-ekle | dislama-kaldir | risk-baslat | risk-bitti | excel
+    HEDEF           NVARCHAR(200)  NULL,       -- ip:port | segment:<ad> | ip:<ip/cidr> | tum
+    DETAY           NVARCHAR(2000) NULL
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_DF_DIS_ERISIM_ISLEM')
+    CREATE INDEX IX_DF_DIS_ERISIM_ISLEM ON dbo.DF_DIS_ERISIM_ISLEM (TARIH DESC);
+GO

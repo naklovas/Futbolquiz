@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeltaFlow · dış erişim kullanım kılavuzu</title>
+<link rel="icon" href="deltaflow.svg">
+<script>
+  try { const t = localStorage.getItem("deltaflow.theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}
+</script>
+<!-- "İnternetten erişilen servisler" (diserisim.html) için kısa kullanım kılavuzu; statik sayfa. -->
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --text: #1d2330; --muted: #677084; --line: #dde1e8;
+    --in: #2f6fd6; --in-soft: #e5eefc; --ok: #2e8b57; --err: #c8353a; --warn: #b7791f; --yeni: #6b3fa0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14171d; --panel: #1c2028; --text: #e4e7ec; --muted: #9098a8; --line: #2d333e;
+      --in: #6ea0f0; --in-soft: #1f2d45; --ok: #5cc28a; --err: #ef6b6f; --warn: #e0b050; --yeni: #b48ce6;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14171d; --panel: #1c2028; --text: #e4e7ec; --muted: #9098a8; --line: #2d333e;
+    --in: #6ea0f0; --in-soft: #1f2d45; --ok: #5cc28a; --err: #ef6b6f; --warn: #e0b050; --yeni: #b48ce6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  header img { width: 30px; height: 30px; }
+  header h1 { margin: 0; font-size: 17px; }
+  header > div:nth-child(2) { min-width: 0; flex: 1 1 400px; }
+  header .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header a { color: var(--muted); text-decoration: none; font-size: 13px; }
+  header a:hover { color: var(--in); }
+  #me { font-size: 12.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; }
+    main { padding: 16px 16px 40px; max-width: 980px; margin: 0 auto; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 20px; margin-bottom: 14px; }
+  h2 { font-size: 16px; margin: 0 0 8px; } h3 { font-size: 14px; margin: 12px 0 4px; }
+  p, li { line-height: 1.55; } ul, ol { padding-left: 22px; margin: 6px 0; }
+  .sub { color: var(--muted); font-size: 12.5px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; margin: 6px 0; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; }
+  .r { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 6px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .r.fw { color: var(--warn); border-color: var(--warn); } .r.cb { color: var(--in); border-color: var(--in); } .r.d { border-style: dashed; } .r.v { color: var(--yeni); border-color: var(--yeni); }
+  .not { border-left: 3px solid var(--warn); padding: 4px 10px; background: var(--bg); }
+  nav a { margin-right: 12px; font-size: 13px; }
+  code { font-family: Consolas, ui-monospace, monospace; font-size: 12.5px; }
+</style>
+</head>
+<body>
+<header>
+  <img src="deltaflow.svg" alt="">
+  <div><h1>İnternetten erişilen servisler · kullanım kılavuzu</h1>
+    <div class="sub">Ekran ne gösterir, bir kayıt nasıl incelenir, nasıl karar verilir ve kaydedilir</div></div>
+  <a href="diserisim.html">← Sayfaya dön</a>
+  <a href="disdislama.html">🚫 Dışlamalar</a>
+</header>
+<main>
+<nav class="sub" style="margin-bottom:10px">
+  <a href="#ne">Ne gösterir</a><a href="#ekran">Ekran</a><a href="#rozet">Rozetler</a><a href="#incele">Bir kaydı incelemek</a><a href="#karar">Karar ve işaretleme</a>
+  <a href="#yanlis">Yanlış alarmlar</a><a href="#ai">AI</a><a href="#gecmis">İşlem geçmişi</a><a href="#sss">SSS</a>
+</nav>
+
+<section id="ne">
+  <h2>1. Bu sayfa ne gösterir?</h2>
+  <p>Kaynağı <b>internet</b> (genel IP), hedefi <b>iç ağdaki bir servis</b> (IP:port) olan erişimleri listeler. Her gece (varsayılan 02:30) ayrı bir Windows servisi
+    (<b>DisErisimServisi</b>) bir önceki günün verisini tarar ve kaydeder; sayfa bu kayıtları gösterir, kendisi tarama yapmaz.</p>
+  <ul>
+    <li><b>Firewall (Palo Alto):</b> dışarıdan başlatılmış ve <b>izin verilmiş</b> oturumlar. Erişimin asıl kanıtı budur. Engellenenler ayrı sekmede yalnız sayı olarak tutulur.</li>
+    <li><b>Carbon Black:</b> sunucudaki ajanın "dışarıdan gelen bağlantı" kaydı; portu hangi programın (exe) kabul ettiğini söyler. Tek başına kanıt sayılmaz (bkz. yanlış alarmlar).</li>
+    <li><b>"Dış" sayılmayanlar:</b> özel aralıklar (10.x, 172.16–31.x, 192.168.x, 100.64/10, 169.254…), IPv6 ve kurumun kendi genel IP blokları (segment tablosu + <code>IcAglar</code> ayarı).</li>
+  </ul>
+</section>
+
+<section id="ekran">
+  <h2>2. Ekranın bölümleri</h2>
+  <ul>
+    <li><b>Üst bant:</b> son taranan gün, gece taramasının durumu, Nessus DMZ bilgisi.</li>
+    <li><b>Alarm bandı:</b> AI'ın <b>kritik</b> (istenirse <b>yüksek</b>) bulduğu servisler, <b>segment segment</b> gruplu. Grubu açıp kapatabilir, segment ya da sunucu için
+      "✔ sorun yok" diyebilirsiniz.</li>
+    <li><b>Kartlar:</b> tıklayınca listeyi süzer: tüm servisler, son gün, yeni, core / test, DMZ dışı, ERT'de olmayan, <b>VIP</b>, <b>doğrulanmamış (yalnız CB)</b>…</li>
+    <li><b>Sekmeler:</b> İnternetten erişilenler · Yalnız engellenen (yoklanan) · Dış IP ara · Çalışmalar (gece taramaları) · 📜 İşlem geçmişi.</li>
+    <li><b>Süzgeçler:</b> arama, son görülme, kaynak (firewall / CB / firewall kanıtlı / doğrulanmamış), VIP, domain, DMZ, Nessus DMZ, AI risk, AI exe yorumu, yalnız yeni,
+      ERT'de yok, dışlananları göster.</li>
+    <li><b>Altta AI çubuğu:</b> ekrandaki liste hakkında soru sorabilirsiniz; bir servis açıkken görüşme o servisin panelinde sürer.</li>
+  </ul>
+</section>
+
+<section id="rozet">
+  <h2>3. Rozetler ne demek?</h2>
+  <table>
+    <tr><th>Rozet</th><th>Anlamı</th></tr>
+    <tr><td><span class="r fw">firewall</span></td><td>Firewall dışarıdan bu servise izin verdi. Erişim gerçek.</td></tr>
+    <tr><td><span class="r cb">Carbon Black</span></td><td>Sunucudaki ajan dışarıdan bağlantı gördü; hangi programın dinlediği bilinir.</td></tr>
+    <tr><td><span class="r d">doğrulanmamış</span></td><td>Yalnız Carbon Black'te görüldü, firewall kaydı yok. Çoğunlukla yanlış "gelen" kaydı; alarm bandına ve AI riske girmez.</td></tr>
+    <tr><td><span class="r v">VIP</span> / <span class="r">havuz üyesi</span></td><td>Hedef bir yük dengeleyici (F5) sanal adresi; gerçek sunucular sağ panelde "Havuz üyeleri" tablosunda. VIP'te Carbon Black verisi boş olur, bu normaldir.</td></tr>
+    <tr><td>DMZ / 🚨 CORE · TEST</td><td>Segmentin sınıfı (EPG adı &gt; domain &gt; IP aralığı). Core / test domaininde internetten erişim ciddi risktir.</td></tr>
+    <tr><td>Nessus DMZ</td><td>Tenable'daki DMZ asset'inde olup olmadığı (bağımsız ikinci gösterge).</td></tr>
+    <tr><td>KRİTİK / yüksek / orta / düşük</td><td>AI'ın risk değerlendirmesi (tahmin; gerekçesi ipucunda ve sağ panelde).</td></tr>
+    <tr><td>✔ sorun yok · 🔎 inceleme durumu · <span class="r d">dışlandı</span></td><td>Bu kayıt için daha önce verilmiş karar (bkz. 5. bölüm).</td></tr>
+  </table>
+</section>
+
+<section id="incele">
+  <h2>4. Bir kaydı incelemek (sağ panel)</h2>
+  <p>Satıra tıklayınca sağda panel açılır. Önerilen sıra:</p>
+  <ol>
+    <li><b>Kanıt:</b> "Firewall ilk / son" dolu mu? Firewall kuralı, App-ID ve <b>NAT öncesi genel adres</b> (dışarıya yayınlanan adres) burada. Boşsa kayıt doğrulanmamıştır.</li>
+    <li><b>Ne çalışıyor:</b> "Karşılayan süreç (CB)", ERT uygulaması, sunucu adı. Hedef VIP ise <b>Havuz üyeleri</b> tablosuna bakın (üye sunucular, uygulamaları, segmentleri).</li>
+    <li><b>Konum:</b> DMZ sınıfı, domain, segment, Nessus DMZ.</li>
+    <li><b>Talep var mı:</b> "SM erişim talepleri" bölümünde bu porta dışarıdan erişim için talep (A grubu) olup olmadığı. Talep yoksa açıklanamayan bir açıklıktır.</li>
+    <li><b>Kim erişiyor:</b> "Dış kaynak IP'leri"; bir IP'ye tıklayınca o IP'den bu servise erişim sorgusu (firewall kuralı, oturum sonu nedeni) açılır.</li>
+    <li><b>AI'a sorun:</b> "🤖 Bu servisi değerlendir" ya da kendi sorunuz.</li>
+    <li><b>Geçmiş:</b> "📜 Bu servisin geçmişi": kimin ne zaman ne yaptığı.</li>
+  </ol>
+</section>
+
+<section id="karar">
+  <h2>5. Karar ve işaretleme</h2>
+  <table>
+    <tr><th>Seçenek</th><th>Ne zaman</th><th>Etkisi</th></tr>
+    <tr><td><b>🔎 İncelemeye taşı</b></td><td>Takip edilecek, bir ekipten cevap beklenecek servis.</td>
+      <td>İnceleme ekranına gider; not, durum (Açık / İnceleniyor / Risk kabul / Yanlış alarm / Kapatıldı), AI yorumları ve görüşmeler orada birikir. "Risk kabul / Yanlış alarm / Kapatıldı" alarm bandından düşer.</td></tr>
+    <tr><td><b>✔ Sorun yok</b> (sunucu / segment)</td><td>Bu sunucu ya da segmentin internete açık olması bilinçli ve kabul edilmiş.</td>
+      <td>Alarm bandına bir daha düşmez (sonradan görülen servisler dahil); listede görünür kalır. Geri alınabilir.</td></tr>
+    <tr><td><b>🚫 Dışla</b> (segment / IP / CIDR)</td><td>Bu rapor için anlamsız kayıtlar (test ortamı, bilinen ara cihaz, tarayıcı vb.).</td>
+      <td>Listeden gizlenir ("Dışlananları göster" ile görülür), alarm bandına ve AI'a hiç girmez; veri silinmez. Geri alınabilir.</td></tr>
+  </table>
+  <p class="not">Segment bazında "sorun yok" ya da dışlama geniş bir karardır: o segmentte sonradan açılan yeni servisler de kapsanır. Mümkünse sunucu / IP bazında karar verin
+    ve listeleri belli aralıklarla gözden geçirin.</p>
+</section>
+
+<section id="yanlis">
+  <h2>6. Sık görülen yanlış alarmlar ve nasıl anlaşılır</h2>
+  <table>
+    <tr><th>Durum</th><th>İşaret</th><th>Ne yapılmalı</th></tr>
+    <tr><td>Zscaler istemcisi (zsatunnel.exe)</td><td>Yalnız CB, süreç zsatunnel.exe, dış IP'ler Microsoft / Google / Akamai.</td><td>Gece servisi artık almıyor; eski kayıtlar tek seferlik betikle temizlenir.</td></tr>
+    <tr><td>DNS cevabı (dns.exe)</td><td>Yalnız CB, port 53, dış IP'ler bilinen DNS sunucuları.</td><td>Doğrulanmamış; incelemede "Yanlış alarm".</td></tr>
+    <tr><td>Genel IP'li ara cihaz (ör. Horizon UAG → VDI)</td><td>Çok sayıda sunucuya yalnız birkaç dış IP'den bağlantı.</td><td>Cihazın IP'leri <code>IcAglar</code> ayarına eklenir.</td></tr>
+    <tr><td>İnternet taraması</td><td>Dış IP sayısı ≈ oturum sayısı, App-ID boş / "incomplete".</td><td>Kural açık ama servis cevap vermiyor olabilir: kuralın gerekliliği sorgulanır.</td></tr>
+  </table>
+  <p>Ortak nokta: <b>firewall kanıtı olmayan</b> kayıtlar doğrulanmamıştır. Firewall'da izinli oturum varsa erişim gerçektir; o zaman soru "beklenen bir yayın mı?" olur.</p>
+</section>
+
+<section id="ai">
+  <h2>7. AI ne yapar, ne yapmaz?</h2>
+  <ul>
+    <li><b>Risk taraması:</b> her gece yeni tarama bittikten sonra kendiliğinden; istenirse "↻ Risk taraması" ile elle. Değişmeyen satırlar yeniden sorulmaz.
+      Core / test domaininde olanlar tek tek, ayrıntılı araştırılır.</li>
+    <li><b>Exe yorumu:</b> listedeki programların ne olduğu ve olası yanlış alarm olup olmadığı.</li>
+    <li><b>Görüşme:</b> liste ya da tek servis bağlamında soru-cevap; incelemeye taşınırken görüşme de kaydedilir.</li>
+    <li>AI <b>yalnız tahmin ve etiket</b> verir; hiçbir kaydı silmez, gizlemez, karar vermez. Uyduğu kanıt kuralları Dışlamalar sayfasında listelidir.</li>
+    <li>Dışlanan ve doğrulanmamış kayıtlar AI risk taramasına girmez.</li>
+  </ul>
+</section>
+
+<section id="gecmis">
+  <h2>8. İşlem geçmişi (kim ne yaptı)</h2>
+  <p>"📜 İşlem geçmişi" sekmesi son 90 günü gösterir: incelemeye taşıma, durum / not değişiklikleri, "sorun yok" ve dışlama (ekleme / geri alma), AI risk taraması
+    (kim başlattı, ne zaman bitti, sonuç), Excel indirme ve gece taramaları (hangi gün, başlangıç – bitiş, servis sayısı). Bir servisin panelinde aynı bilgi o servis,
+    sunucusu ve segmenti için ayrıca görünür. Kullanıcı adı Windows oturumundan alınır.</p>
+</section>
+
+<section id="sss">
+  <h2>9. Sık sorulanlar</h2>
+  <h3>Listede gördüğüm her satır internete açık mı?</h3>
+  <p>Firewall kanıtı olanlar (rozet "firewall") evet. Yalnız Carbon Black olanlar doğrulanmamıştır.</p>
+  <h3>Carbon Black boş, bu süreç yok mu demek?</h3>
+  <p>Hayır, yalnız hangi programın dinlediği bilinmiyor demektir: hedef bir VIP olabilir, sunucuda ajan olmayabilir ya da sunucu yük dengeleyicinin arkasında olabilir.</p>
+  <h3>Proxy'nin dönüş trafiği listeye düşer mi?</h3>
+  <p>Hayır. Sunucunun dışarıya yaptığı bağlantıların cevapları ayrı bir "gelen" kaydı oluşturmaz. Zscaler gibi araya giren istemciler ayrı bir durumdur ve ayıklanır.</p>
+  <h3>Bir kaydı tamamen silebilir miyim?</h3>
+  <p>Sayfadan silinmez; dışlayabilir ya da kararınızı (sorun yok / inceleme durumu) kaydedebilirsiniz. Böylece geçmiş ve sorumluluk korunur.</p>
+  <h3>Excel'de ne var?</h3>
+  <p>Tüm servisler (kaynak, doğrulama, DMZ, VIP, ERT, AI yorumu…), yalnız engellenenler, son günün dış kaynakları ve gece çalışmaları.</p>
+</section>
+</main>
+</body>
+</html>

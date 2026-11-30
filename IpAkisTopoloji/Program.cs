@@ -1313,6 +1313,30 @@ app.MapPost("/api/diserisim/onay/{id:int}/kaldir", async (int id, HttpContext ct
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
     catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
 });
+// Dışlamalar (wwwroot/disdislama.html) + işlem geçmişi (kim ne yaptı)
+app.MapGet("/api/diserisim/dislama", async (DisErisimService d, CancellationToken ct) =>
+{
+    var kurallar = DisErisimService.KanitKurallari.Select(k => new { ad = k.Ad, metin = k.Metin });
+    try { return Results.Ok(new { satirlar = await d.DislamalarAsync(ct), kurallar }); }
+    catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.Ok(new { satirlar = Array.Empty<object>(), kurallar, hata = ex.Message }); }
+});
+app.MapPost("/api/diserisim/dislama", async (DeDislamaIstek req, HttpContext ctx, DisErisimService d, CancellationToken ct) =>
+{
+    try { return Results.Ok(new { id = await d.DislamaEkleAsync(req, ctx.User?.Identity?.Name ?? "?", ct) }); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+    catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
+});
+app.MapPost("/api/diserisim/dislama/{id:int}/kaldir", async (int id, HttpContext ctx, DisErisimService d, CancellationToken ct) =>
+{
+    try { await d.DislamaKaldirAsync(id, ctx.User?.Identity?.Name ?? "?", ct); return Results.Ok(new { ok = true }); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+    catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
+});
+app.MapGet("/api/diserisim/islemler", async (string? hedef, string? segment, int? gun, int? max, DisErisimService d, CancellationToken ct) =>
+{
+    try { return Results.Ok(new { satirlar = await d.IslemlerAsync(hedef, segment, gun ?? 90, max ?? 1000, ct) }); }
+    catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.Ok(new { satirlar = Array.Empty<object>(), hata = ex.Message }); }
+});
 app.MapGet("/api/diserisim/inceleme", async (DisErisimService d, CancellationToken ct) =>
 {
     try { return Results.Ok(new { satirlar = await d.IncelemelerAsync(ct), durumlar = DisErisimService.IncelemeDurumlari }); }
@@ -1340,7 +1364,12 @@ app.MapPost("/api/diserisim/inceleme/{id:int}/olay", async (int id, DeOlayIstek 
 app.MapGet("/api/diserisim/excel", async (HttpContext ctx, IConfiguration cfg, DisErisimService d, CancellationToken ct) =>
 {
     if (!Yetki.Var(cfg, ctx, Yetki.Disari)) return Yetki.Red(ctx, "Dışa aktarma");
-    try { return Results.File(await d.ExcelAsync(ct), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"internetten_erisilen_{DateTime.Now:yyyyMMdd_HHmm}.xlsx"); }
+    try
+    {
+        var dosya = await d.ExcelAsync(ct);
+        await d.IslemYazAsync(ctx.User?.Identity?.Name ?? "?", "excel", "tum", "Excel indirildi", ct);
+        return Results.File(dosya, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"internetten_erisilen_{DateTime.Now:yyyyMMdd_HHmm}.xlsx");
+    }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
     catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
 });

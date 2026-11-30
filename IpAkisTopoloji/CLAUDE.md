@@ -56,6 +56,7 @@ topoloji çizer ve şirket içi AI'a etki analizi yaptırır. Canlıda IIS'te, W
 | `DisErisimRisk.cs` | İnternetten erişilenler · AI risk taraması (satır satır, DF_DIS_ERISIM_AI_RISK), gece otomatik zamanlayıcı, alarm verisi |
 | `DisErisimSm.cs` | Dış erişim · SM erişim talepleri: IP'nin rolüne göre (hedef + bu port / başka port / kaynak) AI'a ve sayfaya |
 | `DisErisimInceleme.cs` | Dış erişim inceleme (`wwwroot/disinceleme.html`): incelemeye taşı, biriken notlar / durum / AI yorumları / görüşmeler (DF_DIS_ERISIM_INCELEME*) |
+| `DisErisimDislama.cs` | Dış erişim · dışlamalar (segment / IP-CIDR, `wwwroot/disdislama.html`, DF_DIS_ERISIM_DISLAMA) ve işlem geçmişi — kim ne yaptı (DF_DIS_ERISIM_ISLEM) |
 | `DisErisimAi.cs` | İnternetten erişilenler · AI yorumu: exe'leri toplu (olası yanlış alarm mı) ve tek servis değerlendirmesi, mevcut `Ai:Url` bağlantısıyla |
 | `../DisErisimServisi/` | AYRI Windows servisi (repo kökünde): her gece önceki günün firewall + Carbon Black verisinden internetten erişilen iç servisleri DF_DIS_ERISIM*'e yazar |
 | `Kripto.cs` | Kripto envanteri (`wwwroot/kripto.html`): Nessus sertifika (10863) / şifre takımı (21643) / SSH (70657) / TLS sürümü sonuçlarından sunucu × port anahtar, imza, ileri gizlilik, PQC önceliği (DF_KRIPTO_ENVANTER) |
@@ -1148,8 +1149,28 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   üyesi olunan VIP'ler (`UyeSatiri`). Kart "VIP (yük dengeleyici)" (→ `#vipSuz`=vip). Sağ panelde eski düz "VIP üyeleri" listesi yerine `vipTablo`: "⚖ Havuz üyeleri (N)" /
   "⚖ Üyesi olduğu VIP'ler" tablosu (üye IP:port, sunucu + F5 adı, ERT uygulaması — yoksa kırmızı "ERT'de yok", segment · VLAN, "IP ↗"); üye / VIP de listedeyse "🌐 listede ›"
   (`data-acsrv` → o servisin paneli açılır).
-  Bekleyen öneri (onay yok): AI yönergesine "CB boş = süreç bilinmiyor (ajansız / VIP / SNAT)" ve "IP başına ~1 oturum + App-ID boş / incomplete = internet taraması olabilir".
-  Açık işler (yol haritası): App-ID "incomplete" / 0 bayt firewall oturumlarını "yalnız deneme" ayırmak, atılan "dıştan dışa" izinli oturum sayımı (iç tanımlanmamış genel
+  KANIT KURALLARI (kullanıcı onayladı: "CB boş ise VIP de olabilir", "2 evet", "bunları yönerge yap"): `DisErisimService.KanitKurallari` (DisErisimAi.cs) — "Carbon Black boş =
+  süreç bilinmiyor (VIP / ajansız / SNAT)", "Olası internet taraması (IP başına ~1 oturum + App-ID boş / incomplete → kural geniş mi?)", "Yalnız CB = doğrulanmamış ('gerçek dışı'
+  deme)"; `{KANIT}` yer tutucusuyla RiskYonerge / ServisYonerge / SohbetYonerge'ye girer (`*Ham` const + static özellik), disdislama.html'de listelenir.
+  DIŞLAMALAR (kullanıcı: "yukarıda bir link Dışlamalar; segment girebileyim, IP girebileyim, onlar da dışlansın"): `DisErisimDislama.cs` (partial) — DF_DIS_ERISIM_DISLAMA
+  (sql/dis_erisim_inceleme.sql; TUR segment | ip, ANAHTAR segment adı ya da IP / CIDR, NOT_METNI, KULLANICI, TARIH, AKTIF, KALDIRAN, KALDIRMA). `ListeAsync` servis / engel satırına
+  `Dislama` (neden: "segment X" / "IP x"; `DislamaNedeni`, CIDR `Cidr`, segment adı büyük / küçük harf duyarsız; tablo yoksa yok sayılır). Dışlananlar AI risk taramasına,
+  görüşme bağlamına (`GenelBaglam`) ve exe yorumuna girmez; sayfada varsayılan gizli (`st.ham` + `dislamaUygula`, "Dışlananları göster (N)" kutucuğu), "dışlandı" rozeti, alarm
+  bandına düşmez; Excel'de veri duruyor. Uçlar GET/POST `/api/diserisim/dislama` (GET `kurallar` da döner), POST `/dislama/{id}/kaldir`. Sayfa `wwwroot/disdislama.html` (başlıkta
+  "🚫 Dışlamalar ↗"): tür + anahtar (segment datalist'i listedeki servislerden) + not, canlı önizleme (kaç servis uyuyor), etkin dışlamalar (eşleşen servis sayısı, kim · ne zaman,
+  geri al), AI kanıt kuralları, otomatik süzgeçler (gece servisi zsatunnel / yerel UDP, "dış" sayılmayanlar, doğrulanmamış, sorun yok / inceleme). "Sorun yok"tan farkı: sorun yok
+  yalnız alarmı susturur, dışlama listeden de gizler ve AI'a göndermez.
+  İŞLEM GEÇMİŞİ (kullanıcı: "uygulamayı bir servis kullanacak; kimin ne yaptığı yazılı olmalı — şu kişi incelemeye gönderdi, bu kişi sorun yok işaretledi, şu kişi tekrar taradı
+  ve tarama zamanı"): DF_DIS_ERISIM_ISLEM (TARIH, KULLANICI, ISLEM, HEDEF ip:port | segment:<ad> | sunucu:<ip> | ip:<ip/cidr> | tum, DETAY). `IslemYazAsync` (hata işi bozmaz,
+  log uyarısı): inceleme-tasi / -durum / -not / -gorusme (TasiAsync, OlayEkleAsync), sorunyok-ekle / -kaldir, dislama-ekle / -kaldir, risk-baslat / risk-bitti (başlatan:
+  "elle · kullanıcı" / "DisErisimServisi · …" / "otomatik (yeni tarama …)", sonuç ya da HATA), excel. GET `/api/diserisim/islemler?hedef=ip:port&segment=&gun=&max=` (hedef
+  verilirse o servis + "ip:" / "sunucu:" + segment + tum). Sayfa: "📜 İşlem geçmişi" sekmesi (son 90 gün; gece taramaları DF_DIS_ERISIM_CALISMA'dan "🌙 gece taraması" satırı
+  olarak birleşir; ip:port hedefe tıklayınca servis açılır), sağ panelde "📜 Bu servisin geçmişi" (`islemPanelHtml`, her açılışta tazelenir).
+  KULLANIM KILAVUZU: `wwwroot/disrehber.html` (statik; başlıkta "📘 Kullanım kılavuzu ↗"): ne gösterir, ekran, rozetler, bir kaydı incelemek, karar (inceleme / sorun yok /
+  dışlama tablosu), yanlış alarmlar, AI, işlem geçmişi, SSS.
+  ZSATUNNEL TEMİZLİK: `sql/dis_erisim_zsatunnel_temizlik.sql` (tek seferlik; @UYGULA = 0 önizleme / 1 sil, tek transaction): KAYNAK = 'CB' ve EXE'deki süreçlerin HEPSİ
+  zsatunnel.exe olan servisler + _GUN (FW = 0) / _DETAY (CB) / _KAYNAK / _AI_RISK; FW+CB ya da başka süreçli olanlara dokunmaz. Kullanıcı "alarmları temizlemiyor sanki" dedi →
+  tanı sorgusu verildi (alarmdaki zsatunnel satırlarının KAYNAK / EXE'si), cevap bekleniyor.
   bloklar / F5 önde), S2S VPN etiketi (src_zone / tunnel arayüzü; zon sorgusu bekleniyor), yanlış alarm oranı göstergesi, "sorun yok" gözden geçirme hatırlatması.
   İNCELEME (`DisErisimInceleme.cs`, `wwwroot/disinceleme.html` AYRI SAYFA; kullanıcı: "dış erişim inceleme ekranı yap, incelemeye taşı dediklerim orada biriksin,
   AI yorumları vs gitsin"): DF_DIS_ERISIM_INCELEME (IP + PORT tekil, DURUM Açık | İnceleniyor | Risk kabul | Yanlış alarm | Kapatıldı, BASLIK, SERVIS_OZET JSON,

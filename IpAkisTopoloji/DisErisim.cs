@@ -19,7 +19,8 @@ record DeServis(string Ip, int Port, DateTime? Ilk, DateTime? Son, DateTime? FwI
     public string? Vip { get; set; }          // bu IP:port bir VIP ise havuz; üyeyse üyesi olduğu VIP(ler)
     public List<string>? VipUyeler { get; set; }
     public List<DeVipUye>? VipUyeDetay { get; set; }   // sağ panel tablosu: havuz üyeleri (VIP satırı) ya da üyesi olunan VIP'ler (üye satırı)
-    public string? VipTur { get; set; }      // vip (IP:port VIP envanterinde) | vip-port (IP VIP ama bu port envanterde yok) | uye (havuz üyesi) | null
+    public string? VipTur { get; set; }
+    public string? Dislama { get; set; }     // dışlanma nedeni (segment X / IP x — DF_DIS_ERISIM_DISLAMA); null = dışlanmadı      // vip (IP:port VIP envanterinde) | vip-port (IP VIP ama bu port envanterde yok) | uye (havuz üyesi) | null
     public List<string>? Etiketler { get; set; }
     public long[]? Seri { get; set; }        // son N günün izinli oturum sayısı (eski → yeni)
     public long[]? EngelSeri { get; set; }
@@ -41,6 +42,7 @@ record DeGun(DateTime Tarih, string Ip, int Port, long Izin, int IzinDisIp, long
     public bool? Dmz { get; set; }
     public string? DomainSinif { get; set; }
     public string? DmzKaynak { get; set; }
+    public string? Dislama { get; set; }
 }
 record DeKaynak(string Ip, int Port, string DisIp, DateTime? Ilk, DateTime? Son, long Toplam, int Gun, DateTime? SonTarih);
 record DeDetay(DateTime Tarih, string DisIp, string Kaynak, long Oturum, DateTime? Ilk, DateTime? Son);
@@ -180,6 +182,9 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
             if (env != null) Zengin(env, x.Ip, x.Port, a => x.Uygulama = a, s => x.ErtSunucu = s, (sg2, k, _) => { x.Segment = sg2; x.Kurum = k; }, (v, _, _, _) => x.Vip = v, _ => { });
             (x.DomainSinif, x.DmzKaynak) = Sinifla(x.Ip, env?.FindSegment(x.Ip)?.EpgName, x.Kurum);
         }
+        var disl = await DislamalarSessizAsync(ct);
+        foreach (var x in servis) x.Dislama = DislamaNedeni(disl, x.Ip, x.Segment);
+        foreach (var x in engel) x.Dislama = DislamaNedeni(disl, x.Ip, x.Segment);
         var (dmzA, dmzHata) = await DmzAsync(ct);
         if (dmzA != null)
         {

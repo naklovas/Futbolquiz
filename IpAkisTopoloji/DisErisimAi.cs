@@ -75,7 +75,7 @@ sealed partial class DisErisimService
         var l = await ListeAsync(14, ct);
         // exe → örnek yollar, portlar, servis sayısı, firewall'da da izinli görülen servis sayısı, örnek sunucu adları
         var bilgi = new Dictionary<string, (HashSet<string> Yol, Dictionary<int, int> Port, int Servis, int Fw, HashSet<string> Sunucu)>();
-        foreach (var x in l.Servisler)
+        foreach (var x in l.Servisler.Where(x => x.Dislama == null))
             foreach (var ad in ExeAdlari(x.Exe))
             {
                 if (!bilgi.TryGetValue(ad, out var b)) bilgi[ad] = b = ([], [], 0, 0, []);
@@ -149,7 +149,23 @@ sealed partial class DisErisimService
         return new { yorum = metin, model = AiModel, zaman = simdi, onbellek = false };
     }
 
-    const string ServisYonerge = """
+    // Kullanıcıyla canlı veride netleşen kanıt kuralları (30.11.2026) — risk, servis değerlendirmesi ve görüşme yönergelerine girer; disdislama.html'de listelenir
+    internal static readonly (string Ad, string Metin)[] KanitKurallari =
+    [
+        ("Carbon Black boş = süreç bilinmiyor",
+         "Carbon Black verisi BOŞSA bu 'iç süreç / ajan yok' DEMEK DEĞİLDİR; yalnız hangi programın dinlediği BİLİNMİYOR demektir. Nedeni: hedef bir VIP (F5 sanal adresi, sunucu değil) olabilir, " +
+         "sunucuda Carbon Black ajanı olmayabilir (Linux, appliance, ağ cihazı) ya da sunucu yük dengeleyicinin arkasında kaynak adresi değiştirilmiş (SNAT) olabilir."),
+        ("Olası internet taraması",
+         "Firewall'da farklı dış IP sayısı izinli oturum sayısına yakınsa (IP başına ~1 oturum) ve App-ID boş / 'incomplete' / 'not-applicable' ise bu büyük ihtimalle internet taramasıdır " +
+         "(Shodan / Censys benzeri): kural açık ama arkada cevap veren servis olmayabilir. 'Olası tarama' diye belirt, bulguyu 'kural gereğinden geniş, kapatılmalı mı?' diye yorumla ve " +
+         "oturumların tamamlanıp tamamlanmadığını (App-ID, oturum sonu nedeni, bayt) doğrulamayı öner."),
+        ("Yalnız Carbon Black = doğrulanmamış",
+         "Kaynağı yalnız Carbon Black olan (firewall'da izinli oturumu olmayan) kayıt DOĞRULANMAMIŞTIR; 'gerçek dışı' deme, 'firewall kanıtı yok, doğrulanmalı' de."),
+    ];
+    internal static string KanitKurallariMetin => "KANIT KURALLARI:\n" + string.Join("\n", KanitKurallari.Select(k => $"- {k.Ad}: {k.Metin}"));
+
+    static string ServisYonerge => ServisYonergeHam.Replace("{KANIT}", KanitKurallariMetin);
+    const string ServisYonergeHam = """
             Sen bir kurumsal ağ güvenliği uzmanısın. Aşağıdaki iç servis (IP:port), firewall (Palo Alto) ve/veya Carbon Black kayıtlarına göre KAYNAĞI PUBLIC (internet) IP olan
             bağlantılar almış. Kısa ve net bir Türkçe değerlendirme yaz (en çok 10 satır, madde işaretli):
             1) Bu ne tür bir servis / süreç?
@@ -158,6 +174,7 @@ sealed partial class DisErisimService
             4) Doğrulamak için bakılacak 2–3 somut şey.
             SM talepleri: A) bu porta gelen talep (kaynağı DIŞ / İNTERNET ise bilinçli açılmış), B) başka port, C) sunucu KAYNAK — internetten gelen erişimi ASLA açıklamaz;
             firewall'da izinli dış erişim olup bu porta dış kaynaklı talep yoksa açıklanamayan açıklıktır.
+            {KANIT}
             Emin olmadığın yerde "emin değilim" de; bilmediğin ürün adı uydurma. Yalnız verilen bilgiye dayan.
 
             Bilgiler:
@@ -204,7 +221,8 @@ sealed partial class DisErisimService
     // ---------------- Sohbet (kullanıcı: "aynı bağlam içinde AI'a soru sorabileyim, görüşme yapabileyim") ----------------
     // Model istekler arası hatırlamaz: her turda bağlam + tüm geçmiş gönderilir. Bağlam ilk kullanıcı mesajına yazılır (system rolü kullanılmaz;
     // kurumdaki model desteklemeyebilir), ardından "anladım" yanıtı ve görüşme gelir.
-    const string SohbetYonerge = """
+    static string SohbetYonerge => SohbetYonergeHam.Replace("{KANIT}", KanitKurallariMetin);
+    const string SohbetYonergeHam = """
         Sen bir kurumsal ağ güvenliği uzmanısın ve DeltaFlow'un "İnternetten erişilen servisler" raporu üzerinde bir kullanıcıyla görüşüyorsun.
         Rapor: her gece bir önceki gün taranır; Palo Alto firewall (izinli / engellenen) ve Carbon Black (gelen bağlantı) kayıtlarına göre KAYNAĞI PUBLIC (internet) IP,
         hedefi iç ağ olan servisler (IP:port). Firewall'da izinli oturum = bağlantı dışarıdan başlatılmış; yalnız Carbon Black'te görülen ve süreci ajan / tünel olanlar
@@ -215,6 +233,7 @@ sealed partial class DisErisimService
         SM talepleri bağlamda rolüne göre gruplu verilir: A) sunucu HEDEF + bu port (kaynağı dış / internet ise erişim bilinçli açılmış), B) başka port, C) sunucu KAYNAK —
         C grubu internetten GELEN erişimi ASLA açıklamaz; talep rollerini karıştırma.
         ürün / exe tanımıyorsan uydurma; sayı verirken bağlamdaki sayıları kullan; gerekirse madde işareti kullan.
+        {KANIT}
         """;
 
     public async Task<object> SohbetAsync(DeSohbetIstek istek, CancellationToken ct)
@@ -252,7 +271,7 @@ sealed partial class DisErisimService
     (string Metin, string Baslik) GenelBaglam(DeListe l, List<string>? anahtarlar)
     {
         var secim = anahtarlar is { Count: > 0 } ? anahtarlar.ToHashSet() : null;
-        var sv = secim == null ? l.Servisler : l.Servisler.Where(x => secim.Contains($"{x.Ip}:{x.Port}")).ToList();
+        var sv = (secim == null ? l.Servisler : l.Servisler.Where(x => secim.Contains($"{x.Ip}:{x.Port}"))).Where(x => x.Dislama == null).ToList();   // dışlananlar bağlama girmez
         int max = D.GetValue("AiSohbetMaxKarakter", 24000);
         string D2(DateTime? d) => d?.ToString("dd.MM.yyyy") ?? "-";
         bool SonGun(DeServis x) => l.SonGun is { } sg && x.Son >= sg;

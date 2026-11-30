@@ -47,6 +47,7 @@ sealed partial class DisErisimService
         catch (InvalidOperationException) { }
         await Olay("ai-exe", ExeAiMetin(x.Exe));
         if (istek.Gorusme is { Count: > 0 } g) await Olay("gorusme", JsonSerializer.Serialize(g, _js));
+        await IslemYazAsync(kim, "inceleme-tasi", $"{istek.Ip}:{istek.Port}", istek.Not is { Length: > 0 } tn ? "not: " + tn : null, ct);
         return id.Item1;
     }
 
@@ -88,6 +89,9 @@ sealed partial class DisErisimService
         foreach (var (t, m) in olaylar)
             await EkYazAsync($"INSERT INTO {TOlay} (INCELEME_ID, KULLANICI, TUR, METIN) VALUES (@id, @k, @t, @m)", ct, ("@id", id), ("@k", kim), ("@t", t), ("@m", m));
         await EkYazAsync($"UPDATE {TInceleme} SET GUNCELLEYEN = @k, GUNCELLEME = SYSDATETIME() WHERE ID = @id", ct, ("@k", kim), ("@id", id));
+        var ipp = (await EkOkuAsync($"SELECT IP, PORT FROM {TInceleme} WHERE ID = @id", r => $"{r.GetString(0)}:{r.GetInt32(1)}", ct, ("@id", id))).FirstOrDefault();
+        foreach (var (t, m) in olaylar)
+            await IslemYazAsync(kim, "inceleme-" + t, ipp, t == "gorusme" ? "AI görüşmesi kaydedildi" : m, ct);
     }
 
     // AI görüşmesinde inceleme bağlamı: taşındığındaki servis bilgisi (listede artık yoksa) + biriken geçmiş (son 30 olay; görüşmeler kısaltılır)
@@ -134,15 +138,19 @@ sealed partial class DisErisimService
         if (tur == "sunucu" && !LookupQuery.TryParseIpv4(anahtar, out _)) throw new InvalidOperationException("Geçersiz IP: " + anahtar);
         var varOlan = (await EkOkuAsync($"SELECT ID FROM {TOnay} WHERE AKTIF = 1 AND TUR = @t AND ANAHTAR = @a", r => r.GetInt32(0), ct, ("@t", tur), ("@a", anahtar))).FirstOrDefault();
         if (varOlan > 0) return varOlan;
-        return (await EkOkuAsync($"""
+        int yeni = (await EkOkuAsync($"""
             INSERT INTO {TOnay} (TUR, ANAHTAR, NOT_METNI, KULLANICI) OUTPUT inserted.ID VALUES (@t, @a, @n, @k)
             """, r => r.GetInt32(0), ct, ("@t", tur), ("@a", anahtar), ("@n", istek.Not is { Length: > 0 } n ? (n.Length > 1000 ? n[..1000] : n) : null), ("@k", kim)))[0];
+        await IslemYazAsync(kim, "sorunyok-ekle", $"{tur}:{anahtar}", istek.Not, ct);
+        return yeni;
     }
 
     public async Task OnayKaldirAsync(int id, string kim, CancellationToken ct)
     {
+        var o = (await EkOkuAsync($"SELECT TUR, ANAHTAR FROM {TOnay} WHERE ID = @id", r => $"{r.GetString(0)}:{r.GetString(1)}", ct, ("@id", id))).FirstOrDefault();
         if (await EkYazAsync($"UPDATE {TOnay} SET AKTIF = 0, KALDIRAN = @k, KALDIRMA = SYSDATETIME() WHERE ID = @id AND AKTIF = 1", ct, ("@k", kim), ("@id", id)) == 0)
             throw new InvalidOperationException("Kayıt bulunamadı ya da zaten geri alınmış.");
+        await IslemYazAsync(kim, "sorunyok-kaldir", o, null, ct);
     }
 }
 

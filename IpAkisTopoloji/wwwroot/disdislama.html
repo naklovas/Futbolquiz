@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeltaFlow · dış erişim dışlamaları</title>
+<link rel="icon" href="deltaflow.svg">
+<script>
+  try { const t = localStorage.getItem("deltaflow.theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}
+</script>
+<!--
+  Dış erişim · DIŞLAMALAR (DisErisimDislama.cs, /api/diserisim/dislama*): segment ya da IP / CIDR dışlama (listede varsayılan gizli, alarm bandına ve AI'a girmez;
+  veri silinmez, geri alınabilir), AI'ın kanıt kuralları (yönerge) ve gece servisinin otomatik süzgeçleri. Her ekleme / geri alma işlem geçmişine yazılır.
+-->
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --text: #1d2330; --muted: #677084; --line: #dde1e8;
+    --in: #2f6fd6; --in-soft: #e5eefc; --ok: #2e8b57; --err: #c8353a; --warn: #b7791f; --yeni: #6b3fa0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14171d; --panel: #1c2028; --text: #e4e7ec; --muted: #9098a8; --line: #2d333e;
+      --in: #6ea0f0; --in-soft: #1f2d45; --ok: #5cc28a; --err: #ef6b6f; --warn: #e0b050; --yeni: #b48ce6;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14171d; --panel: #1c2028; --text: #e4e7ec; --muted: #9098a8; --line: #2d333e;
+    --in: #6ea0f0; --in-soft: #1f2d45; --ok: #5cc28a; --err: #ef6b6f; --warn: #e0b050; --yeni: #b48ce6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  header img { width: 30px; height: 30px; }
+  header h1 { margin: 0; font-size: 17px; }
+  header > div:nth-child(2) { min-width: 0; flex: 1 1 400px; }
+  header .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header a { color: var(--muted); text-decoration: none; font-size: 13px; }
+  header a:hover { color: var(--in); }
+  #me { font-size: 12.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; }
+    main { padding: 14px 16px 30px; max-width: 1400px; margin: 0 auto; display: grid; gap: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  h2 { margin: 0 0 8px; font-size: 15px; }
+  .sub { color: var(--muted); font-size: 12.5px; }
+  input, select, button, textarea { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  button { cursor: pointer; } button.primary { background: var(--in); border-color: var(--in); color: #fff; font-weight: 600; }
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th { text-align: left; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .mono { font-family: Consolas, ui-monospace, monospace; }
+  .err { color: var(--err); } .ok { color: var(--ok); }
+  .kural { border-left: 3px solid var(--in); padding: 4px 10px; margin: 6px 0; } .kural b { display: block; }
+  ul { margin: 4px 0; padding-left: 20px; } li { margin: 3px 0; }
+  .r { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 6px; border: 1px solid var(--line); color: var(--muted); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <img src="deltaflow.svg" alt="">
+  <div><h1>Dış erişim · Dışlamalar</h1>
+    <div class="sub">Dışlanan segment / IP'lerin servisleri listede varsayılan gizlenir, alarm bandına ve AI'a (risk taraması, görüşme, exe yorumu) girmez · veri silinmez, geri alınabilir</div></div>
+  <a href="diserisim.html">← İnternetten erişilen servisler</a>
+  <a href="disrehber.html">📘 Kullanım kılavuzu</a>
+  <span id="me"></span>
+</header>
+<main>
+  <section class="panel">
+    <h2>🚫 Segment / IP dışla</h2>
+    <div class="tools">
+      <select id="tur"><option value="segment">Segment</option><option value="ip">IP ya da CIDR</option></select>
+      <input id="anahtar" list="segListe" placeholder="segment adı (listeden) ya da 10.1.2.3 / 10.1.2.0/24" style="min-width:320px"><datalist id="segListe"></datalist>
+      <input id="not" placeholder="Neden? (ör. test ortamı, partner hattı, bilinen tarayıcı)" style="flex:1;min-width:260px">
+      <button class="primary" id="ekle">Dışla</button>
+    </div>
+    <div class="sub" id="onizleme" style="margin-top:6px"></div>
+    <div class="sub" style="margin-top:6px">"Sorun yok"tan farkı: sorun yok yalnız alarm bandını susturur, servis listede görünür kalır. Dışlama listeden de gizler (sayfadaki "Dışlananları göster" ile görülür) ve AI'a hiç gitmez.</div>
+  </section>
+
+  <section class="panel">
+    <h2>Etkin dışlamalar <span class="sub" id="say"></span></h2>
+    <div id="liste"><span class="sub">Yükleniyor…</span></div>
+  </section>
+
+  <section class="panel">
+    <h2>🤖 AI yönergesi · kanıt kuralları</h2>
+    <div class="sub">Risk taraması, servis değerlendirmesi ve AI görüşmesinde her istekte modele verilir (kodda sabit; değişiklik için geliştiriciye).</div>
+    <div id="kurallar"></div>
+  </section>
+
+  <section class="panel">
+    <h2>⚙ Otomatik süzgeçler (bilgi)</h2>
+    <ul>
+      <li><b>Gece servisi (DisErisimServisi) — Carbon Black'ten hiç alınmayanlar:</b> <span class="mono">zsatunnel.exe</span> (Zscaler istemcisinin yakaladığı giden trafik; ayar
+        <span class="mono">DisErisim:CbHaricSurecler</span>) ve yalnız yerel ağda çalışan UDP protokolleri 5353 mDNS, 5355 LLMNR, 137 / 138 NetBIOS, 1900 SSDP
+        (<span class="mono">DisErisim:CbHaricUdpPortlari</span>). Firewall verisi bu süzgeçlerden etkilenmez.</li>
+      <li><b>"Dış" sayılmayan kaynaklar:</b> özel aralıklar (10/8, 172.16/12, 192.168/16, 127/8, 169.254/16, 100.64/10, çoklu yayın), IPv6, kurumun kendi genel blokları
+        (segment tablosundaki özel olmayan CIDR'lar + <span class="mono">DisErisim:IcAglar</span>; ör. Horizon UAG gibi genel IP'li ara cihazlar buraya eklenir).</li>
+      <li><b>Doğrulanmamış (yalnız Carbon Black):</b> firewall'da izinli oturumu olmayan servisler listede "doğrulanmamış" rozetiyle durur; alarm bandına ve AI risk taramasına girmez.</li>
+      <li><b>İncelemede kapatılanlar</b> (Risk kabul / Yanlış alarm / Kapatıldı) ve <b>"sorun yok"</b> denen segment / sunucular alarm bandına düşmez.</li>
+    </ul>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = n => n == null ? "" : Number(n).toLocaleString("tr-TR");
+const tarih = d => d ? new Date(d).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+const st = { satirlar: [], servisler: [] };
+async function getJson(url, opt) {
+  const r = await fetch(url, opt); const b = await r.json().catch(() => ({}));
+  if (r.status === 404) throw new Error("Sunucudaki DeltaFlow sürümünde dışlama yok (DLL güncel değil).");
+  if (!r.ok) throw new Error(b.error || `HTTP ${r.status}`);
+  return b;
+}
+// ip / CIDR eşleşmesi (sunucudaki DislamaNedeni ile aynı kural)
+const ipSayi = ip => { const p = String(ip).trim().split("."); if (p.length !== 4 || p.some(x => !/^\d+$/.test(x) || +x > 255)) return null; return ((+p[0] << 24) >>> 0) + (+p[1] << 16) + (+p[2] << 8) + +p[3]; };
+function cidr(s) { const [a, n0] = String(s).trim().split("/"); const ip = ipSayi(a); const n = n0 === undefined ? 32 : +n0; if (ip == null || !(n >= 0 && n <= 32)) return null;
+  const m = n === 0 ? 0 : (0xFFFFFFFF << (32 - n)) >>> 0; return { ag: (ip & m) >>> 0, m }; }
+const uyar = (d, x) => d.tur === "ip" ? (c => c && ((ipSayi(x.ip) & c.m) >>> 0) === c.ag)(cidr(d.anahtar)) : (x.segment ?? "").trim().toLowerCase() === d.anahtar.trim().toLowerCase();
+function ciz() {
+  $("#say").textContent = st.satirlar.length ? `· ${fmt(st.satirlar.length)} kayıt` : "";
+  $("#liste").innerHTML = st.hata ? `<span class="err">${esc(st.hata)}</span>` : !st.satirlar.length ? `<span class="sub">Dışlama yok.</span>`
+    : `<table><thead><tr><th>Tür</th><th>Segment / IP</th><th>Eşleşen servis</th><th>Not</th><th>Kim · ne zaman</th><th></th></tr></thead><tbody>${st.satirlar.map(d => {
+        const n = st.servisler.filter(x => uyar(d, x)).length;
+        return `<tr><td>${d.tur === "ip" ? "IP / CIDR" : "segment"}</td><td class="${d.tur === "ip" ? "mono" : ""}"><b>${esc(d.anahtar)}</b></td><td>${fmt(n)}</td>
+          <td>${esc(d.not ?? "")}</td><td class="sub">${esc(d.kullanici ?? "")} · ${tarih(d.tarih)}</td><td><button data-kaldir="${d.id}">geri al</button></td></tr>`; }).join("")}</tbody></table>`;
+}
+function onizle() {
+  const tur = $("#tur").value, a = $("#anahtar").value.trim();
+  if (!a) { $("#onizleme").textContent = ""; return; }
+  if (tur === "ip" && !cidr(a)) { $("#onizleme").innerHTML = `<span class="err">Geçersiz IP / CIDR</span>`; return; }
+  const l = st.servisler.filter(x => uyar({ tur, anahtar: a }, x));
+  $("#onizleme").textContent = `Şu an listede ${l.length} servis bu kurala uyuyor${l.length ? ": " + l.slice(0, 8).map(x => `${x.ip}:${x.port}`).join(", ") + (l.length > 8 ? " …" : "") : ""}.`;
+}
+$("#anahtar").addEventListener("input", onizle); $("#tur").addEventListener("change", onizle);
+$("#ekle").addEventListener("click", async () => {
+  const tur = $("#tur").value, anahtar = $("#anahtar").value.trim(), not = $("#not").value.trim();
+  if (!anahtar) { alert("Segment adı ya da IP / CIDR girin."); return; }
+  try { await getJson("api/diserisim/dislama", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tur, anahtar, not }) }); }
+  catch (e) { alert("Eklenemedi: " + e.message); return; }
+  $("#anahtar").value = ""; $("#not").value = ""; $("#onizleme").textContent = "";
+  yukle();
+});
+$("#liste").addEventListener("click", async e => {
+  const b = e.target.closest("[data-kaldir]"); if (!b) return;
+  const d = st.satirlar.find(x => x.id === +b.dataset.kaldir);
+  if (!confirm(`"${d?.anahtar}" dışlaması geri alınsın mı? Servisleri yeniden listede, alarmda ve AI'da görünür.`)) return;
+  try { await getJson(`api/diserisim/dislama/${b.dataset.kaldir}/kaldir`, { method: "POST" }); } catch (err) { alert("Geri alınamadı: " + err.message); return; }
+  yukle();
+});
+async function yukle() {
+  try { const d = await getJson("api/diserisim/dislama"); st.satirlar = d.satirlar ?? []; st.hata = d.hata;
+    $("#kurallar").innerHTML = (d.kurallar ?? []).map(k => `<div class="kural"><b>${esc(k.ad)}</b>${esc(k.metin)}</div>`).join(""); }
+  catch (e) { st.hata = e.message; }
+  ciz();
+}
+(async () => {
+  const me = await fetch("api/me").then(r => r.ok ? r.json() : null).catch(() => null);
+  if (me?.name) $("#me").textContent = "👤 " + me.name;
+  await yukle();
+  try { const v = await getJson("api/diserisim?seri=1"); st.servisler = [...v.servisler, ...v.engel];
+    const seg = [...new Set(st.servisler.map(x => x.segment).filter(Boolean))].sort();
+    $("#segListe").innerHTML = seg.map(s => `<option value="${esc(s)}">`).join(""); ciz(); onizle(); } catch { }
+})();
+</script>
+</body>
+</html>
