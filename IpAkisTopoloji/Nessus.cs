@@ -385,7 +385,7 @@ sealed class NessusService(IConfiguration cfg, IHttpClientFactory factory, ILogg
     // (Nessus:Repolar). Son görülme `gun`; sayfa başına Nessus:SayfaBoyutu, kapsam başına en çok maxSayfa sayfa (aşılırsa Kesik).
     public record NessusKayit(string Ip, string? Dns, string? Netbios, string PluginId, string PluginAd, string Port, string Protokol, string Metin, long Son);
     public async Task<(List<NessusKayit> L, bool Kesik)> PluginKayitlariAsync(IReadOnlyCollection<int> pluginler, IReadOnlyCollection<string>? ipler, string? assetId,
-        int gun, int maxSayfa, Action<int, long>? ilerleme, CancellationToken ct)
+        int gun, int maxSayfa, Action<int, long>? ilerleme, CancellationToken ct, bool metin = true)
     {
         if (!Acik) throw new InvalidOperationException("Nessus tanımlı değil (Nessus:BaseUrl).");
         var l = new List<NessusKayit>();
@@ -412,7 +412,7 @@ sealed class NessusService(IConfiguration cfg, IHttpClientFactory factory, ILogg
                 foreach (var x in res)
                     if (S(x, "ip") is { Length: > 0 } ip)
                         l.Add(new NessusKayit(ip, S(x, "dnsName") is { Length: > 0 } d ? d : null, S(x, "netbiosName") is { Length: > 0 } nb ? nb : null,
-                            S(x, "pluginID") ?? "", S(x, "pluginName") ?? "", S(x, "port") ?? "0", (S(x, "protocol") ?? "tcp").ToLowerInvariant(), Cikti(x),
+                            S(x, "pluginID") ?? "", S(x, "pluginName") ?? "", S(x, "port") ?? "0", (S(x, "protocol") ?? "tcp").ToLowerInvariant(), metin ? Cikti(x) : "",
                             long.TryParse(S(x, "lastSeen"), out long u) ? u : 0));
                 okunan += res.Count;
                 long.TryParse(r?["totalRecords"]?.ToString(), out long top);

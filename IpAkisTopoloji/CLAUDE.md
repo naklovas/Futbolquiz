@@ -1660,3 +1660,7 @@ kayıtlı envanter seçici, "neyi göstermez" açıklaması (taranmayan port, ko
 seviye kartları + RSA < 2048 / 2048 / ≥ 3072 / EC / ileri gizlilik yok / eski protokol / SHA-1 imza / bitiyor / internetten kartları (tıkla süz), arama + seviye / tür / anahtar /
 erişim / kurum süzgeçleri, sıralanabilir başlıklar, satıra tıkla → ayrıntı (şifre takımları, SSH algoritmaları, zayıflar, bulgular, IP topolojisi). topoloji.html sekme çubuğunda
 "Kripto envanteri ↗". Sahte Tenable (gerçekçi 10863 / 21643 / 70657 çıktıları) + Playwright ile denendi; canlı Nessus çıktı biçimi (özellikle 21643 kolonları) teyit edilmedi.
+KESİLME (canlı: tüm repo 121 → 34.634 satır, 9.280 sunucu, "MaxSayfa sınırında kesildi (200.000 kayıt)"): tüm plugin'ler TEK sorgudaydı → sınırı kalabalık plugin'ler
+(21643, 10863…) doldurup sıradakiler hiç okunmayabiliyordu. Artık plugin BAŞINA ayrı `PluginKayitlariAsync([p])`, her biri kendi `Kripto:MaxSayfa` (100 × Nessus:SayfaBoyutu
+2000 = 200.000) sınırıyla; uyarıda kesilen plugin + okunan / gerçek toplam ("21643 (200.000 / 312.400)"); aşama "plugin X (i/n)". Çıktısı ayrıştırılmayan plugin'lerde
+(TLS sürüm plugin'leri, bulgular; `MetinGerek`) pluginText bellekte tutulmaz (`PluginKayitlariAsync(..., metin:false)`). Sahte Nessus'la (MaxSayfa 2, sayfa 100) yalnız 21643 kesildi.

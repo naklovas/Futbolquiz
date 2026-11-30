@@ -88,6 +88,9 @@ sealed class KriptoService(IConfiguration cfg, NessusService nessus, EnvanterSer
     static readonly HashSet<string> BulguPluginleri = ["69551", "35291", "57582", "51192", "15901", "42873", "65821", "31705", "26928"];
     static readonly HashSet<string> AcilBulgular = ["69551", "35291", "15901", "42873", "65821", "31705", "26928"];
 
+    // çıktısı ayrıştırılan plugin'ler; diğerlerinde (TLS sürüm plugin'leri, bulgular) yalnız varlık / ad yeter
+    static bool MetinGerek(int p) => p is 10863 or 21643 or 70657 or 56984 or 20007 || !(BulguPluginleri.Contains(p.ToString()) || p is 104743 or 121010 or 157288 or 136318 or 138330);
+
     IConfigurationSection K => cfg.GetSection("Kripto");
     int[] Pluginler => K.GetSection("Pluginler").Get<int[]>() is { Length: > 0 } p ? p : VarsayilanPluginler;
     string Tablo => K["Tablo"] is { Length: > 0 } t && Regex.IsMatch(t, @"^[A-Za-z0-9_.\[\]]+$") ? t : "dbo.DF_KRIPTO_ENVANTER";
@@ -154,12 +157,28 @@ sealed class KriptoService(IConfiguration cfg, NessusService nessus, EnvanterSer
                     break;
             }
 
-            j.Asama = "Nessus sonuçları okunuyor";
-            int gun = K.GetValue("NessusGun", nessus.AcikGun);
-            var (kayitlar, kesik) = await nessus.PluginKayitlariAsync(Pluginler, ipler, assetId, gun, K.GetValue("MaxSayfa", 100),
-                (o, t) => { j.Okunan = o; j.Toplam = t; }, ct);
-            j.Kesik = kesik;
-            if (kesik) j.Uyarilar.Add($"Nessus sonucu Kripto:MaxSayfa sınırında kesildi ({kayitlar.Count:N0} kayıt) — liste eksik olabilir.");
+            // Plugin BAŞINA ayrı sorgu (kullanıcı: tüm repo 200.000 kayıtta kesildi): hepsi tek sorguda iken sınıra kalabalık plugin'ler (21643 şifre listesi,
+            // 10863 sertifika…) dolduruyor, sıradaki plugin'ler HİÇ okunmayabiliyordu. Artık her plugin kendi Kripto:MaxSayfa sınırıyla okunur, kesilen plugin
+            // ve gerçek toplamı uyarıda yazılır. Çıktısı ayrıştırılmayan (yalnız varlığı önemli) plugin'lerin metni bellekte tutulmaz.
+            int gun = K.GetValue("NessusGun", nessus.AcikGun), maxSayfa = Math.Max(1, K.GetValue("MaxSayfa", 100));
+            var kayitlar = new List<NessusService.NessusKayit>();
+            var kesilen = new List<string>();
+            var pl = Pluginler.Distinct().ToList();
+            long oncekiToplam = 0;
+            for (int i = 0; i < pl.Count; i++)
+            {
+                int p = pl[i];
+                j.Asama = $"Nessus sonuçları okunuyor: plugin {p} ({i + 1}/{pl.Count})";
+                long top = 0; int bas = kayitlar.Count;
+                var (l, kes) = await nessus.PluginKayitlariAsync([p], ipler, assetId, gun, maxSayfa,
+                    (o, t) => { top = t; j.Okunan = bas + o; j.Toplam = oncekiToplam + t; }, ct, metin: MetinGerek(p));
+                kayitlar.AddRange(l);
+                oncekiToplam += Math.Max(top, l.Count);
+                if (kes) kesilen.Add($"{p} ({l.Count:N0} / {top:N0})");
+            }
+            j.Kesik = kesilen.Count > 0;
+            if (j.Kesik) j.Uyarilar.Add($"Nessus sonucu Kripto:MaxSayfa={maxSayfa} sınırında (plugin başına {maxSayfa * Math.Clamp(cfg.GetValue("Nessus:SayfaBoyutu", 2000), 100, 10000):N0} kayıt) " +
+                $"kesildi — okunan / toplam: {string.Join(", ", kesilen)}. Kripto:MaxSayfa'yı artırın ya da kapsamı daraltın.");
 
             j.Asama = "ayrıştırılıyor";
             var satirlar = kayitlar.Where(k => k.Port != "0").GroupBy(k => (k.Ip, k.Port, k.Protokol)).Select(g => Coz(g.Key.Ip, g.Key.Port, g.Key.Protokol, g.ToList())).ToList();
