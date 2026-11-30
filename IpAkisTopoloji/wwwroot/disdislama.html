@@ -106,7 +106,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = n => n == null ? "" : Number(n).toLocaleString("tr-TR");
 const tarih = d => d ? new Date(d).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
-const st = { satirlar: [], servisler: [] };
+const st = { satirlar: [], servisler: [], karar: true };
 async function getJson(url, opt) {
   const r = await fetch(url, opt); const b = await r.json().catch(() => ({}));
   if (r.status === 404) throw new Error("Sunucudaki DeltaFlow sürümünde dışlama yok (DLL güncel değil).");
@@ -124,7 +124,7 @@ function ciz() {
     : `<table><thead><tr><th>Tür</th><th>Segment / IP</th><th>Eşleşen servis</th><th>Not</th><th>Kim · ne zaman</th><th></th></tr></thead><tbody>${st.satirlar.map(d => {
         const n = st.servisler.filter(x => uyar(d, x)).length;
         return `<tr><td>${d.tur === "ip" ? "IP / CIDR" : "segment"}</td><td class="${d.tur === "ip" ? "mono" : ""}"><b>${esc(d.anahtar)}</b></td><td>${fmt(n)}</td>
-          <td>${esc(d.not ?? "")}</td><td class="sub">${esc(d.kullanici ?? "")} · ${tarih(d.tarih)}</td><td><button data-kaldir="${d.id}">geri al</button></td></tr>`; }).join("")}</tbody></table>`;
+          <td>${esc(d.not ?? "")}</td><td class="sub">${esc(d.kullanici ?? "")} · ${tarih(d.tarih)}</td><td><button data-kaldir="${d.id}" ${st.karar ? "" : "disabled"}>geri al</button></td></tr>`; }).join("")}</tbody></table>`;
 }
 function onizle() {
   const tur = $("#tur").value, a = $("#anahtar").value.trim();
@@ -158,6 +158,13 @@ async function yukle() {
 (async () => {
   const me = await fetch("api/me").then(r => r.ok ? r.json() : null).catch(() => null);
   if (me?.name) $("#me").textContent = "👤 " + me.name;
+  if (me?.yetki?.dislama === false) {
+    document.querySelectorAll("main input, main select, main button").forEach(x => x.disabled = true);
+    $("#onizleme").innerHTML = `<span class="err">🔒 Dışlamalar sayfası için yetkiniz yok${me?.name ? " (" + esc(me.name) + ")" : ""} — Yetki DokuPanel'den verilir.</span>`;
+    return;
+  }
+  st.karar = me?.yetki?.diserisimkarar !== false;
+  if (!st.karar) { $("#ekle").disabled = true; $("#ekle").insertAdjacentHTML("afterend", `<span class="err">🔒 Karar işlemleri (sorun yok, dışlama, incelemeye taşıma, not / durum) için yetkiniz yok — yalnız görüntüleyebilirsiniz. Yetki DokuPanel'den verilir.</span>`); }
   await yukle();
   try { const v = await getJson("api/diserisim?seri=1"); st.servisler = [...v.servisler, ...v.engel];
     const seg = [...new Set(st.servisler.map(x => x.segment).filter(Boolean))].sort();

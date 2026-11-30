@@ -60,7 +60,7 @@ topoloji çizer ve şirket içi AI'a etki analizi yaptırır. Canlıda IIS'te, W
 | `DisErisimAi.cs` | İnternetten erişilenler · AI yorumu: exe'leri toplu (olası yanlış alarm mı) ve tek servis değerlendirmesi, mevcut `Ai:Url` bağlantısıyla |
 | `../DisErisimServisi/` | AYRI Windows servisi (repo kökünde): her gece önceki günün firewall + Carbon Black verisinden internetten erişilen iç servisleri DF_DIS_ERISIM*'e yazar |
 | `Kripto.cs` | Kripto envanteri (`wwwroot/kripto.html`): Nessus sertifika (10863) / şifre takımı (21643) / SSH (70657) / TLS sürümü sonuçlarından sunucu × port anahtar, imza, ileri gizlilik, PQC önceliği (DF_KRIPTO_ENVANTER) |
-| `Yetki.cs` | İşlem + sayfa yetkileri (yazma, topoloji, dışa aktarma, toplu tahmin, TLS, fiziksel, açıklık taraması, erişim, işlev, etiket, eksik, imza, segment) — DokuPanel site kayıtları |
+| `Yetki.cs` | İşlem + sayfa yetkileri (yazma, topoloji, dışa aktarma, toplu tahmin, TLS, fiziksel, açıklık taraması, erişim, işlev, etiket, eksik, imza, segment, dış erişim, kripto, dış erişim inceleme / dışlamalar / karar, config taraması) — DokuPanel site kayıtları |
 | `AuthHelper.cs` | Kullanıcının verdiği DokuPanel yetki helper'ı (namespace `AppRel`), anahtar config'den |
 
 ## Veri kaynakları
@@ -1184,6 +1184,12 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   `IcAglarAsync` blok sayısı `MaxIcAg`'ı (500) aşınca en DAR blokları atıyordu → elle verilen /32 UAG IP'leri ilk düşenlerdi; artık IcAglar'daki bloklar (ve onları kapsayan bloklar)
   her zaman kalır. Hızlı çözüm: VDI segmentlerini Dışlamalar sayfasından dışlamak. Kılavuza 6. bölüm "Dışlamalar" eklendi (nasıl dışlanır, önizleme, ne olur / olmaz, geri alma,
   dışlama ↔ sorun yok ↔ IcAglar ayrımı), bölümler 7–10'a kaydı.
+  YETKİLER (kullanıcı: "son yaptığımız sayfalar için de DokuPanel'e yetki koyalım"): yeni sayfa yetkileri `Yetki:DisInceleme` (/api/diserisim/inceleme/{id} + olay; liste
+  ve taşıma rapordan da: [DisInceleme, DisErisim]), `Yetki:Dislama` (/api/diserisim/dislama; önizleme için GET /api/diserisim [DisErisim, Dislama]), `Yetki:WebConfig`
+  (/api/ucmdb/tara | segmentler | kurallar | dosyaturleri; /api/ucmdb/belge [Tls, WebConfig]); inceleme sayfasının ai/sohbet, sm, GET ai/risk uçları [DisErisim, DisInceleme].
+  İŞLEM yetkisi `Yetki:DisErisimKarar`: POST onay (+kaldır), dislama (+kaldır), inceleme (taşı), inceleme olay (not / durum; YALNIZ AI görüşmesi kaydı serbest). Ayar boşsa
+  `Yedek`: DisInceleme / Dislama / DisErisimKarar → DisErisim, WebConfig → Tls (eski kurulumda davranış aynı). Arayüz: /api/me anahtarları disinceleme, dislama, diserisimkarar,
+  webconfig; karar yetkisi yoksa diserisim.html'de uyarı satırı, disdislama.html'de "Dışla" / "geri al" ve disinceleme.html'de "Kaydet" pasif + uyarı. Sahte /api/me ile Playwright'ta denendi.
   Kullanıcı: betik "silinecek 0" verdi → sağlamlaştırıldı: @AG'deki sekme / CR / LF / bölünmez boşluk temizlenir (Excel'den yapıştırma), DIS_IP "::ffff:a.b.c.d" IPv4'e
   indirgenir; özette "listede okunan", "listedeki IP'lerden gelen _KAYNAK satırı", "görüldüğü servis" sayıları; 4) TEŞHİS: en çok sunucuya gelen ilk 60 dış IP (listede mi) —
   UAG'ler en üstte görünür. 0 çıkmasının iki nedeni: IP'ler tabloda yok / farklı (teşhis tablosu) ya da servislere UAG dışında başka dış IP'ler de gelmiş (karışık → dokunulmaz).

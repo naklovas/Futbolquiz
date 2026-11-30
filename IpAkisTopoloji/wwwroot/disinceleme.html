@@ -241,7 +241,7 @@ function detayCiz() {
         <span class="sp"></span><a class="small" href="diserisim.html?ac=${encodeURIComponent(i.ip + ":" + i.port)}" target="_blank" rel="noopener">raporda aç ↗</a>
         <a class="small" href="./?ip=${encodeURIComponent(i.ip)}" target="_blank" rel="noopener">IP topolojisi ↗</a></div>
       <textarea id="dNot" rows="3" placeholder="Not ekle: kime soruldu, ne cevap geldi, alınan karar…"></textarea>
-      <div class="tools"><button type="button" class="primary" id="dKaydet">Kaydet</button><span class="sub">Not ve / veya durum değişikliği geçmişe yazılır (adınızla).</span><span class="err" id="dHata"></span></div></div>
+      <div class="tools"><button type="button" class="primary" id="dKaydet" ${st.karar ? "" : "disabled"}>Kaydet</button><span class="sub">${st.karar ? "Not ve / veya durum değişikliği geçmişe yazılır (adınızla)." : "🔒 Karar işlemleri (sorun yok, dışlama, incelemeye taşıma, not / durum) için yetkiniz yok — yalnız görüntüleyebilirsiniz. Yetki DokuPanel'den verilir."}</span><span class="err" id="dHata"></span></div></div>
     ${d.risk ? `<div><h3>AI risk değerlendirmesi</h3>${riskRozet(d.risk)} ${esc(d.risk.gerekce ?? "")}${d.risk.oneri ? `<div class="small"><b>Öneri:</b> ${esc(d.risk.oneri)}</div>` : ""}<div class="sub">${esc(d.risk.model ?? "")} · ${tarih(d.risk.tarih)}</div></div>` : ""}
     <div class="kutu"><div class="tools"><b>🤖 AI ile görüş</b><span class="sub">bağlam: bu servis + incelemedeki tüm notlar ve kararlar · her soru-cevap geçmişe yazılır</span></div>
       <div class="akis" id="dAkis">${s.mesajlar.map(m => `<div class="sMsj ${m.hata ? "hata" : m.rol}">${esc(m.metin)}</div>`).join("")}${s.bekliyor ? `<div class="sMsj assistant"><span class="spinner"></span> AI düşünüyor…</div>` : ""}</div>
@@ -285,7 +285,8 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#drawe
 async function acilis() {
   const me = await fetch("api/me").then(r => r.ok ? r.json() : null).catch(() => null);
   if (me?.name) $("#me").textContent = "👤 " + me.name;
-  if (me?.yetki?.diserisim === false) { $("#body").innerHTML = `<tr><td colspan="7" class="empty err">🔒 Bu sayfa için yetkiniz yok — Yetki DokuPanel'den verilir.</td></tr>`; return; }
+  st.karar = me?.yetki?.diserisimkarar !== false;
+  if (me?.yetki?.disinceleme === false) { $("#body").innerHTML = `<tr><td colspan="7" class="empty err">🔒 Bu sayfa için yetkiniz yok — Yetki DokuPanel'den verilir.</td></tr>`; return; }
   await yukle();
   const id = +new URLSearchParams(location.search).get("id");
   if (id) ac(id);

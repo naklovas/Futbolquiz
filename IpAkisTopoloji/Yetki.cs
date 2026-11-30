@@ -21,14 +21,24 @@
 //   Segment  — Segment / etiket tarama sayfası (/api/segment)                                      (boşsa Topoloji ile aynı)
 //   DisErisim — İnternetten erişilen servisler raporu (/api/diserisim; DisErisimServisi'nin tabloları) (boşsa Topoloji ile aynı)
 //   Kripto   — Kripto envanteri sayfası (/api/kripto; Nessus sertifika / şifre / SSH sonuçları)      (boşsa Topoloji ile aynı)
+//   DisInceleme — Dış erişim inceleme sayfası (/api/diserisim/inceleme/{id}, olaylar; listesi rapor sayfasında da görünür)  (boşsa DisErisim ile aynı)
+//   Dislama  — Dış erişim dışlamalar sayfası (/api/diserisim/dislama)                              (boşsa DisErisim ile aynı)
+//   WebConfig — config taraması sayfası (/api/ucmdb/tara, segmentler, kurallar, dosyaturleri)       (boşsa Tls ile aynı)
+// İŞLEM: DisErisimKarar — dış erişimde KARAR işlemleri: "sorun yok" ekle / kaldır, dışla / geri al, incelemeye taşı, inceleme notu / durumu
+//              (kim ne yaptı işlem geçmişine yazılır; görmek için sayfa yetkisi ayrıca gerekir)    (boşsa DisErisim ile aynı)
 // Auth ara katmanı /api isteklerinde gereken siteleri sorar (kullanıcı + site başına Auth:CacheMinutes önbellek; aynı ad tek sorgu),
 // sonuç context.Items["Yetki"]. DokuPanel'e ulaşılamazsa o işlem kapalı. Auth kapalıysa (yerel) yalnız listeler geçerli.
 // ---------------------------------------------------------------------------
 static class Yetki
 {
     public const string Yazma = "Yazma", Topoloji = "Topoloji", Disari = "Disari", Toplu = "Toplu", Tls = "Tls", Fiziksel = "Fiziksel", FizikselDeger = "FizikselDeger",
-        Zafiyet = "Zafiyet", Erisim = "Erisim", Islev = "Islev", Etiket = "Etiket", Eksik = "Eksik", Imza = "Imza", Segment = "Segment", DisErisim = "DisErisim", Kripto = "Kripto";
-    public static readonly string[] Turler = [Yazma, Topoloji, Disari, Toplu, Tls, Fiziksel, FizikselDeger, Zafiyet, Erisim, Islev, Etiket, Eksik, Imza, Segment, DisErisim, Kripto];
+        Zafiyet = "Zafiyet", Erisim = "Erisim", Islev = "Islev", Etiket = "Etiket", Eksik = "Eksik", Imza = "Imza", Segment = "Segment", DisErisim = "DisErisim", Kripto = "Kripto",
+        DisInceleme = "DisInceleme", Dislama = "Dislama", DisErisimKarar = "DisErisimKarar", WebConfig = "WebConfig";
+    public static readonly string[] Turler = [Yazma, Topoloji, Disari, Toplu, Tls, Fiziksel, FizikselDeger, Zafiyet, Erisim, Islev, Etiket, Eksik, Imza, Segment, DisErisim, Kripto,
+        DisInceleme, Dislama, DisErisimKarar, WebConfig];
+
+    // Ayarı boşsa bağlı olduğu yetki (yeni sayfalar: eski kurulumda davranış değişmesin)
+    static string? Yedek(string tur) => tur switch { DisInceleme or Dislama or DisErisimKarar => DisErisim, WebConfig => Tls, _ => null };
 
     // Topoloji'ye düşen (boşsa Topoloji sitesi kullanılan) yetkiler
     static bool TopolojiyeDuser(string tur) => tur is Tls or Fiziksel or Zafiyet or Erisim or Islev or Etiket or Eksik or Imza or Segment or DisErisim or Kripto;
@@ -38,6 +48,7 @@ static class Yetki
     {
         string? s = cfg[$"Yetki:{tur}"];
         if (string.IsNullOrWhiteSpace(s) && tur == Yazma) s = cfg["Etiket:YazmaSiteAdi"];
+        if (string.IsNullOrWhiteSpace(s) && Yedek(tur) is { } y) return Site(cfg, y);
         if (string.IsNullOrWhiteSpace(s) && tur is Topoloji or Disari or FizikselDeger) return Site(cfg, Yazma);
         if (string.IsNullOrWhiteSpace(s) && TopolojiyeDuser(tur)) return Site(cfg, Topoloji);
         return string.IsNullOrWhiteSpace(s) ? null : s.Trim();
@@ -50,6 +61,7 @@ static class Yetki
             return Var(cfg, ctx, Yazma) && (Site(cfg, Toplu) is { } ts ? Doku(cfg, ctx, ts) : InList(cfg, "Eksik:TopluYetkililer", user, ["visikhan"]));
         if (tur == FizikselDeger && !Var(cfg, ctx, Fiziksel)) return false;
         if (Site(cfg, tur) is { } site) return Doku(cfg, ctx, site);
+        if (Yedek(tur) is { } y) return Var(cfg, ctx, y);
         return tur == Yazma ? InList(cfg, "Etiket:Yazanlar", user, []) : TopolojiyeDuser(tur) ? Var(cfg, ctx, Topoloji) : Var(cfg, ctx, Yazma);
     }
 
@@ -72,8 +84,18 @@ static class Yetki
         if (B("/api/segment/exeag")) return ([Segment, Etiket, Islev], "Segment / etiket tarama");
         if (B("/api/segment")) return ([Segment, Etiket], "Segment / etiket tarama");
         if (B("/api/tls/toplu")) return ([Tls], "TLS toplu sorgu");
+        if (B("/api/diserisim/dislama")) return ([Dislama], "Dış erişim dışlamalar");
+        // inceleme listesi ve "incelemeye taşı" rapor sayfasından da kullanılır; ayrıntı / olaylar yalnız inceleme sayfası
+        if (B("/api/diserisim/inceleme")) return yol.Value!.TrimEnd('/').Equals("/api/diserisim/inceleme", StringComparison.OrdinalIgnoreCase)
+            ? ([DisInceleme, DisErisim], "Dış erişim inceleme") : ([DisInceleme], "Dış erişim inceleme");
+        // inceleme sayfasının kullandığı AI görüşme / risk / SM uçları; dışlamalar sayfasının önizlemesi (servis listesi)
+        if (B("/api/diserisim/ai/sohbet") || B("/api/diserisim/sm") || (B("/api/diserisim/ai/risk") && metot == "GET"))
+            return ([DisErisim, DisInceleme], "İnternetten erişilen servisler");
+        if (yol.Value!.TrimEnd('/').Equals("/api/diserisim", StringComparison.OrdinalIgnoreCase)) return ([DisErisim, Dislama], "İnternetten erişilen servisler");
         if (B("/api/diserisim")) return ([DisErisim], "İnternetten erişilen servisler");
         if (B("/api/kripto")) return ([Kripto], "Kripto envanteri");
+        if (B("/api/ucmdb/tara") || B("/api/ucmdb/segmentler") || B("/api/ucmdb/kurallar") || B("/api/ucmdb/dosyaturleri")) return ([WebConfig], "config taraması");
+        if (B("/api/ucmdb/belge") && !B("/api/ucmdb/belgeler")) return ([Tls, WebConfig], "UCMDB web.config");
         if (B("/api/ucmdb")) return ([Tls], "UCMDB web.config");
         if (B("/api/fiziksel") && !B("/api/fiziksel/ip")) return ([Fiziksel], "Fiziksel envanter");
         if (B("/api/envanter/yenile")) return ([Yazma], "Envanteri yeniden yükleme");

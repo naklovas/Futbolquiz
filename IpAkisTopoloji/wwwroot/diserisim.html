@@ -932,6 +932,12 @@ async function acilis() {
     $("#run").innerHTML = `<span class="err">🔒 Bu sayfa için yetkiniz yok${me?.name ? " (" + esc(me.name) + ")" : ""} — Yetki DokuPanel'den verilir.</span>`;
     return;
   }
+  if (st.yetki.diserisimkarar === false) {
+    const n = document.createElement("div");
+    n.className = "small err"; n.style.margin = "0 0 8px";
+    n.textContent = "🔒 Karar işlemleri (sorun yok, dışlama, incelemeye taşıma, not / durum) için yetkiniz yok — yalnız görüntüleyebilirsiniz. Yetki DokuPanel'den verilir.";
+    $("#run").before(n);
+  }
   const qs = new URLSearchParams(location.search);
   if (qs.get("q")) $("#q").value = qs.get("q");
   await yukle();

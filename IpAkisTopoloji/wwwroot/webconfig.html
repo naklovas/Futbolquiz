@@ -248,7 +248,7 @@ async function basla() {
     const r = await fetch("api/ucmdb/tara", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req) });
     const b = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
     if (r.status === 404 || r.status === 405) throw new Error("Sunucudaki DeltaFlow sürümünde config taraması yok (DLL güncel değil).");
-    if (r.status === 403) throw new Error(b.error || "Yetkiniz yok (TLS toplu sorgu yetkisi gerekir; DokuPanel).");
+    if (r.status === 403) throw new Error(b.error || "Yetkiniz yok (config taraması yetkisi; DokuPanel).");
     if (!r.ok) throw new Error(b.error || `HTTP ${r.status}`);
     Object.assign(st, { id: b.id, is: null, belgeler: [], urller: [], exeler: [], eslesmeler: [], bulgular: [], belgeOf: new Map(), limit: 1000, araSonuc: null,
       araTerimler: req.aramalar, araRx: req.regex, araBk: req.buyukKucuk });
@@ -581,14 +581,14 @@ function sayfaKilit(kul) {
   document.querySelectorAll("main input, main select, main textarea, main button").forEach(x => { x.disabled = true; x.style.pointerEvents = "none"; });
   const k = document.createElement("div");
   k.style.cssText = "color:var(--err);padding:0 0 12px;font-weight:600";
-  k.textContent = `🔒 web.config taraması yetkiniz yok${kul ? " (" + kul + ")" : ""} — TLS toplu sorgu yetkisi gerekir. Yetki DokuPanel'den verilir.`;
+  k.textContent = `🔒 web.config taraması yetkiniz yok${kul ? " (" + kul + ")" : ""} — Yetki DokuPanel'den verilir.`;
   $("#formPanel").prepend(k);
 }
 async function acilis() {
   const me = await fetch("api/me").then(r => r.ok ? r.json() : null).catch(() => null);
   if (me?.name) $("#me").textContent = "👤 " + me.name;
   st.yetki = me?.yetki || {};
-  if (st.yetki.tls === false) { sayfaKilit(me?.name); return; }
+  if (st.yetki.webconfig === false) { sayfaKilit(me?.name); return; }
   const qs = new URLSearchParams(location.search);
   if (qs.get("ip")) { $("#ips").value = qs.get("ip").split(",").join("\n"); $("#ips").dispatchEvent(new Event("input")); }
   fetch("api/ucmdb/kurallar").then(r => r.ok ? r.json() : []).then(k => { if (!st.kurallar.length) st.kurallar = k ?? []; kurallarCiz(); }).catch(() => { $("#kurallar").textContent = "kurallar okunamadı (DLL güncel değil?)"; });

@@ -1301,14 +1301,16 @@ app.MapGet("/api/diserisim/onay", async (DisErisimService d, CancellationToken c
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
     catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
 });
-app.MapPost("/api/diserisim/onay", async (DeOnayIstek req, HttpContext ctx, DisErisimService d, CancellationToken ct) =>
+app.MapPost("/api/diserisim/onay", async (DeOnayIstek req, HttpContext ctx, IConfiguration cfg, DisErisimService d, CancellationToken ct) =>
 {
+    if (!Yetki.Var(cfg, ctx, Yetki.DisErisimKarar)) return Yetki.Red(ctx, "Dış erişim karar (sorun yok / dışlama / inceleme)");
     try { return Results.Ok(new { id = await d.OnayEkleAsync(req, ctx.User?.Identity?.Name ?? "?", ct) }); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
     catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
 });
-app.MapPost("/api/diserisim/onay/{id:int}/kaldir", async (int id, HttpContext ctx, DisErisimService d, CancellationToken ct) =>
+app.MapPost("/api/diserisim/onay/{id:int}/kaldir", async (int id, HttpContext ctx, IConfiguration cfg, DisErisimService d, CancellationToken ct) =>
 {
+    if (!Yetki.Var(cfg, ctx, Yetki.DisErisimKarar)) return Yetki.Red(ctx, "Dış erişim karar (sorun yok / dışlama / inceleme)");
     try { await d.OnayKaldirAsync(id, ctx.User?.Identity?.Name ?? "?", ct); return Results.Ok(new { ok = true }); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
     catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
@@ -1320,14 +1322,16 @@ app.MapGet("/api/diserisim/dislama", async (DisErisimService d, CancellationToke
     try { return Results.Ok(new { satirlar = await d.DislamalarAsync(ct), kurallar }); }
     catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.Ok(new { satirlar = Array.Empty<object>(), kurallar, hata = ex.Message }); }
 });
-app.MapPost("/api/diserisim/dislama", async (DeDislamaIstek req, HttpContext ctx, DisErisimService d, CancellationToken ct) =>
+app.MapPost("/api/diserisim/dislama", async (DeDislamaIstek req, HttpContext ctx, IConfiguration cfg, DisErisimService d, CancellationToken ct) =>
 {
+    if (!Yetki.Var(cfg, ctx, Yetki.DisErisimKarar)) return Yetki.Red(ctx, "Dış erişim karar (sorun yok / dışlama / inceleme)");
     try { return Results.Ok(new { id = await d.DislamaEkleAsync(req, ctx.User?.Identity?.Name ?? "?", ct) }); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
     catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
 });
-app.MapPost("/api/diserisim/dislama/{id:int}/kaldir", async (int id, HttpContext ctx, DisErisimService d, CancellationToken ct) =>
+app.MapPost("/api/diserisim/dislama/{id:int}/kaldir", async (int id, HttpContext ctx, IConfiguration cfg, DisErisimService d, CancellationToken ct) =>
 {
+    if (!Yetki.Var(cfg, ctx, Yetki.DisErisimKarar)) return Yetki.Red(ctx, "Dış erişim karar (sorun yok / dışlama / inceleme)");
     try { await d.DislamaKaldirAsync(id, ctx.User?.Identity?.Name ?? "?", ct); return Results.Ok(new { ok = true }); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
     catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
@@ -1349,14 +1353,18 @@ app.MapGet("/api/diserisim/inceleme/{id:int}", async (int id, DisErisimService d
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
     catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
 });
-app.MapPost("/api/diserisim/inceleme", async (DeTasiIstek req, HttpContext ctx, DisErisimService d, CancellationToken ct) =>
+app.MapPost("/api/diserisim/inceleme", async (DeTasiIstek req, HttpContext ctx, IConfiguration cfg, DisErisimService d, CancellationToken ct) =>
 {
+    if (!Yetki.Var(cfg, ctx, Yetki.DisErisimKarar)) return Yetki.Red(ctx, "Dış erişim karar (sorun yok / dışlama / inceleme)");
     try { return Results.Ok(new { id = await d.TasiAsync(req, ctx.User?.Identity?.Name ?? "?", ct) }); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
     catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
 });
-app.MapPost("/api/diserisim/inceleme/{id:int}/olay", async (int id, DeOlayIstek req, HttpContext ctx, DisErisimService d, CancellationToken ct) =>
+app.MapPost("/api/diserisim/inceleme/{id:int}/olay", async (int id, DeOlayIstek req, HttpContext ctx, IConfiguration cfg, DisErisimService d, CancellationToken ct) =>
 {
+    // yalnız AI görüşmesinin kaydı karar sayılmaz (inceleme sayfasını görebilen kaydeder); not / durum karar yetkisi ister
+    bool yalnizGorusme = string.IsNullOrWhiteSpace(req.Not) && string.IsNullOrWhiteSpace(req.Durum);
+    if (!yalnizGorusme && !Yetki.Var(cfg, ctx, Yetki.DisErisimKarar)) return Yetki.Red(ctx, "Dış erişim karar (sorun yok / dışlama / inceleme)");
     try { await d.OlayEkleAsync(id, req, ctx.User?.Identity?.Name ?? "?", ct); return Results.Ok(new { ok = true }); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
     catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
