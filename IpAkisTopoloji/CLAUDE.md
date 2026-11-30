@@ -1170,7 +1170,7 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   verilirse o servis + "ip:" / "sunucu:" + segment + tum). Sayfa: "📜 İşlem geçmişi" sekmesi (son 90 gün; gece taramaları DF_DIS_ERISIM_CALISMA'dan "🌙 gece taraması" satırı
   olarak birleşir; ip:port hedefe tıklayınca servis açılır), sağ panelde "📜 Bu servisin geçmişi" (`islemPanelHtml`, her açılışta tazelenir).
   KULLANIM KILAVUZU: `wwwroot/disrehber.html` (statik; başlıkta "📘 Kullanım kılavuzu ↗"): ne gösterir, ekran, rozetler, bir kaydı incelemek, karar (inceleme / sorun yok /
-  dışlama tablosu), yanlış alarmlar, AI, işlem geçmişi, SSS.
+  dışlama tablosu), dışlamalar, yanlış alarmlar, AI, işlem geçmişi, SSS.
   SM 5 YIL (kullanıcı: "SM'de 5 yıl önce girilenler yok, hep son 5 yıl var"): dış erişim SM sorgusu artık `DisErisim:SmYil` (varsayılan 5; eskiden Eksik:SmYil / Islev:SmYil
   = 3'e bağlıydı — 2 yıl boşa gidiyordu); ERT eksikleri / işlev haritası kendi ayarında. Kanıt kuralı "SM'de talep bulunamadı ≠ talep yok" (5 yıldan eski talep olabilir; "son 5 yılda
   talep bulunamadı" de, firewall kuralının tarihine / açıklamasına bak); risk / servis yönergelerinde "açıklanamayan" → "belgesiz"; sayfa hükmü "✖ Son N yılda … bulunamadı — daha eski
@@ -1178,6 +1178,12 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   ZSATUNNEL TEMİZLİK: `sql/dis_erisim_zsatunnel_temizlik.sql` (tek seferlik; @UYGULA = 0 önizleme / 1 sil, tek transaction): KAYNAK = 'CB' ve EXE'deki süreçlerin HEPSİ
   zsatunnel.exe olan servisler + _GUN (FW = 0) / _DETAY (CB) / _KAYNAK / _AI_RISK; FW+CB ya da başka süreçli olanlara dokunmaz. Kullanıcı "alarmları temizlemiyor sanki" dedi →
   tanı sorgusu verildi (alarmdaki zsatunnel satırlarının KAYNAK / EXE'si), cevap bekleniyor.
+  VDI / ARA CİHAZ (kullanıcı: "UAG IP'lerini IcAglar'a ekle demişsin, VDI'lar hâlâ geliyor"): (1) IcAglar yalnız SONRAKİ gece taramalarını etkiler; rapor DF_DIS_ERISIM'in
+  tüm kümülatif satırlarını gösterir → eski kayıtlar kalır. `sql/dis_erisim_icag_temizlik.sql` (tek seferlik, @AG listesine IP / CIDR, @UYGULA 0 / 1): _KAYNAK'taki dış IP'lerinin
+  HEPSİ listeye düşen servisler + _GUN / _DETAY / _KAYNAK / _AI_RISK silinir; listede olmayan dış IP'si de olan servislere dokunulmaz (önizlemede ayrı liste). (2) HATA: DisErisimServisi
+  `IcAglarAsync` blok sayısı `MaxIcAg`'ı (500) aşınca en DAR blokları atıyordu → elle verilen /32 UAG IP'leri ilk düşenlerdi; artık IcAglar'daki bloklar (ve onları kapsayan bloklar)
+  her zaman kalır. Hızlı çözüm: VDI segmentlerini Dışlamalar sayfasından dışlamak. Kılavuza 6. bölüm "Dışlamalar" eklendi (nasıl dışlanır, önizleme, ne olur / olmaz, geri alma,
+  dışlama ↔ sorun yok ↔ IcAglar ayrımı), bölümler 7–10'a kaydı.
   bloklar / F5 önde), S2S VPN etiketi (src_zone / tunnel arayüzü; zon sorgusu bekleniyor), yanlış alarm oranı göstergesi, "sorun yok" gözden geçirme hatırlatması.
   İNCELEME (`DisErisimInceleme.cs`, `wwwroot/disinceleme.html` AYRI SAYFA; kullanıcı: "dış erişim inceleme ekranı yap, incelemeye taşı dediklerim orada biriksin,
   AI yorumları vs gitsin"): DF_DIS_ERISIM_INCELEME (IP + PORT tekil, DURUM Açık | İnceleniyor | Risk kabul | Yanlış alarm | Kapatıldı, BASLIK, SERVIS_OZET JSON,

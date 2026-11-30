@@ -291,6 +291,8 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
         var l = new List<(uint Ag, int N)>();
         void Ekle(string? c) { if (Cidr(c) is { } x && !Ozel.Any(o => Icinde(Cidr(o)!.Value, x))) l.Add(x); }
         foreach (var c in D.GetSection("IcAglar").Get<string[]>() ?? []) Ekle(c);
+        // elle verilen IcAglar (ör. UAG / ara cihaz IP'leri, çoğu /32) MaxIcAg sınırında ASLA düşmez — eskiden en dar bloklar önce atılıyordu
+        var elle = l.ToHashSet();
         bool dbVar = !string.IsNullOrWhiteSpace(D["Baglanti"]) || !string.IsNullOrWhiteSpace(cfg.GetConnectionString("Envanter"));
         if (!dbVar)
         {
@@ -315,8 +317,10 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
         int max = D.GetValue("MaxIcAg", 500);
         if (tek.Count > max)
         {
-            mesaj.Add($"Kurum içi genel blok sayısı {tek.Count} > DisErisim:MaxIcAg={max}; en geniş {max} blok kullanıldı (dar bloklardaki iç kaynaklar dış sayılabilir).");
-            tek = tek.Take(max).ToList();
+            mesaj.Add($"Kurum içi genel blok sayısı {tek.Count} > DisErisim:MaxIcAg={max}; DisErisim:IcAglar'ın hepsi + segment tablosunun en geniş blokları kullanıldı (dar bloklardaki iç kaynaklar dış sayılabilir).");
+            bool Oncelik((uint Ag, int N) t) => elle.Any(e => Icinde(t, e));   // elle verilen bloğu kapsayan blok da kalır
+            int on = tek.Count(Oncelik);
+            tek = tek.Where(Oncelik).Concat(tek.Where(x => !Oncelik(x)).Take(Math.Max(0, max - on))).ToList();
         }
         log.LogInformation("Kurum içi genel (public) blok: {N} — bunlardan gelen trafik dış sayılmaz", tek.Count);
         return tek.Select(x => $"{new IPAddress(BitConverter.GetBytes(x.Ag).Reverse().ToArray())}/{x.N}").ToList();

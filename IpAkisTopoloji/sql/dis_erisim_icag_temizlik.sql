@@ -1,0 +1,96 @@
+-- ---------------------------------------------------------------------------
+-- TEK SEFERLİK: DF_DIS_ERISIM* tablolarından, dış kaynağı aslında KURUMUN KENDİ cihazı olan (ör. Horizon UAG → VDI, genel IP'li ara cihaz)
+-- eski kayıtları temizler.
+-- Neden: DisErisim:IcAglar'a eklenen IP / CIDR'lar YALNIZ sonraki gece taramalarında iç sayılır; daha önce yazılmış servisler tablolarda kalır
+-- (rapor tüm kümülatif servisleri gösterir). Bu betik o eski kayıtları siler.
+--
+-- Silinen: dış kaynak IP'lerinin HEPSİ aşağıdaki listeye düşen servisler + bunların günlük (_GUN), dış IP ayrıntısı (_DETAY, _KAYNAK) ve
+-- AI risk (_AI_RISK) satırları. Listede olmayan başka bir dış IP'den de erişilmiş servislere DOKUNULMAZ (onlar gerçekten dışa açık olabilir;
+-- önizlemede ayrıca sayılır). İnceleme / "sorun yok" / dışlama / işlem geçmişi kayıtları silinmez.
+--
+-- KULLANIM: 1) Aşağıdaki @AG listesine cihazın IP'lerini (ya da CIDR) yazın — DisErisim:IcAglar'a yazdıklarınızın aynısı.
+--           2) Olduğu gibi çalıştırın (@UYGULA = 0) → yalnız ne silineceğini gösterir.
+--           3) Sonuç doğruysa @UYGULA = 1 yapıp yeniden çalıştırın → tek transaction içinde siler.
+-- Tablo adlarınız farklıysa (DisErisim:Tablolar:*) aşağıda değiştirin. Yalnız IPv4.
+-- ---------------------------------------------------------------------------
+SET NOCOUNT ON;
+DECLARE @UYGULA BIT = 0;          -- 0 = yalnız göster, 1 = sil
+
+DECLARE @AG TABLE (CIDR VARCHAR(50) NOT NULL);
+INSERT INTO @AG (CIDR) VALUES
+    ('0.0.0.0/32');               -- ÖRNEK, SİLİN: ('a.b.c.d'), ('a.b.c.0/28') ... cihazın IP'leri / blokları
+
+-- IP → sayı
+IF OBJECT_ID('tempdb..#AG') IS NOT NULL DROP TABLE #AG;
+WITH a AS (
+    SELECT LTRIM(RTRIM(CIDR)) AS C,
+           LEFT(LTRIM(RTRIM(CIDR)), CHARINDEX('/', LTRIM(RTRIM(CIDR)) + '/') - 1) AS IP,
+           CASE WHEN CHARINDEX('/', CIDR) > 0 THEN TRY_CAST(SUBSTRING(CIDR, CHARINDEX('/', CIDR) + 1, 3) AS INT) ELSE 32 END AS N
+    FROM @AG),
+b AS (
+    SELECT C, N, TRY_CAST(PARSENAME(IP, 4) AS BIGINT) * 16777216 + TRY_CAST(PARSENAME(IP, 3) AS BIGINT) * 65536
+              + TRY_CAST(PARSENAME(IP, 2) AS BIGINT) * 256 + TRY_CAST(PARSENAME(IP, 1) AS BIGINT) AS S,
+           POWER(CAST(2 AS BIGINT), 32 - N) AS BOY
+    FROM a WHERE N BETWEEN 0 AND 32)
+SELECT C, S - S % BOY AS BAS, S - S % BOY + BOY - 1 AS BIT
+INTO #AG FROM b WHERE S IS NOT NULL;
+
+IF EXISTS (SELECT 1 FROM @AG a WHERE NOT EXISTS (SELECT 1 FROM #AG g WHERE g.C = LTRIM(RTRIM(a.CIDR))))
+    SELECT 'UYARI: okunamayan satır (geçersiz IP / CIDR), atlandı' AS ne, CIDR FROM @AG a WHERE NOT EXISTS (SELECT 1 FROM #AG g WHERE g.C = LTRIM(RTRIM(a.CIDR)));
+
+-- servis başına dış kaynak IP'leri: listede mi?
+IF OBJECT_ID('tempdb..#K') IS NOT NULL DROP TABLE #K;
+SELECT k.IP, k.PORT, k.DIS_IP,
+       CASE WHEN EXISTS (SELECT 1 FROM #AG g
+                         WHERE TRY_CAST(PARSENAME(k.DIS_IP, 4) AS BIGINT) * 16777216 + TRY_CAST(PARSENAME(k.DIS_IP, 3) AS BIGINT) * 65536
+                             + TRY_CAST(PARSENAME(k.DIS_IP, 2) AS BIGINT) * 256 + TRY_CAST(PARSENAME(k.DIS_IP, 1) AS BIGINT) BETWEEN g.BAS AND g.BIT)
+            THEN 1 ELSE 0 END AS CIHAZ
+INTO #K
+FROM dbo.DF_DIS_ERISIM_KAYNAK k;
+
+IF OBJECT_ID('tempdb..#Z') IS NOT NULL DROP TABLE #Z;
+SELECT d.IP, d.PORT, d.KAYNAK, d.EXE, d.SUNUCU, d.ILK_GORULME, d.SON_GORULME, d.TOPLAM_OTURUM,
+       (SELECT COUNT(*) FROM #K k WHERE k.IP = d.IP AND k.PORT = d.PORT) AS DIS_IP_SAYISI
+INTO #Z
+FROM dbo.DF_DIS_ERISIM d
+WHERE EXISTS (SELECT 1 FROM #K k WHERE k.IP = d.IP AND k.PORT = d.PORT AND k.CIHAZ = 1)
+  AND NOT EXISTS (SELECT 1 FROM #K k WHERE k.IP = d.IP AND k.PORT = d.PORT AND k.CIHAZ = 0);
+
+-- 1) Özet
+SELECT 'silinecek servis (IP:port) — dış kaynağın hepsi listedeki cihaz' AS ne, COUNT(*) AS sayi FROM #Z
+UNION ALL SELECT 'farklı sunucu (IP)', COUNT(DISTINCT IP) FROM #Z
+UNION ALL SELECT 'günlük satır (_GUN)', COUNT(*) FROM dbo.DF_DIS_ERISIM_GUN g JOIN #Z z ON z.IP = g.IP AND z.PORT = g.PORT
+UNION ALL SELECT 'dış IP ayrıntısı (_DETAY)', COUNT(*) FROM dbo.DF_DIS_ERISIM_DETAY t JOIN #Z z ON z.IP = t.IP AND z.PORT = t.PORT
+UNION ALL SELECT 'kümülatif dış IP (_KAYNAK)', COUNT(*) FROM dbo.DF_DIS_ERISIM_KAYNAK k JOIN #Z z ON z.IP = k.IP AND z.PORT = k.PORT
+UNION ALL SELECT 'AI risk satırı (_AI_RISK)', CASE WHEN OBJECT_ID('dbo.DF_DIS_ERISIM_AI_RISK') IS NULL THEN 0
+              ELSE (SELECT COUNT(*) FROM dbo.DF_DIS_ERISIM_AI_RISK r JOIN #Z z ON z.IP = r.IP AND z.PORT = r.PORT) END
+UNION ALL SELECT 'DOKUNULMAYAN: cihazla birlikte başka dış IP de görülen servis',
+              (SELECT COUNT(*) FROM (SELECT IP, PORT FROM #K GROUP BY IP, PORT HAVING MAX(CIHAZ) = 1 AND MIN(CIHAZ) = 0) x);
+
+-- 2) Silinecek servislerin listesi (ilk 200)
+SELECT TOP (200) IP, PORT, KAYNAK, SUNUCU, ILK_GORULME, SON_GORULME, TOPLAM_OTURUM, DIS_IP_SAYISI, EXE FROM #Z ORDER BY TOPLAM_OTURUM DESC;
+
+-- 3) Dokunulmayan karışık servisler (ilk 100): cihaz dışındaki dış IP'ler
+SELECT TOP (100) k.IP, k.PORT, SUM(k.CIHAZ) AS cihaz_ip, SUM(1 - k.CIHAZ) AS baska_dis_ip,
+       STRING_AGG(CASE WHEN k.CIHAZ = 0 THEN k.DIS_IP END, ', ') AS baska_dis_ipler
+FROM #K k GROUP BY k.IP, k.PORT HAVING MAX(k.CIHAZ) = 1 AND MIN(k.CIHAZ) = 0 ORDER BY baska_dis_ip DESC;
+
+IF @UYGULA = 1
+BEGIN
+    BEGIN TRY
+        BEGIN TRAN;
+        DELETE g FROM dbo.DF_DIS_ERISIM_GUN g JOIN #Z z ON z.IP = g.IP AND z.PORT = g.PORT;
+        DELETE t FROM dbo.DF_DIS_ERISIM_DETAY t JOIN #Z z ON z.IP = t.IP AND z.PORT = t.PORT;
+        DELETE k FROM dbo.DF_DIS_ERISIM_KAYNAK k JOIN #Z z ON z.IP = k.IP AND z.PORT = k.PORT;
+        IF OBJECT_ID('dbo.DF_DIS_ERISIM_AI_RISK') IS NOT NULL
+            DELETE r FROM dbo.DF_DIS_ERISIM_AI_RISK r JOIN #Z z ON z.IP = r.IP AND z.PORT = r.PORT;
+        DELETE d FROM dbo.DF_DIS_ERISIM d JOIN #Z z ON z.IP = d.IP AND z.PORT = d.PORT;
+        COMMIT;
+        SELECT 'TAMAM: ' + CAST((SELECT COUNT(*) FROM #Z) AS VARCHAR(20)) + ' servis silindi.' AS sonuc;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK;
+        SELECT 'HATA, hiçbir şey silinmedi: ' + ERROR_MESSAGE() AS sonuc;
+    END CATCH
+END
+ELSE SELECT 'ÖNİZLEME: hiçbir şey silinmedi. Silmek için @UYGULA = 1 yapıp yeniden çalıştırın.' AS sonuc;

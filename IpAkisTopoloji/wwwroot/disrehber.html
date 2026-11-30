@@ -59,7 +59,7 @@
 </header>
 <main>
 <nav class="sub" style="margin-bottom:10px">
-  <a href="#ne">Ne gösterir</a><a href="#ekran">Ekran</a><a href="#rozet">Rozetler</a><a href="#incele">Bir kaydı incelemek</a><a href="#karar">Karar ve işaretleme</a>
+  <a href="#ne">Ne gösterir</a><a href="#ekran">Ekran</a><a href="#rozet">Rozetler</a><a href="#incele">Bir kaydı incelemek</a><a href="#karar">Karar ve işaretleme</a><a href="#dislama">Dışlamalar</a>
   <a href="#yanlis">Yanlış alarmlar</a><a href="#ai">AI</a><a href="#gecmis">İşlem geçmişi</a><a href="#sss">SSS</a>
 </nav>
 
@@ -99,7 +99,7 @@
     <tr><td>DMZ / 🚨 CORE · TEST</td><td>Segmentin sınıfı (EPG adı &gt; domain &gt; IP aralığı). Core / test domaininde internetten erişim ciddi risktir.</td></tr>
     <tr><td>Nessus DMZ</td><td>Tenable'daki DMZ asset'inde olup olmadığı (bağımsız ikinci gösterge).</td></tr>
     <tr><td>KRİTİK / yüksek / orta / düşük</td><td>AI'ın risk değerlendirmesi (tahmin; gerekçesi ipucunda ve sağ panelde).</td></tr>
-    <tr><td>✔ sorun yok · 🔎 inceleme durumu · <span class="r d">dışlandı</span></td><td>Bu kayıt için daha önce verilmiş karar (bkz. 5. bölüm).</td></tr>
+    <tr><td>✔ sorun yok · 🔎 inceleme durumu · <span class="r d">dışlandı</span></td><td>Bu kayıt için daha önce verilmiş karar (bkz. 5. ve 6. bölüm).</td></tr>
   </table>
 </section>
 
@@ -132,20 +132,52 @@
     ve listeleri belli aralıklarla gözden geçirin.</p>
 </section>
 
+<section id="dislama">
+  <h2>6. Dışlamalar (🚫 Dışlamalar sayfası)</h2>
+  <p>Rapor için anlamsız olduğunu bildiğiniz kayıtları listeden ve alarmlardan çıkarmak için kullanılır. Sayfaya üstteki <a href="disdislama.html">🚫 Dışlamalar ↗</a> bağlantısından gidilir.</p>
+  <h3>Nasıl dışlanır?</h3>
+  <ol>
+    <li><b>Tür</b> seçin: <b>Segment</b> (listeden segment adı; aynı adlı tüm CIDR'lar kapsanır) ya da <b>IP ya da CIDR</b> (<code>10.1.2.3</code> tek sunucu, <code>10.1.2.0/24</code> blok).</li>
+    <li><b>Neden</b> kutusuna kısa açıklama yazın (ör. "test ortamı", "VDI — UAG arkasında", "bilinen tarayıcı"). Sonradan bakan kişi neden dışlandığını buradan anlar.</li>
+    <li>Yazarken altta <b>önizleme</b> çıkar: bu kural şu an listedeki kaç servisi gizleyecek. Beklediğinizden çoksa (ör. /16 yazdınız) vazgeçin.</li>
+    <li><b>Dışla</b>'ya basın. Kural "Etkin dışlamalar" tablosuna, kim · ne zaman bilgisiyle düşer ve işlem geçmişine yazılır.</li>
+  </ol>
+  <h3>Ne olur, ne olmaz?</h3>
+  <table>
+    <tr><th>Olur</th><th>Olmaz</th></tr>
+    <tr><td>Eşleşen servisler listeden gizlenir; ana sayfada "Dışlananları göster" ile görülür (rozet <span class="r d">dışlandı</span>).<br>
+      Alarm bandına, AI risk taramasına ve AI yorumlarına girmez.<br>Sonradan o segmentte / IP'de görülen yeni servisler de kendiliğinden dışlanır.</td>
+      <td>Veri <b>silinmez</b>; gece servisi o servisleri yazmaya devam eder.<br>Firewall kuralı ya da erişim değişmez — yalnız raporda görünüm.<br>
+      Dışlama <b>hedef</b> (iç sunucu) tarafına göredir; dış kaynak IP'ye göre değildir (aşağıya bakın).</td></tr>
+  </table>
+  <h3>Geri almak</h3>
+  <p>"Etkin dışlamalar" tablosunda satırdaki <b>geri al</b>. Servisler hemen listeye ve (koşulları tutuyorsa) alarm bandına döner. Geri alma da işlem geçmişine yazılır.</p>
+  <h3>Dışlama mı, "sorun yok" mu, IcAglar mı?</h3>
+  <table>
+    <tr><th>Durum</th><th>Doğru araç</th></tr>
+    <tr><td>Sunucu internete açık ve bu bilinçli, kabul edilmiş (ör. web sitesi).</td><td><b>✔ Sorun yok</b> — listede kalır, alarm üretmez. Açıklık hâlâ raporda görünür.</td></tr>
+    <tr><td>Kayıt bu rapor için anlamsız: test segmenti, bilinen yanlış alarm, ölçüm dışı tutulacak blok.</td><td><b>🚫 Dışla</b> (segment / IP).</td></tr>
+    <tr><td>"Dış" sanılan kaynak aslında kurumun kendi cihazı (genel IP'li ara cihaz: Horizon UAG, partner / VPN uç noktası…), etkilenen sunucular çok ve dağınık.</td>
+      <td>Kaynak IP'ler gece servisinin <code>DisErisim:IcAglar</code> ayarına eklenir (yalnız sonraki taramalar), eski kayıtlar <code>sql/dis_erisim_icag_temizlik.sql</code> ile bir kez temizlenir.
+        Beklerken hızlı çözüm: etkilenen segmentleri (ör. VDI segmentleri) burada dışlamak.</td></tr>
+  </table>
+  <p class="not">Geniş dışlama (bütün bir segment ya da büyük CIDR) gerçek bir açıklığı da gizleyebilir. Mümkün olduğunca dar tutun, "Neden" kutusunu doldurun ve listeyi belli aralıklarla gözden geçirin.</p>
+</section>
+
 <section id="yanlis">
-  <h2>6. Sık görülen yanlış alarmlar ve nasıl anlaşılır</h2>
+  <h2>7. Sık görülen yanlış alarmlar ve nasıl anlaşılır</h2>
   <table>
     <tr><th>Durum</th><th>İşaret</th><th>Ne yapılmalı</th></tr>
     <tr><td>Zscaler istemcisi (zsatunnel.exe)</td><td>Yalnız CB, süreç zsatunnel.exe, dış IP'ler Microsoft / Google / Akamai.</td><td>Gece servisi artık almıyor; eski kayıtlar tek seferlik betikle temizlenir.</td></tr>
     <tr><td>DNS cevabı (dns.exe)</td><td>Yalnız CB, port 53, dış IP'ler bilinen DNS sunucuları.</td><td>Doğrulanmamış; incelemede "Yanlış alarm".</td></tr>
-    <tr><td>Genel IP'li ara cihaz (ör. Horizon UAG → VDI)</td><td>Çok sayıda sunucuya yalnız birkaç dış IP'den bağlantı.</td><td>Cihazın IP'leri <code>IcAglar</code> ayarına eklenir.</td></tr>
+    <tr><td>Genel IP'li ara cihaz (ör. Horizon UAG → VDI)</td><td>Çok sayıda sunucuya yalnız birkaç dış IP'den bağlantı.</td><td>Cihazın IP'leri gece servisinin <code>IcAglar</code> ayarına eklenir (sonraki geceler); <b>eski kayıtlar kendiliğinden gitmez</b>, <code>sql/dis_erisim_icag_temizlik.sql</code> ile bir kez silinir. Hemen gizlemek için VDI segmentlerini dışlayın (6. bölüm).</td></tr>
     <tr><td>İnternet taraması</td><td>Dış IP sayısı ≈ oturum sayısı, App-ID boş / "incomplete".</td><td>Kural açık ama servis cevap vermiyor olabilir: kuralın gerekliliği sorgulanır.</td></tr>
   </table>
   <p>Ortak nokta: <b>firewall kanıtı olmayan</b> kayıtlar doğrulanmamıştır. Firewall'da izinli oturum varsa erişim gerçektir; o zaman soru "beklenen bir yayın mı?" olur.</p>
 </section>
 
 <section id="ai">
-  <h2>7. AI ne yapar, ne yapmaz?</h2>
+  <h2>8. AI ne yapar, ne yapmaz?</h2>
   <ul>
     <li><b>Risk taraması:</b> her gece yeni tarama bittikten sonra kendiliğinden; istenirse "↻ Risk taraması" ile elle. Değişmeyen satırlar yeniden sorulmaz.
       Core / test domaininde olanlar tek tek, ayrıntılı araştırılır.</li>
@@ -157,14 +189,14 @@
 </section>
 
 <section id="gecmis">
-  <h2>8. İşlem geçmişi (kim ne yaptı)</h2>
+  <h2>9. İşlem geçmişi (kim ne yaptı)</h2>
   <p>"📜 İşlem geçmişi" sekmesi son 90 günü gösterir: incelemeye taşıma, durum / not değişiklikleri, "sorun yok" ve dışlama (ekleme / geri alma), AI risk taraması
     (kim başlattı, ne zaman bitti, sonuç), Excel indirme ve gece taramaları (hangi gün, başlangıç – bitiş, servis sayısı). Bir servisin panelinde aynı bilgi o servis,
     sunucusu ve segmenti için ayrıca görünür. Kullanıcı adı Windows oturumundan alınır.</p>
 </section>
 
 <section id="sss">
-  <h2>9. Sık sorulanlar</h2>
+  <h2>10. Sık sorulanlar</h2>
   <h3>Listede gördüğüm her satır internete açık mı?</h3>
   <p>Firewall kanıtı olanlar (rozet "firewall") evet. Yalnız Carbon Black olanlar doğrulanmamıştır.</p>
   <h3>Carbon Black boş, bu süreç yok mu demek?</h3>
