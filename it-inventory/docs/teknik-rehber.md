@@ -361,18 +361,32 @@ Bu başlıklar "neden böyle" sorusunu önceden cevaplar:
 `HTTP Error 403.14 - Forbidden` alıyorsanız site publish çıktısına değil, proje
 klasörüne bakıyordur ya da Hosting Bundle kurulu değildir.
 
-### OpenShift
+### OpenShift — KULLANILMIYOR
 
-`openshift/README.md` adım adım anlatır. Özetle: image'leri build edip push
-edin, Secret'ı `oc create secret` ile **dosyadan değil doğrudan** oluşturun,
-ConfigMap'leri ve Deployment'ları uygulayın.
+`openshift/` klasörü ve kökteki `Dockerfile` Ağustos 2026'da, konteyner
+dağıtımı gündemdeyken eklendi (`3ac2463`). **Plan ertesi gün iptal edildi**
+ve uygulama kodundaki karşılıkları geri alındı (`f34c979`): health check uç
+noktaları, forwarded-headers desteği ve Data Protection anahtar kalıcılığı.
+Manifest dosyaları "kodu etkilemiyor" gerekçesiyle repoda bırakıldı.
 
-> **Bilinen açık:** `openshift/deployment-web.yaml` içindeki
-> `readinessProbe` → `/healthz/ready` ve `livenessProbe` → `/healthz/live`
-> yollarını **uygulama şu an karşılamıyor** (`Program.cs` içinde health check
-> kaydı yok). OpenShift'e bu manifest ile çıkarsanız pod hazır duruma
-> geçmeyecektir. Çıkmadan önce ya health check uç noktalarını ekleyin ya da
-> probe'ları kaldırın/değiştirin. IIS dağıtımı bundan etkilenmez.
+Sonuç: **bu klasör olduğu gibi çalışmaz.** `deployment-web.yaml` içindeki
+probe'lar `/healthz/ready` ve `/healthz/live` adreslerine bakıyor, uygulamada
+böyle uç noktalar yok; pod hazır duruma geçmez. Sistem bugün **IIS üzerinde**
+çalışıyor ve desteklenen yol budur.
+
+OpenShift bir gün yeniden gündeme gelirse geri getirilmesi gerekenler:
+
+1. Health check uç noktaları (`f34c979` commit'i silinen `DatabaseHealthCheck`
+   sınıfını içerir, oradan geri alınabilir).
+2. `UseForwardedHeaders` — route/ingress arkasında şema ve istemci IP'si doğru
+   görünsün diye.
+3. Data Protection yolu — bu madde **geri getirildi**, çünkü OpenShift'e özgü
+   değildi (bkz. bölüm 3; `configmap-web.yaml` içinde `/app/keys` olarak ayarlı).
+
+O iptalin bıraktığı iz, bugün IIS'te `The key {...} was not found in the key
+ring` hatası olarak geri döndü: anahtar kalıcılığı OpenShift işinin parçası
+sanılıp silinmişti, oysa her ortamda gerekliydi. Konteyner planı tekrar iptal
+edilirse klasörü silmek, yanıltıcı biçimde bırakmaktan iyidir.
 
 ### Güvenlik başlıkları
 
