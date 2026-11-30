@@ -153,6 +153,30 @@ Kullanıcı adı ve parola **yalnızca** ortam değişkeninden:
   istek** gerektiriyor. Bu sınırın üzerindeki listelerde o alanlar çekilmez ve
   ekran sebebini yazar (1678 VM = 1678 istek, ekran kullanılamaz hale gelir).
 
+### Data Protection anahtarları (`DataProtection:KeyPath`)
+
+```json
+"DataProtection": { "KeyPath": "D:\\ITInventory\\keys" }
+```
+
+Antiforgery token'ı ve kimlik çerezi bu anahtarla şifrelenir. **Üretimde
+doldurulması zorunludur.** Boş bırakılırsa .NET'in varsayılan davranışı geçerli
+olur ve iki şekilde bozulur:
+
+- IIS'te app pool kimliğinin profili yüklü değilse anahtar **yalnızca bellekte**
+  tutulur. Uygulama her yeniden başlatıldığında yeni anahtar üretilir,
+  tarayıcıdaki eski token çözülemez ve log'a
+  `The key {...} was not found in the key ring` düşer. Kullanıcı giriş
+  ekranından ileri gidemez.
+- Birden fazla örnek (pod/sunucu) çalışıyorsa her örnek kendi anahtarını üretir.
+  İstek hangi örneğe düşerse orada çözülemez; hata **aralıklı** görünür, bu
+  yüzden teşhisi zordur.
+
+Kurallar: klasöre uygulamanın **yazma** yetkisi olmalı, klasör yeniden
+başlatmalardan sağ çıkmalı ve birden fazla örnek **aynı** klasörü görmelidir.
+OpenShift'te değer `/app/keys`'tir ve `pvc-dataprotection-keys.yaml` ile gelen
+kalıcı diske bağlanır (`configmap-web.yaml` içinde ayarlı).
+
 ### Geliştirme girişi (`DevLogin`)
 
 ```json
@@ -377,7 +401,45 @@ ayrı ve daha büyük bir iştir.
 | Sertifika hatası (vROps) | Sertifikayı sunucunun güvenilen köklerine ekleyin. `SkipCertificateValidation` son çaredir |
 | Aria'dan aktarılan sunucu "Not added" kalıyor | 2026-11 öncesi sürümde VM adı ile konuk adı karışıyordu; güncel sürümde düzeltildi |
 | Topoloji PDF'i boş görünüyor | `X-Frame-Options` istisnası (bölüm 8). Visio/draw.io dosyaları hiçbir tarayıcıda önizlenemez, bu normaldir |
+| `The key {...} was not found in the key ring` | `DataProtection:KeyPath` boş. Anında çözüm: tarayıcıda sitenin çerezlerini silin. Kalıcı çözüm: bölüm 3'teki ayarı doldurun |
+| Sayfa dışarıdan `ERR_CONNECTION_RESET`, sunucu içinden çalışıyor | Kestrel yalnızca loopback'e bağlanmış (`localhost`/`127.0.0.1`) ya da HTTP/HTTPS uyuşmazlığı. Bölüm 9.1 |
 | SQL'de "kolon yok" hatası | `sql/` betiklerinden biri çalıştırılmamış. Sırayla uygulayın (bölüm 4) |
+
+### 9.1 Sunucu içinden çalışıyor, dışarıdan açılmıyor
+
+Sırayla kontrol edin:
+
+1. **Kestrel neyi dinliyor?** Sunucuda `netstat -ano | findstr :<port>`.
+   `127.0.0.1:<port>` yazıyorsa yalnızca loopback dinleniyordur, dışarıdan
+   erişilemez. `0.0.0.0:<port>` olmalı. `dotnet run` ile çalıştırıyorsanız
+   `--urls http://0.0.0.0:<port>` verin ya da `ASPNETCORE_URLS` ayarlayın.
+   IIS arkasında bu sorun oluşmaz.
+2. **Şema uyuşuyor mu? (en sık sebep)** Uygulama `UseHttpsRedirection()` ve
+   (Development dışında) `UseHsts()` kullanıyor. `http://sunucu:5000/...`
+   isteği `302` ile `https://sunucu/...` adresine yönlendirilir — **port
+   düşer, 443'e gidilir**. 443'te dinleyen yoksa tarayıcı bağlantıyı
+   kurulmamış/sıfırlanmış görür. Ölçülmüş davranış:
+
+   ```
+   $ curl -i http://127.0.0.1:5095/Account/Login
+   HTTP/1.1 302 Found
+   Location: https://127.0.0.1/Account/Login
+   ```
+
+   Çözüm: ya sunucuya HTTPS dinleyicisi koyun (önerilen; IIS/reverse proxy
+   üzerinde sertifika), ya da düz HTTP ile test edecekseniz uygulamayı
+   `ASPNETCORE_ENVIRONMENT=Development` ile çalıştırın. Bir kez HSTS gören tarayıcı `http://` yazsanız
+   bile kendiliğinden `https://` dener — bu durumda sorun sunucuda değil
+   tarayıcının hafızasındadır. Test için **gizli pencere** kullanın.
+   Düz HTTP portuna `https://` ile bağlanmak da aynı hatayı verir.
+3. **Güvenlik duvarı.** Sunucuda porta gelen bağlantıya izin verin
+   (`New-NetFirewallRule -DisplayName "ZFG Inventory" -Direction Inbound
+   -LocalPort <port> -Protocol TCP -Action Allow`). Başka bir makineden
+   `Test-NetConnection <sunucu> -Port <port>` ile doğrulayın: `TcpTestSucceeded`
+   False ise sorun ağdadır, uygulamada değil.
+4. **Araya giren cihaz.** Kurum içi proxy/IPS kurulmuş bağlantıyı RST ile
+   kapatabilir. Yukarıdaki üç madde temizse ağ ekibine `TcpTestSucceeded`
+   çıktısıyla gidin.
 
 ## 10. Güvenlik kuralları
 

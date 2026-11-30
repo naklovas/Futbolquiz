@@ -1,8 +1,9 @@
 # Non-secret settings for ITInventory.Web. Double underscores map to nested appsettings.json
 # keys (Ldap__Domain -> "Ldap":{"Domain":...}) -- standard ASP.NET Core env var convention.
 #
-# TestLogin lets anyone log in with a single shared password without touching AD -- keep it
-# disabled ("false") on anything reachable by real users. It exists for local/demo use only.
+# There is no login bypass setting here on purpose. The old TestLogin feature was removed;
+# its replacement (DevLogin) refuses to start outside the Development environment, so it
+# cannot be switched on here even by mistake.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -11,8 +12,12 @@ metadata:
     app: itinventory-web
 data:
   ASPNETCORE_ENVIRONMENT: "Production"
+  # Data Protection anahtarlari: pvc-dataprotection-keys.yaml ile /app/keys'e
+  # baglanan kalici diske yazilir. Bos birakilirsa anahtarlar pod ile birlikte
+  # kaybolur ve her yeniden baslatmada / her replikada antiforgery token'i
+  # cozulemez ("The key {...} was not found in the key ring").
+  DataProtection__KeyPath: "/app/keys"
   Ldap__Domain: "fintek.local"
   Ldap__Servers__0: "fintek.local"
   Ldap__Port: "636"
   Ldap__UseSsl: "true"
-  TestLogin__Enabled: "false"

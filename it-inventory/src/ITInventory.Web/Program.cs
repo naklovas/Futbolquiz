@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using ITInventory.Web.Services;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -18,6 +19,34 @@ builder.Services.AddControllersWithViews()
 
 builder.Services.AddDbContext<ITInventoryDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("ITInventory")));
+
+// Antiforgery token'i ve kimlik cerezi Data Protection anahtariyla sifrelenir.
+// Anahtar kalici bir yere yazilmazsa iki sekilde bozulur:
+//
+//   * IIS'te app pool kimliginin profili yuklu degilse anahtar YALNIZCA
+//     BELLEKTE tutulur. Uygulama her yeniden baslatildiginda yeni anahtar
+//     uretilir ve tarayicidaki eski token cozulemez:
+//     "The key {...} was not found in the key ring" -- kullanici giris
+//     ekranindan ileri gidemez.
+//   * Birden fazla ornek (pod/sunucu) calisiyorsa her ornek kendi anahtarini
+//     uretir. Istek hangi ornege duserse orada cozulemez; hata aralikli
+//     gorunur ve bu yuzden teshisi zordur.
+//
+// Yol yapilandirmadan gelir. Bos birakilirsa .NET'in varsayilan davranisi
+// korunur -- tek gelistirici makinesinde bu yeterlidir. Uretimde doldurun:
+// IIS'te app pool'un yazabildigi bir klasor, OpenShift'te PVC'nin baglandigi
+// /app/keys. Birden fazla ornek AYNI klasoru gormelidir.
+var anahtarYolu = builder.Configuration["DataProtection:KeyPath"];
+if (!string.IsNullOrWhiteSpace(anahtarYolu))
+{
+    Directory.CreateDirectory(anahtarYolu);
+    builder.Services.AddDataProtection()
+        .PersistKeysToFileSystem(new DirectoryInfo(anahtarYolu))
+        // Ayni klasoru paylasan uygulamalarin anahtarlari karismasin; ayrica
+        // uygulama adi degisirse eski anahtarlar okunamaz hale gelecegi icin
+        // acikca sabitliyoruz.
+        .SetApplicationName("ITInventory");
+}
 
 builder.Services.Configure<LdapSettings>(builder.Configuration.GetSection(LdapSettings.SectionName));
 builder.Services.AddSingleton<ILdapAuthenticationService, LdapAuthenticationService>();
