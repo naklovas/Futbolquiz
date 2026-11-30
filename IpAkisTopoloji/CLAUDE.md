@@ -1129,6 +1129,17 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   `OnayEkleAsync` / `OnayKaldirAsync`, DisErisimInceleme.cs). Sayfa: grup başlığında "✔ Segmentte sorun yok", satırda "✔ Sunucuda sorun yok" (not prompt'u), bantta
   "✔ Sorun yok denenler (N)" listesi (tür, anahtar, not, kullanıcı, tarih, "geri al"), servis hücresinde "✔ sorun yok" rozeti, sağ panelde "✔ Bu sunucuda / Bu segmentte
   sorun yok" ya da geri al (`onayYukle`, `onayOf`, `onayEkle`, `onayKaldir`). AI risk kaydı silinmez; servis tabloda kalır, yalnız alarm bandına düşmez.
+  YANLIŞ ALARM AYIKLAMA (kullanıcıyla canlı Splunk verisinde bulundu, 30.11.2026): CB "inbound" + dış remote_ip kayıtlarının ezici çoğunluğu zsatunnel.exe
+  (Zscaler Client Connector: sunucunun GİDEN trafiğini — Microsoft / Google / Akamai — yakalayıp tek yerel porta yönlendiriyor; 139 sunucu, 4.204 dış IP, firewall'da yok);
+  dns.exe (DC'lerin dışarı sorduğu DNS'in UDP cevabı, yalnız CB); VDI vmblast / wsnm (Horizon UAG'ın 3 genel IP'si → `IcAglar`'a eklenecek, ayar); 2.71 / 100.64/10 / 169.254 /
+  IPv6 servis tarafından zaten eleniyor; lsass (AD) kaynakları segment tablosunda. DisErisimServisi `Tarayici.CbHaric()` CB sorgusuna: `DisErisim:CbHaricSurecler` (varsayılan
+  ["zsatunnel.exe"]; exe = process_path'in son parçası, `split(…,"\\")` + "/") ve `DisErisim:CbHaricUdpPortlari` (varsayılan 5353 mDNS, 5355 LLMNR, 137 / 138 NetBIOS, 1900 SSDP;
+  Protocol=17); kapatmak için [""] (boş [] yapılandırmada tanımsız sayılır). Firewall sorgusu etkilenmez. DeltaFlow: kaynak "CB" (firewall kanıtı yok) = DOĞRULANMAMIŞ
+  (`DisErisimService.YalnizCb`, sayfada `yalnizCb`): "doğrulanmamış" rozeti, kart "doğrulanmamış (yalnız CB)" (→ kaynak süzgeci CBYALNIZ), süzgeç seçenekleri "firewall kanıtlı
+  (FW / FW+CB)" / "doğrulanmamış", sağ panelde açıklama, alarm bandına DÜŞMEZ, AI risk taramasına GİRMEZ (`DisErisim:RiskYalnizCb`=false), Excel'de DOĞRULAMA sütunu.
+  Gerekçe (kullanıcıyla): firewall erişimin kanıtı; CB exe bilgisi ve firewall'un görmediği yollar (logu Splunk'a gelmeyen firewall, doğrudan internet) için yardımcı.
+  Açık işler (yol haritası): App-ID "incomplete" / 0 bayt firewall oturumlarını "yalnız deneme" ayırmak, atılan "dıştan dışa" izinli oturum sayımı (iç tanımlanmamış genel
+  bloklar / F5 önde), S2S VPN etiketi (src_zone / tunnel arayüzü; zon sorgusu bekleniyor), yanlış alarm oranı göstergesi, "sorun yok" gözden geçirme hatırlatması.
   İNCELEME (`DisErisimInceleme.cs`, `wwwroot/disinceleme.html` AYRI SAYFA; kullanıcı: "dış erişim inceleme ekranı yap, incelemeye taşı dediklerim orada biriksin,
   AI yorumları vs gitsin"): DF_DIS_ERISIM_INCELEME (IP + PORT tekil, DURUM Açık | İnceleniyor | Risk kabul | Yanlış alarm | Kapatıldı, BASLIK, SERVIS_OZET JSON,
   EKLEYEN / EKLEME, GUNCELLEYEN / GUNCELLEME) + DF_DIS_ERISIM_INCELEME_OLAY (INCELEME_ID, TARIH, KULLANICI, TUR tasindi | not | durum | ai-risk | ai-exe | gorusme,

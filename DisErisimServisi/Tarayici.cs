@@ -255,8 +255,34 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
             | where lower(direction)="inbound"
             | eval src=remote_ip, d=local_ip, p=local_port
             | where isnotnull(p) AND p!="" AND p!="0"
-            | where ({Dis("src", icAg)}) AND NOT ({Dis("d", icAg)})
+            | where ({Dis("src", icAg)}) AND NOT ({Dis("d", icAg)}){CbHaric()}
             """;
+    }
+
+    // Carbon Black'te YANLIŞ "gelen" üreten kayıtlar (kullanıcıyla canlı veride bulundu, 30.11.2026):
+    //  - DisErisim:CbHaricSurecler (varsayılan zsatunnel.exe): Zscaler Client Connector sunucunun GİDEN trafiğini (Microsoft / Google / Akamai…)
+    //    yakalayıp kendi yerel portuna yönlendiriyor; CB bunu "dış IP'den zsatunnel'a gelen" yazıyor (139 sunucu, 4.204 dış IP, tek yerel port, firewall'da yok).
+    //  - DisErisim:CbHaricUdpPortlari (varsayılan 5353 mDNS, 5355 LLMNR, 137 / 138 NetBIOS, 1900 SSDP): yalnız yerel ağda çalışan UDP protokolleri.
+    // Firewall sorgusu etkilenmez. Süzgeci kapatmak için [""] yazın (boş JSON dizisi [] yapılandırmada "tanımsız" sayılır, varsayılan kullanılır).
+    string CbHaric()
+    {
+        var surec = (D.GetSection("CbHaricSurecler").Exists() ? D.GetSection("CbHaricSurecler").Get<string[]>() ?? [] : ["zsatunnel.exe"])
+            .Select(x => x.Trim().ToLowerInvariant()).Where(x => x.Length > 0 && Regex.IsMatch(x, @"^[a-z0-9_.\-]+$")).Distinct().ToList();
+        var udp = (D.GetSection("CbHaricUdpPortlari").Exists() ? D.GetSection("CbHaricUdpPortlari").Get<int[]>() ?? [] : [5353, 5355, 137, 138, 1900])
+            .Where(x => x is > 0 and < 65536).Distinct().ToList();
+        string sp = "";
+        if (surec.Count > 0)
+            sp += $"""
+
+                | eval cbexe=lower(mvindex(split(mvindex(split(coalesce(process_path,""),"\\"),-1),"/"),-1))
+                | where isnull(cbexe) OR cbexe="" OR NOT ({string.Join(" OR ", surec.Select(x => $"cbexe=\"{x}\""))})
+                """;
+        if (udp.Count > 0)
+            sp += $"""
+
+                | where NOT (coalesce(tostring(Protocol),"")="17" AND ({string.Join(" OR ", udp.Select(x => $"tostring(p)=\"{x}\""))}))
+                """;
+        return sp;
     }
 
     // kurumun kendi genel (public) blokları: segment tablosundaki özel olmayan CIDR'lar + DisErisim:IcAglar; iç içe olanlar teke indirilir

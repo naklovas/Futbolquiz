@@ -78,6 +78,7 @@
   .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .r { display: inline-block; font-size: 10.5px; font-weight: 700; border-radius: 4px; padding: 0 5px; margin: 0 3px 2px 0; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
   .r.fw { color: var(--warn); border-color: var(--warn); } .r.cb { color: var(--in); border-color: var(--in); }
+  .r.dogr { color: var(--muted); border-style: dashed; font-weight: 600; }
   .r.yeni { background: var(--yeni); border-color: var(--yeni); color: #fff; }
   .r.et { color: var(--text); }
   .r.dmz { color: var(--ok); border-color: var(--ok); }
@@ -201,7 +202,7 @@
     <div class="tools" id="suzgec" style="margin-bottom:10px">
       <input type="search" id="q" placeholder="süz: IP, port, uygulama, sunucu, segment, domain, etiket, kural, exe…" style="min-width:220px;flex:1">
       <select id="gorulme" title="Son görülme"><option value="1">son günde görülen</option><option value="7">son 7 günde</option><option value="30" selected>son 30 günde</option><option value="0">tümü</option></select>
-      <select id="kaynak"><option value="">firewall + Carbon Black</option><option value="FW">firewall'da görülen</option><option value="CB">Carbon Black'te görülen</option><option value="FW+CB">ikisinde de</option></select>
+      <select id="kaynak"><option value="">firewall + Carbon Black</option><option value="FW">firewall'da görülen</option><option value="CB">Carbon Black'te görülen</option><option value="FW+CB">ikisinde de</option><option value="FWVAR">firewall kanıtlı (FW / FW+CB)</option><option value="CBYALNIZ">doğrulanmamış (yalnız Carbon Black)</option></select>
       <select id="kurum" title="Segmentin domaini"><option value="">tüm domainler</option></select>
       <select id="dmz" title="DMZ kararı: EPG adında DMZ (en net) > domain'de host / acc > (core / test domaini riskli) > IP 172.16. / 172.22.; hiçbiri yoksa Nessus DMZ asset'i"><option value="">DMZ (EPG / domain / IP): hepsi</option><option value="riskli">🚨 Core / test domaini</option><option value="disi">⚠ DMZ dışı (core / test dahil)</option><option value="ic">DMZ'de</option><option value="eksik">DMZ ama Nessus asset'inde yok</option><option value="?">bilinmiyor</option></select>
       <select id="nessus" title="Nessus DMZ asset'inde mi (Zafiyet:DmzAsset) — domain'den bağımsız"><option value="">Nessus DMZ: hepsi</option><option value="disi">Nessus: ⚠ DMZ dışı</option><option value="ic">Nessus: DMZ'de</option><option value="?">Nessus: bilinmiyor</option></select>
@@ -333,7 +334,7 @@ function alarmCiz() {
   a.hidden = false;
   const servis = new Map(st.veri.servisler.map(x => [`${x.ip}:${x.port}`, x]));
   const aktif = (r.riskler ?? []).filter(k => { const x = servis.get(`${k.ip}:${k.port}`);
-    return x && !KAPALI.includes(st.inc?.harita?.[`${k.ip}:${k.port}`]?.durum) && !onayOf(x); });
+    return x && !yalnizCb(x) && !KAPALI.includes(st.inc?.harita?.[`${k.ip}:${k.port}`]?.durum) && !onayOf(x); });
   const kritik = aktif.filter(k => k.seviye === "kritik"), yuksek = aktif.filter(k => k.seviye === "yuksek");
   const goster = (st.alarmYuksek ? [...kritik, ...yuksek] : kritik).sort((p, q) => RISK_SIRA[q.seviye] - RISK_SIRA[p.seviye] || (q.puan ?? 0) - (p.puan ?? 0));
   const gruplar = [...goster.reduce((m, k) => { const x = servis.get(`${k.ip}:${k.port}`), g = segAd(x);
@@ -377,7 +378,7 @@ function alarmCiz() {
     ${gruplar.slice(0, st.alarmHepsi ? 1000 : 30).map(grup).join("")}
     ${gruplar.length > 30 && !st.alarmHepsi ? `<div><button type="button" id="alarmHepsi">${fmt(gruplar.length - 30)} segment daha</button></div>` : ""}
     <div class="sub">Riskleri AI satır satır değerlendirir (yeni gece taraması gelince kendiliğinden, ya da "↻ Risk taraması"); model tahminidir. İncelemede "Risk kabul / Yanlış alarm / Kapatıldı"
-      yapılan ve "sorun yok" denen segment / sunucuların servisleri bu banttan düşer.</div>`;
+      yapılan, "sorun yok" denen segment / sunucuların ve yalnız Carbon Black'te görülen (doğrulanmamış, firewall'da karşılığı olmayan) servisler bu banttan düşer.</div>`;
 }
 $("#alarm").addEventListener("click", async e => {
   if (e.target.closest("#alarmYuksek")) { st.alarmYuksek = !st.alarmYuksek; alarmCiz(); return; }
@@ -484,13 +485,14 @@ function ustCiz() {
     + (v.dmzBilgi ? kart("servis", "nessus", s.filter(x => x.dmz === false).length, "⚠ Nessus'ta DMZ değil", `${fmt(new Set(s.filter(x => x.dmz === false).map(x => x.ip)).size)} IP · internetten erişiliyor`, s.some(x => x.dmz === false)) : "")
     + kart("servis", "dmz", s.filter(dmzDisi).length, "⚠ DMZ dışında", `${fmt(new Set(s.filter(dmzDisi).map(x => x.ip)).size)} IP · EPG / domain / IP + Nessus'a göre`, s.some(dmzDisi))
     + kart("servis", "ert", s.filter(x => !x.uygulama).length, "ERT'de uygulaması yok", "IP + port kaydı bulunamadı")
+    + kart("servis", "dogr", s.filter(yalnizCb).length, "doğrulanmamış (yalnız CB)", "firewall'da karşılığı yok · alarm / AI riske girmez")
     + kart("engel", "", v.engel.length, "yalnız engellenen", `son gün · ${fmt(v.engel.reduce((a, x) => a + x.engel, 0))} deneme`);
 }
 $("#stats").addEventListener("click", e => {
   const k = e.target.closest("[data-tab]"); if (!k) return;
   const f = k.dataset.kart;
   if (k.dataset.tab === "servis") {
-    $("#gorulme").value = f === "son" ? "1" : "0"; $("#yalnizYeni").checked = f === "yeni"; $("#ertYok").checked = f === "ert"; $("#dmz").value = f === "dmz" ? "disi" : f === "riskli" ? "riskli" : ""; $("#nessus").value = f === "nessus" ? "disi" : "";
+    $("#gorulme").value = f === "son" ? "1" : "0"; $("#yalnizYeni").checked = f === "yeni"; $("#ertYok").checked = f === "ert"; $("#dmz").value = f === "dmz" ? "disi" : f === "riskli" ? "riskli" : ""; $("#nessus").value = f === "nessus" ? "disi" : ""; $("#kaynak").value = f === "dogr" ? "CBYALNIZ" : "";
   }
   st.kart = f; sekme(k.dataset.tab);
 });
@@ -518,7 +520,10 @@ function spark(izin, engel) {
     return `<rect class="${v ? "i" : (engel?.[i] ? "e" : "b")}" x="${i * w}" y="${h - (v ? y : engel?.[i] ? 4 : 1)}" width="${w - 1}" height="${v ? y : engel?.[i] ? 4 : 1}"><title>${gunKisa(st.veri.gunler[i])}: ${fmt(v)} izinli${engel?.[i] ? ", " + fmt(engel[i]) + " engellenen" : ""}</title></rect>`;
   }).join("")}</svg>`;
 }
-const kaynakR = k => (k ?? "").split("+").filter(Boolean).map(x => `<span class="r ${x.toLowerCase()}">${x === "FW" ? "firewall" : "Carbon Black"}</span>`).join("");
+const kaynakR = k => (k ?? "").split("+").filter(Boolean).map(x => `<span class="r ${x.toLowerCase()}">${x === "FW" ? "firewall" : "Carbon Black"}</span>`).join("")
+  + (k === "CB" ? `<span class="r dogr" title="Doğrulanmamış: yalnız Carbon Black'te görüldü, firewall'da dışarıdan bu servise izinli oturum yok. Zscaler yakalaması, DNS / UDP cevabı gibi yanlış 'gelen' kayıt olabilir — alarm bandına ve AI risk taramasına girmez.">doğrulanmamış</span>` : "");
+// Kullanıcı (30.11.2026): yalnız CB = doğrulanmamış (firewall kanıtı yok) — alarm bandına ve AI riske girmez, ayrı kart / süzgeç
+const yalnizCb = x => (x?.kaynak ?? "") === "CB";
 const servisHucre = x => `<span class="mono"><b>${esc(x.ip)}</b>:${x.port}</span>${onayOf(x) ? `<span class="okR" title="${esc(`${onayOf(x).tur === "segment" ? "Segmentte" : "Sunucuda"} sorun yok · ${onayOf(x).kullanici ?? ""} · ${tarih(onayOf(x).tarih)}${onayOf(x).not ? " · " + onayOf(x).not : ""}`)}">✔ sorun yok</span>` : ""}${incOf(x) ? `<span class="inc" title="İncelemede · ${esc(incOf(x).durum)}">🔎 ${esc(incOf(x).durum)}</span>` : ""}${x.ertSunucu ? `<div class="small muted">${esc(x.ertSunucu)}</div>` : x.sunucu ? `<div class="small muted">${esc(x.sunucu)} (CB)</div>` : ""}`;
 const uygHucre = x => `<span class="kisa" title="${esc(x.uygulama ?? "")}">${x.uygulama ? esc(x.uygulama) : `<span class="err small">ERT'de yok</span>`}</span>${(x.etiketler ?? []).length ? `<div>${x.etiketler.slice(0, 3).map(e => `<span class="r et">${esc(e)}</span>`).join("")}</div>` : ""}`;
 const segHucre = x => `<span class="kisa" title="${esc(x.segment ?? "")}">${esc(x.segment ?? "")}${x.vlan ? `<span class="small muted"> · VLAN ${esc(x.vlan)}</span>` : ""}</span>`;
@@ -544,7 +549,7 @@ function servisVeri() {
   const q = $("#q").value.trim().toLocaleLowerCase("tr"), g = +$("#gorulme").value, kay = $("#kaynak").value, kur = $("#kurum").value;
   const sg = sonGun(), sinir = sg && g ? new Date(sg.getTime() - (g - 1) * 86400000) : null;
   let l = st.veri.servisler.filter(x =>
-    (!sinir || (x.son && new Date(x.son) >= sinir)) && (!kay || (kay === "FW+CB" ? x.kaynak === "FW+CB" : (x.kaynak ?? "").includes(kay)))
+    (!sinir || (x.son && new Date(x.son) >= sinir)) && (!kay || (kay === "FW+CB" ? x.kaynak === "FW+CB" : kay === "FWVAR" ? (x.kaynak ?? "").includes("FW") : kay === "CBYALNIZ" ? yalnizCb(x) : (x.kaynak ?? "").includes(kay)))
     && domUyar(x, kur) && dmzUyar(x) && nessusUyar(x) && (!$("#aiSuz").value || aiSinif(x) === $("#aiSuz").value) && riskUyar(x) && (!$("#yalnizYeni").checked || yeniMi(x)) && (!$("#ertYok").checked || !x.uygulama)
     && (!q || [x.ip, `${x.ip}:${x.port}`, x.port, x.uygulama, x.ertSunucu, x.sunucu, x.segment, x.kurum, x.vip, x.kural, x.exe, x.disHedef, x.fwUygulama, riskliDom(x) ? x.domainSinif : dmzDisi(x) ? "dmz dışı" : dmzIc(x) ? "dmz" : "", ...aiExe(x).map(e => `${e.ne} ${e.kategori}`), ...(x.etiketler ?? [])]
       .some(v => String(v ?? "").toLocaleLowerCase("tr").includes(q))));
@@ -658,6 +663,7 @@ async function ac(x, gun) {
       ${kv("Nessus DMZ", x.dmz === false ? `<span class="dmzd">⚠ DMZ asset'inde DEĞİL</span>${x.dmzNot ? " · " + esc(x.dmzNot) : ""}` : x.dmz ? "DMZ asset'inde" : `<span class="muted">bilinmiyor${st.veri.dmzHata ? " — " + esc(st.veri.dmzHata) : ""}</span>`)}
       ${kv("Domain", esc(x.kurum ?? ""))}${kv("Segment", esc([x.segment, x.vlan ? "VLAN " + x.vlan : ""].filter(Boolean).join(" · ")))}
       ${kv("İlk görülme", tarih(x.ilk))}${kv("Son görülme", tarih(x.son))}
+      ${yalnizCb(x) ? kv("Doğrulama", `<span class="muted">⚠ <b>Doğrulanmamış</b> — yalnız Carbon Black'te görüldü; firewall'da dışarıdan bu servise izinli oturum yok. Zscaler (zsatunnel) yakalaması ya da DNS / UDP cevabı gibi yanlış "gelen" kayıt olabilir; firewall'un görmediği bir yol da olabilir. Alarm bandına ve AI risk taramasına girmez.</span>`) : ""}
       ${kv("Firewall ilk / son", x.fwIlk ? `${tarih(x.fwIlk)} → ${tarih(x.fwSon)}` : "")}${kv("Carbon Black ilk / son", x.cbIlk ? `${tarih(x.cbIlk)} → ${tarih(x.cbSon)}` : "")}
       ${kv("Toplam izinli oturum", `${fmt(x.toplam)} · ${fmt(x.gun)} günde`)}
       ${kv("Public hedef (NAT öncesi)", `<span class="mono">${esc(x.disHedef ?? "")}</span>`)}

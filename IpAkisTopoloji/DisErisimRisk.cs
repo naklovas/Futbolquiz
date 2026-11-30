@@ -148,7 +148,10 @@ sealed partial class DisErisimService
         DeExeAi? ExeAi(string a) => exe.GetValueOrDefault(a);
         DateTime sinir = (l.SonGun ?? DateTime.Today).Date.AddDays(-Math.Max(1, D.GetValue("RiskGun", 7)) + 1);
         int yenile = D.GetValue("RiskYenileGun", 30);
-        var adayX = l.Servisler.Where(x => x.Son >= sinir).ToList();
+        // Kullanıcı (30.11.2026): yalnız Carbon Black'te görülen (firewall'da izinli karşılığı olmayan) servisler DOĞRULANMAMIŞ — Zscaler (zsatunnel) yakalaması,
+        // UDP / DNS cevabı gibi yanlış "gelen" kayıtları; AI risk taramasına girmez (DisErisim:RiskYalnizCb=true ile girer).
+        bool yalnizCb = D.GetValue("RiskYalnizCb", false);
+        var adayX = l.Servisler.Where(x => x.Son >= sinir && (yalnizCb || YalnizCb(x) == false)).ToList();
         // SM talepleri (IP'nin rolüne göre özet) satıra ve imzaya girer: yeni talep açılınca satır yeniden değerlendirilir. DisErisim:SmKaniti=false ile kapanır.
         lock (_riskKilit) _riskIs.Mesaj = $"SM erişim talepleri okunuyor ({adayX.Select(x => x.Ip).Distinct().Count()} IP)";
         var sm = D.GetValue("SmKaniti", true) ? await SmTalepleriAsync(adayX.Select(x => x.Ip).ToList(), ct) : new();
