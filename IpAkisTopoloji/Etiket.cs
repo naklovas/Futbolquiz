@@ -59,7 +59,7 @@ static class EtiketService
     }
 
     // Yazma (etiketleme, işlev haritası düzenleme, AI çalıştırma, ERT eksikleri kararları) yetkisi: Yetki.cs (DokuPanel site kaydı
-    // Yetki:Yazma, boşsa Etiket:YazmaSiteAdi, o da boşsa Etiket:Yazanlar listesi).
+    // Yetki:Yazma, boşsa Etiket:YazmaSiteAdi; ikisi de boşsa kimsede yok).
     public static bool CanWrite(IConfiguration cfg, HttpContext ctx) => Yetki.Var(cfg, ctx, Yetki.Yazma);
 
     // Envanterdeki tüm sunucular (IP başına bir satır); envanter anlık görüntüsü başına bir kez hesaplanır.

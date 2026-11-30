@@ -59,6 +59,8 @@ if (authEnabled)
     builder.Services.AddAuthentication(NegotiateDefaults.AuthenticationScheme).AddNegotiate();
 
 var app = builder.Build();
+if (authEnabled && Yetki.Tanimsiz(app.Configuration) is { Count: > 0 } tanimsiz)
+    app.Logger.LogWarning("DokuPanel yetkisi TANIMSIZ (Yetki:<Ad> boş → bu yetki kimsede yok): {Yetkiler}", string.Join(", ", tanimsiz));
 
 app.Logger.LogInformation("AppResponse cihaz sayısı: {Count}", app.Configuration.GetSection("Servers").GetChildren().Count());
 app.Logger.LogInformation("Splunk BaseUrl: {Url}", app.Configuration["Splunk:BaseUrl"]);

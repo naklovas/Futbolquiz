@@ -1,6 +1,9 @@
 // ---------------------------------------------------------------------------
 // İşlem yetkileri (sayfayı görme yetkisi AppSettings:CurrentSiteName ile ayrıca kontrol edilir). DokuPanel'de kod değişmeden her
-// yetki için ayrı bir site kaydı açılır, kişi / AD grupları oraya eklenir; site adı Yetki:<Ad> ayarına yazılır:
+// yetki için ayrı bir site kaydı açılır, kişi / AD grupları oraya eklenir; site adı Yetki:<Ad> ayarına yazılır.
+// KURAL (kullanıcı: "yetki ayarı boşsa bağlanmasın, yetkisi olmasın"): Yetki:<Ad> BOŞSA O YETKİ KİMSEDE YOKTUR — başka yetkiye düşmez,
+// liste (Etiket:Yazanlar, Eksik:TopluYetkililer) kullanılmaz. Tek takma ad: Yazma için eski Etiket:YazmaSiteAdi. Auth:Enabled=false (yerel) → hepsi açık.
+// Aşağıdaki "(boşsa …)" notları ESKİ davranıştır, artık geçerli değil. Açılışta tanımsız yetkiler log'a yazılır.
 //   Yazma    — etiketleme, etiket açıklaması, işlev haritası (AI sınıflandırma, ad değiştirme, taşıma), versiyon kaydet / sil,
 //              ERT eksikleri (AI önerisi, onay / ret)                    (boşsa eski Etiket:YazmaSiteAdi, o da boşsa Etiket:Yazanlar)
 //   Topoloji — küme topolojisi ve etiket bağımlılık çizimi (trafik sorgusu)                       (boşsa Yazma ile aynı)
@@ -37,32 +40,23 @@ static class Yetki
     public static readonly string[] Turler = [Yazma, Topoloji, Disari, Toplu, Tls, Fiziksel, FizikselDeger, Zafiyet, Erisim, Islev, Etiket, Eksik, Imza, Segment, DisErisim, Kripto,
         DisInceleme, Dislama, DisErisimKarar, WebConfig];
 
-    // Ayarı boşsa bağlı olduğu yetki (yeni sayfalar: eski kurulumda davranış değişmesin)
-    static string? Yedek(string tur) => tur switch { DisInceleme or Dislama or DisErisimKarar => DisErisim, WebConfig => Tls, _ => null };
-
-    // Topoloji'ye düşen (boşsa Topoloji sitesi kullanılan) yetkiler
-    static bool TopolojiyeDuser(string tur) => tur is Tls or Fiziksel or Zafiyet or Erisim or Islev or Etiket or Eksik or Imza or Segment or DisErisim or Kripto;
-
-    // Yetkinin DokuPanel site adı (yoksa null: liste / başka yetkiye bağlı)
+    // Yetkinin DokuPanel site adı; ayar boşsa null = yetki kimsede yok (başka yetkiye düşmez)
     public static string? Site(IConfiguration cfg, string tur)
     {
         string? s = cfg[$"Yetki:{tur}"];
         if (string.IsNullOrWhiteSpace(s) && tur == Yazma) s = cfg["Etiket:YazmaSiteAdi"];
-        if (string.IsNullOrWhiteSpace(s) && Yedek(tur) is { } y) return Site(cfg, y);
-        if (string.IsNullOrWhiteSpace(s) && tur is Topoloji or Disari or FizikselDeger) return Site(cfg, Yazma);
-        if (string.IsNullOrWhiteSpace(s) && TopolojiyeDuser(tur)) return Site(cfg, Topoloji);
         return string.IsNullOrWhiteSpace(s) ? null : s.Trim();
     }
 
+    // Ayarı boş (kimsede olmayan) yetkiler — açılışta log'a yazılır
+    public static List<string> Tanimsiz(IConfiguration cfg) => Turler.Where(t => Site(cfg, t) == null).ToList();
+
     public static bool Var(IConfiguration cfg, HttpContext ctx, string tur)
     {
-        string? user = ctx.User?.Identity?.Name;
-        if (tur == Toplu)   // toplu tahmin için yazma yetkisi de gerekir
-            return Var(cfg, ctx, Yazma) && (Site(cfg, Toplu) is { } ts ? Doku(cfg, ctx, ts) : InList(cfg, "Eksik:TopluYetkililer", user, ["visikhan"]));
-        if (tur == FizikselDeger && !Var(cfg, ctx, Fiziksel)) return false;
-        if (Site(cfg, tur) is { } site) return Doku(cfg, ctx, site);
-        if (Yedek(tur) is { } y) return Var(cfg, ctx, y);
-        return tur == Yazma ? InList(cfg, "Etiket:Yazanlar", user, []) : TopolojiyeDuser(tur) ? Var(cfg, ctx, Topoloji) : Var(cfg, ctx, Yazma);
+        if (!cfg.GetValue("Auth:Enabled", true)) return true;          // yerel / kimliksiz çalışma
+        if (tur is Toplu && !Var(cfg, ctx, Yazma)) return false;        // toplu tahmin yazma yetkisi de ister
+        if (tur is FizikselDeger && !Var(cfg, ctx, Fiziksel)) return false;
+        return Site(cfg, tur) is { } site && Doku(cfg, ctx, site);
     }
 
     // Sayfa yetkisi: istenen /api yolu hangi alt sayfaya ait (gerekenlerden BİRİ yeterli; birden çok sayfanın kullandığı uçlar). null = sayfa
@@ -113,16 +107,6 @@ static class Yetki
     {
         if (!cfg.GetValue("Auth:Enabled", true)) return true;
         return ctx.Items["Yetki"] is Dictionary<string, bool> d && d.TryGetValue(site, out bool ok) && ok;
-    }
-
-    // Liste boşsa (ve varsayılan yoksa) herkes; DOMAIN\ öneki fark etmez
-    static bool InList(IConfiguration cfg, string key, string? user, string[] varsayilan)
-    {
-        var allowed = cfg.GetSection(key).GetChildren().Select(c => c.Value).OfType<string>().Where(s => s.Trim() != "").ToArray();
-        if (allowed.Length == 0) allowed = varsayilan;
-        if (allowed.Length == 0) return true;
-        string u = (user ?? "").Split('\\').Last();
-        return allowed.Any(a => string.Equals(a.Split('\\').Last(), u, StringComparison.OrdinalIgnoreCase));
     }
 
     // Ara katman: bu istek için gereken (yapılandırılmış) site adlarını DokuPanel'e sorar, önbellekler

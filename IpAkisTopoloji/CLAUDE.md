@@ -1190,6 +1190,11 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   İŞLEM yetkisi `Yetki:DisErisimKarar`: POST onay (+kaldır), dislama (+kaldır), inceleme (taşı), inceleme olay (not / durum; YALNIZ AI görüşmesi kaydı serbest). Ayar boşsa
   `Yedek`: DisInceleme / Dislama / DisErisimKarar → DisErisim, WebConfig → Tls (eski kurulumda davranış aynı). Arayüz: /api/me anahtarları disinceleme, dislama, diserisimkarar,
   webconfig; karar yetkisi yoksa diserisim.html'de uyarı satırı, disdislama.html'de "Dışla" / "geri al" ve disinceleme.html'de "Kaydet" pasif + uyarı. Sahte /api/me ile Playwright'ta denendi.
+  BOŞ AYAR = YETKİ YOK (kullanıcı: "hâlâ kriptoya, dış erişime giriyorum"; "yetki ayarı boşsa bağlanmasın, yetkisi olmasın"): `Yetki.Site` artık başka yetkiye
+  düşmez (Topoloji → Yazma, Yedek zinciri ve Etiket:Yazanlar / Eksik:TopluYetkililer listeleri KALDIRILDI); `Yetki:<Ad>` boşsa o yetki kimsede yok. Tek takma ad
+  Etiket:YazmaSiteAdi (Yazma). Toplu ayrıca Yazma, FizikselDeger ayrıca Fiziksel ister. Auth:Enabled=false → hepsi açık. Açılışta tanımsız yetkiler WARN log'u.
+  Kurulumda TÜM Yetki:* site adları (Yazma, Topoloji, Disari, Toplu, Tls, Fiziksel, FizikselDeger, Zafiyet, Erisim, Islev, Etiket, Eksik, Imza, Segment, DisErisim, Kripto,
+  DisInceleme, Dislama, DisErisimKarar, WebConfig) girilmeli; IP / Uygulama sorgula yetkisiz çalışır.
   Kullanıcı: betik "silinecek 0" verdi → sağlamlaştırıldı: @AG'deki sekme / CR / LF / bölünmez boşluk temizlenir (Excel'den yapıştırma), DIS_IP "::ffff:a.b.c.d" IPv4'e
   indirgenir; özette "listede okunan", "listedeki IP'lerden gelen _KAYNAK satırı", "görüldüğü servis" sayıları; 4) TEŞHİS: en çok sunucuya gelen ilk 60 dış IP (listede mi) —
   UAG'ler en üstte görünür. 0 çıkmasının iki nedeni: IP'ler tabloda yok / farklı (teşhis tablosu) ya da servislere UAG dışında başka dış IP'ler de gelmiş (karışık → dokunulmaz).
