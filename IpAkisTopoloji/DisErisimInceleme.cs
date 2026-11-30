@@ -119,4 +119,32 @@ sealed partial class DisErisimService
         }
         catch (JsonException) { return json ?? ""; }
     }
+
+    // ---- "Sorun yok" (kullanıcı: "alarm listesi çok uzuyor, segmentlere ayır; segment ya da sunucu bazında sorun yok diyebileyim"; "sonra da o segment ya da sunucudan
+    // alarm gelmesin"): DF_DIS_ERISIM_ONAY — aktif kayıt o segmentin / sunucunun TÜM servislerini (sonradan görülenler dahil) alarm bandından düşürür; geri alınana kadar.
+    public Task<List<DeOnay>> OnaylarAsync(CancellationToken ct) => EkOkuAsync($"""
+        SELECT ID, TUR, ANAHTAR, NOT_METNI, KULLANICI, TARIH FROM {TOnay} WHERE AKTIF = 1 ORDER BY TARIH DESC
+        """, r => new DeOnay(r.GetInt32(0), r.GetString(1), r.GetString(2), St(r, 3), St(r, 4), r.GetDateTime(5)), ct);
+
+    public async Task<int> OnayEkleAsync(DeOnayIstek istek, string kim, CancellationToken ct)
+    {
+        string tur = istek.Tur is "segment" or "sunucu" ? istek.Tur : throw new InvalidOperationException("Tür segment ya da sunucu olmalı.");
+        string anahtar = (istek.Anahtar ?? "").Trim();
+        if (anahtar.Length == 0 || anahtar.Length > 200) throw new InvalidOperationException("Segment adı / IP boş.");
+        if (tur == "sunucu" && !LookupQuery.TryParseIpv4(anahtar, out _)) throw new InvalidOperationException("Geçersiz IP: " + anahtar);
+        var varOlan = (await EkOkuAsync($"SELECT ID FROM {TOnay} WHERE AKTIF = 1 AND TUR = @t AND ANAHTAR = @a", r => r.GetInt32(0), ct, ("@t", tur), ("@a", anahtar))).FirstOrDefault();
+        if (varOlan > 0) return varOlan;
+        return (await EkOkuAsync($"""
+            INSERT INTO {TOnay} (TUR, ANAHTAR, NOT_METNI, KULLANICI) OUTPUT inserted.ID VALUES (@t, @a, @n, @k)
+            """, r => r.GetInt32(0), ct, ("@t", tur), ("@a", anahtar), ("@n", istek.Not is { Length: > 0 } n ? (n.Length > 1000 ? n[..1000] : n) : null), ("@k", kim)))[0];
+    }
+
+    public async Task OnayKaldirAsync(int id, string kim, CancellationToken ct)
+    {
+        if (await EkYazAsync($"UPDATE {TOnay} SET AKTIF = 0, KALDIRAN = @k, KALDIRMA = SYSDATETIME() WHERE ID = @id AND AKTIF = 1", ct, ("@k", kim), ("@id", id)) == 0)
+            throw new InvalidOperationException("Kayıt bulunamadı ya da zaten geri alınmış.");
+    }
 }
+
+record DeOnay(int Id, string Tur, string Anahtar, string? Not, string? Kullanici, DateTime Tarih);
+record DeOnayIstek(string? Tur, string? Anahtar, string? Not);

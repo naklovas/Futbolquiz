@@ -148,6 +148,14 @@
   .alarm .aBas b.k { color: var(--err); font-size: 15px; }
   .alarm table { font-size: 12.5px; } .alarm td { white-space: normal; vertical-align: top; } .alarm td.ser { white-space: nowrap; }
   .alarm tr { cursor: pointer; }
+  .aGrup { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  .aGrup.acik { border-color: var(--err); }
+  .aGBas { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 6px 10px; cursor: pointer; font-size: 13px; }
+  .aGBas:hover { background: var(--in-soft); } .aGBas .ok { color: var(--muted); width: 12px; }
+  .aGrup table { margin: 0 6px 6px; width: calc(100% - 12px); }
+  .okBtn { font-size: 12px; padding: 2px 8px; color: var(--ok); border-color: var(--ok); margin-top: 3px; }
+  .onayL { border: 1px solid var(--ok); border-radius: 8px; padding: 8px 10px; background: var(--panel); }
+  .okR { display: inline-block; font-size: 10.5px; border-radius: 4px; padding: 0 5px; margin-left: 4px; color: var(--ok); border: 1px solid var(--ok); white-space: nowrap; }
   .rs { display: inline-block; font-size: 10.5px; font-weight: 700; border-radius: 4px; padding: 0 6px; border: 1px solid var(--line); white-space: nowrap; }
   .rs.kritik { background: var(--err); border-color: var(--err); color: #fff; } .rs.yuksek { color: var(--err); border-color: var(--err); }
   .rs.orta { color: var(--warn); border-color: var(--warn); } .rs.dusuk { color: var(--muted); }
@@ -255,7 +263,7 @@ async function yukle() {
   $("#kurum").innerHTML = `<option value="">tüm domainler</option>` + kurumlar.map(k => `<option>${esc(k)}</option>`).join("")
     + (st.veri.servisler.some(x => !x.kurum) ? `<option value="-">(domain yok)</option>` : "");
   ciz();
-  aiYukle(); riskYukle(); incYukle();
+  aiYukle(); riskYukle(); incYukle(); onayYukle();
 }
 
 // ---- AI risk (DisErisimRisk.cs) + inceleme (DisErisimInceleme.cs) ----
@@ -286,15 +294,54 @@ async function incYukle() {
   alarmCiz(); ciz();
 }
 // En üstteki bant: AI'ın KRİTİK bulduğu (ve incelemede kapatılmamış) servisler; yüksekler açılır. Tarama durumu ve elle tarama düğmeleri burada.
+// "Sorun yok" denen segment / sunucu (GET api/diserisim/onay): alarm bandına bir daha düşmez, sonradan görülen servisler dahil (geri alınana kadar)
+const SEG_YOK = "(segment yok)";
+const segAd = x => x?.segment || SEG_YOK;
+async function onayYukle() {
+  try { const d = await getJson("api/diserisim/onay"); st.onay = { satirlar: d.satirlar, seg: new Set(d.satirlar.filter(o => o.tur === "segment").map(o => o.anahtar)),
+    ip: new Set(d.satirlar.filter(o => o.tur === "sunucu").map(o => o.anahtar)) }; }
+  catch (e) { st.onay = { satirlar: [], seg: new Set(), ip: new Set(), hata: e.message }; }
+  alarmCiz(); ciz();
+}
+const onayOf = x => x && st.onay ? (st.onay.ip.has(x.ip) ? st.onay.satirlar.find(o => o.tur === "sunucu" && o.anahtar === x.ip)
+  : st.onay.seg.has(segAd(x)) ? st.onay.satirlar.find(o => o.tur === "segment" && o.anahtar === segAd(x)) : null) : null;
+async function onayEkle(tur, anahtar) {
+  const ne = tur === "segment" ? `"${anahtar}" segmentindeki TÜM servisler` : `${anahtar} sunucusunun TÜM servisleri`;
+  const not = prompt(`${ne} için "sorun yok" denecek: bundan sonra (sonradan görülen servisler dahil) alarm bandına düşmeyecek. Geri alınabilir.\n\nNot (isteğe bağlı — neden sorun yok?):`, "");
+  if (not === null) return;
+  try {
+    const r = await fetch("api/diserisim/onay", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tur, anahtar, not }) });
+    const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+    if (!r.ok) throw new Error(r.status === 404 ? "Sunucudaki DeltaFlow sürümünde bu özellik yok (DLL güncel değil)." : j.error || `HTTP ${r.status}`);
+  } catch (e) { alert("Kaydedilemedi: " + e.message); return; }
+  await onayYukle();
+  if (st.secili) ac(st.secili);
+}
+async function onayKaldir(id) {
+  const o = st.onay?.satirlar.find(v => v.id === id); if (!o || !confirm(`"${o.anahtar}" için "sorun yok" geri alınsın mı? Alarmları yeniden görünür.`)) return;
+  try { const r = await fetch(`api/diserisim/onay/${id}/kaldir`, { method: "POST" }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`); }
+  catch (e) { alert("Geri alınamadı: " + e.message); return; }
+  await onayYukle();
+  if (st.secili) ac(st.secili);
+}
+
+// En üstteki bant SEGMENT SEGMENT (kullanıcı: "alarm listesi çok uzuyor, ağ çok büyük, segmentlere ayır"): her segment bir satır (kritik / yüksek sayısı, en yüksek puan),
+// tıklayınca servisleri; segment ya da sunucu için "✔ sorun yok". İncelemede kapatılanlar ve "sorun yok" denenler banda düşmez.
 function alarmCiz() {
   const a = $("#alarm"), r = st.risk;
   if (!r?.acik || !st.veri) { a.hidden = true; return; }
   a.hidden = false;
   const servis = new Map(st.veri.servisler.map(x => [`${x.ip}:${x.port}`, x]));
-  const aktif = (r.riskler ?? []).filter(k => servis.has(`${k.ip}:${k.port}`) && !KAPALI.includes(st.inc?.harita?.[`${k.ip}:${k.port}`]?.durum));
-  const kritik = aktif.filter(k => k.seviye === "kritik").sort((p, q) => (q.puan ?? 0) - (p.puan ?? 0));
-  const yuksek = aktif.filter(k => k.seviye === "yuksek").sort((p, q) => (q.puan ?? 0) - (p.puan ?? 0));
-  const goster = st.alarmYuksek ? [...kritik, ...yuksek] : kritik;
+  const aktif = (r.riskler ?? []).filter(k => { const x = servis.get(`${k.ip}:${k.port}`);
+    return x && !KAPALI.includes(st.inc?.harita?.[`${k.ip}:${k.port}`]?.durum) && !onayOf(x); });
+  const kritik = aktif.filter(k => k.seviye === "kritik"), yuksek = aktif.filter(k => k.seviye === "yuksek");
+  const goster = (st.alarmYuksek ? [...kritik, ...yuksek] : kritik).sort((p, q) => RISK_SIRA[q.seviye] - RISK_SIRA[p.seviye] || (q.puan ?? 0) - (p.puan ?? 0));
+  const gruplar = [...goster.reduce((m, k) => { const x = servis.get(`${k.ip}:${k.port}`), g = segAd(x);
+    if (!m.has(g)) m.set(g, { ad: g, x, l: [] }); m.get(g).l.push(k); return m; }, new Map()).values()]
+    .sort((p, q) => q.l.filter(k => k.seviye === "kritik").length - p.l.filter(k => k.seviye === "kritik").length || (q.l[0].puan ?? 0) - (p.l[0].puan ?? 0));
+  // ilk çizimde (ve açık grup kalmayınca, ör. "sorun yok" sonrası) yalnız en riskli segment açık
+  if (gruplar.length && !gruplar.some(g => st.alarmAcik?.has(g.ad)) && !st.alarmKapatti) st.alarmAcik = new Set([gruplar[0].ad]);
+  st.alarmAcik ??= new Set();
   a.classList.toggle("var", kritik.length > 0);
   const durum = r.calisiyor ? `<span><span class="spinner"></span> AI risk taraması sürüyor: ${fmt(r.biten)} / ${fmt(r.toplam)} satır</span>`
     : r.hata ? `<span class="err">Son risk taraması hata verdi: ${esc(r.hata)}</span>`
@@ -302,22 +349,43 @@ function alarmCiz() {
     : `<span class="sub">${r.bitis ? `son tarama ${tarih(r.bitis)}${r.baslatan ? " · " + esc(r.baslatan) : ""}${r.mesaj ? " · " + esc(r.mesaj) : ""}` : (r.riskler?.length ? `${fmt(r.riskler.length)} satır değerlendirilmiş` : "henüz AI risk taraması yok")}</span>`;
   const satir = k => { const x = servis.get(`${k.ip}:${k.port}`), inc = st.inc?.harita?.[`${k.ip}:${k.port}`];
     return `<tr data-ac="${k.ip}:${k.port}"><td class="ser"><span class="mono"><b>${esc(k.ip)}</b>:${k.port}</span><div>${riskRozet(k)}</div></td>
-      <td>${esc(x?.uygulama ?? "ERT'de yok")}<div class="small muted">${esc([x?.segment, x?.kurum, x?.dmz === false ? "DMZ dışı" : null].filter(Boolean).join(" · "))}</div></td>
+      <td>${esc(x?.uygulama ?? "ERT'de yok")}<div class="small muted">${esc([x?.ertSunucu ?? x?.sunucu, x?.domainSinif && x.domainSinif !== "DMZ" ? x.domainSinif : null, x?.dmz === false ? "Nessus DMZ dışı" : null].filter(Boolean).join(" · "))}</div></td>
       <td>${esc(k.gerekce ?? "")}${k.oneri ? `<div class="small"><b>Öneri:</b> ${esc(k.oneri)}</div>` : ""}</td>
-      <td class="ser">${inc ? `<a href="disinceleme.html?id=${inc.id}" target="_blank" rel="noopener">🔎 ${esc(inc.durum)} ↗</a>` : `<button type="button" data-tasi="${k.ip}:${k.port}">🔎 İncelemeye taşı</button>`}</td></tr>`; };
-  a.innerHTML = `<div class="aBas">${kritik.length ? `<b class="k">🚨 AI ${fmt(kritik.length)} servisi KRİTİK riskli buldu</b>` : `<b>🛡 AI risk taraması: kritik risk yok</b>`}
+      <td class="ser">${inc ? `<a href="disinceleme.html?id=${inc.id}" target="_blank" rel="noopener">🔎 ${esc(inc.durum)} ↗</a>` : `<button type="button" data-tasi="${k.ip}:${k.port}">🔎 İncelemeye taşı</button>`}
+        <div><button type="button" class="okBtn" data-onay="sunucu" data-anahtar="${esc(k.ip)}" title="Bu sunucunun tüm servisleri bir daha alarm bandına düşmez">✔ Sunucuda sorun yok</button></div></td></tr>`; };
+  const grup = g => { const kr = g.l.filter(k => k.seviye === "kritik").length, yu = g.l.length - kr, acik = st.alarmAcik.has(g.ad);
+    const sinif = g.x?.domainSinif ? (g.x.domainSinif === "DMZ" ? `DMZ (${g.x.dmzKaynak ?? ""})` : `🚨 ${g.x.domainSinif}`) : "";
+    return `<div class="aGrup ${acik ? "acik" : ""}"><div class="aGBas" data-grup="${esc(g.ad)}"><span class="ok">${acik ? "▼" : "▶"}</span>
+        <b>${esc(g.ad)}</b><span class="sub">${esc([g.x?.kurum, sinif].filter(Boolean).join(" · "))}</span>
+        <span>${kr ? `<span class="rs kritik">${fmt(kr)} kritik</span>` : ""} ${yu ? `<span class="rs yuksek">${fmt(yu)} yüksek</span>` : ""}</span>
+        <span class="sub">en yüksek ${g.l[0].puan ?? "?"}/100 · ${fmt(new Set(g.l.map(k => k.ip)).size)} sunucu</span><span class="sp" style="flex:1"></span>
+        ${g.ad !== SEG_YOK ? `<button type="button" class="okBtn" data-onay="segment" data-anahtar="${esc(g.ad)}" title="Bu segmentteki tüm servisler (sonradan görülenler dahil) bir daha alarm bandına düşmez">✔ Segmentte sorun yok</button>` : ""}</div>
+      ${acik ? `<table><tbody>${g.l.slice(0, 100).map(satir).join("")}</tbody></table>${g.l.length > 100 ? `<div class="sub">ilk 100 / ${fmt(g.l.length)} servis</div>` : ""}` : ""}</div>`; };
+  const ol = st.onay?.satirlar ?? [];
+  a.innerHTML = `<div class="aBas">${kritik.length ? `<b class="k">🚨 AI ${fmt(kritik.length)} servisi KRİTİK riskli buldu · ${fmt(new Set(kritik.map(k => segAd(servis.get(`${k.ip}:${k.port}`)))).size)} segment</b>` : `<b>🛡 AI risk taraması: kritik risk yok</b>`}
       ${yuksek.length ? `<button type="button" id="alarmYuksek">${st.alarmYuksek ? "yalnız kritikler" : `+ ${fmt(yuksek.length)} yüksek riskliyi de göster`}</button>` : ""}
+      ${ol.length ? `<button type="button" id="onayListe">✔ Sorun yok denenler (${fmt(ol.length)})</button>` : ""}
       ${durum}<span class="sp" style="flex:1"></span>
       <button type="button" id="riskTara" ${r.calisiyor ? "disabled" : ""} title="Yeni / değişen satırları AI'a sorar (değişmeyenler yeniden sorulmaz)">↻ Risk taraması</button>
       <button type="button" id="riskHepsi" ${r.calisiyor ? "disabled" : ""} title="Tüm satırları yeniden sorar">Tümünü yeniden değerlendir</button></div>
     ${st.inc?.hata ? `<div class="small err">İnceleme kayıtları okunamadı: ${esc(st.inc.hata)}</div>` : ""}
-    ${goster.length ? `<table><tbody>${goster.slice(0, st.alarmHepsi ? 500 : 8).map(satir).join("")}</tbody></table>
-      ${goster.length > 8 && !st.alarmHepsi ? `<div><button type="button" id="alarmHepsi">${fmt(goster.length - 8)} tane daha</button></div>` : ""}` : ""}
-    <div class="sub">Riskleri AI satır satır değerlendirir (yeni gece taraması gelince kendiliğinden, ya da "↻ Risk taraması"); model tahminidir. İncelemede "Risk kabul / Yanlış alarm / Kapatıldı" yapılan servisler bu banttan düşer.</div>`;
+    ${st.onay?.hata ? `<div class="small err">"Sorun yok" kayıtları okunamadı: ${esc(st.onay.hata)}</div>` : ""}
+    ${st.onayGoster && ol.length ? `<div class="onayL"><b>✔ Sorun yok denenler</b> <span class="sub">bu segment / sunucuların servisleri alarm bandına düşmez (sonradan görülenler dahil)</span>
+      <table><tbody>${ol.map(o => `<tr><td>${o.tur === "segment" ? "segment" : "sunucu"}</td><td><b class="${o.tur === "sunucu" ? "mono" : ""}">${esc(o.anahtar)}</b></td>
+        <td class="small">${esc(o.not ?? "")}</td><td class="small muted">${esc(o.kullanici ?? "")} · ${tarih(o.tarih)}</td>
+        <td><button type="button" data-onay-kaldir="${o.id}">geri al</button></td></tr>`).join("")}</tbody></table></div>` : ""}
+    ${gruplar.slice(0, st.alarmHepsi ? 1000 : 30).map(grup).join("")}
+    ${gruplar.length > 30 && !st.alarmHepsi ? `<div><button type="button" id="alarmHepsi">${fmt(gruplar.length - 30)} segment daha</button></div>` : ""}
+    <div class="sub">Riskleri AI satır satır değerlendirir (yeni gece taraması gelince kendiliğinden, ya da "↻ Risk taraması"); model tahminidir. İncelemede "Risk kabul / Yanlış alarm / Kapatıldı"
+      yapılan ve "sorun yok" denen segment / sunucuların servisleri bu banttan düşer.</div>`;
 }
 $("#alarm").addEventListener("click", async e => {
   if (e.target.closest("#alarmYuksek")) { st.alarmYuksek = !st.alarmYuksek; alarmCiz(); return; }
   if (e.target.closest("#alarmHepsi")) { st.alarmHepsi = true; alarmCiz(); return; }
+  if (e.target.closest("#onayListe")) { st.onayGoster = !st.onayGoster; alarmCiz(); return; }
+  const ok = e.target.closest("[data-onay]"); if (ok) { e.stopPropagation(); onayEkle(ok.dataset.onay, ok.dataset.anahtar); return; }
+  const ky = e.target.closest("[data-onay-kaldir]"); if (ky) { onayKaldir(+ky.dataset.onayKaldir); return; }
+  const gb = e.target.closest("[data-grup]"); if (gb) { const g = gb.dataset.grup; st.alarmAcik ??= new Set(); st.alarmAcik.has(g) ? st.alarmAcik.delete(g) : st.alarmAcik.add(g); st.alarmKapatti = st.alarmAcik.size === 0; alarmCiz(); return; }
   const t = e.target.closest("#riskTara, #riskHepsi");
   if (t) {
     const hepsi = t.id === "riskHepsi";
@@ -451,7 +519,7 @@ function spark(izin, engel) {
   }).join("")}</svg>`;
 }
 const kaynakR = k => (k ?? "").split("+").filter(Boolean).map(x => `<span class="r ${x.toLowerCase()}">${x === "FW" ? "firewall" : "Carbon Black"}</span>`).join("");
-const servisHucre = x => `<span class="mono"><b>${esc(x.ip)}</b>:${x.port}</span>${incOf(x) ? `<span class="inc" title="İncelemede · ${esc(incOf(x).durum)}">🔎 ${esc(incOf(x).durum)}</span>` : ""}${x.ertSunucu ? `<div class="small muted">${esc(x.ertSunucu)}</div>` : x.sunucu ? `<div class="small muted">${esc(x.sunucu)} (CB)</div>` : ""}`;
+const servisHucre = x => `<span class="mono"><b>${esc(x.ip)}</b>:${x.port}</span>${onayOf(x) ? `<span class="okR" title="${esc(`${onayOf(x).tur === "segment" ? "Segmentte" : "Sunucuda"} sorun yok · ${onayOf(x).kullanici ?? ""} · ${tarih(onayOf(x).tarih)}${onayOf(x).not ? " · " + onayOf(x).not : ""}`)}">✔ sorun yok</span>` : ""}${incOf(x) ? `<span class="inc" title="İncelemede · ${esc(incOf(x).durum)}">🔎 ${esc(incOf(x).durum)}</span>` : ""}${x.ertSunucu ? `<div class="small muted">${esc(x.ertSunucu)}</div>` : x.sunucu ? `<div class="small muted">${esc(x.sunucu)} (CB)</div>` : ""}`;
 const uygHucre = x => `<span class="kisa" title="${esc(x.uygulama ?? "")}">${x.uygulama ? esc(x.uygulama) : `<span class="err small">ERT'de yok</span>`}</span>${(x.etiketler ?? []).length ? `<div>${x.etiketler.slice(0, 3).map(e => `<span class="r et">${esc(e)}</span>`).join("")}</div>` : ""}`;
 const segHucre = x => `<span class="kisa" title="${esc(x.segment ?? "")}">${esc(x.segment ?? "")}${x.vlan ? `<span class="small muted"> · VLAN ${esc(x.vlan)}</span>` : ""}</span>`;
 // DMZ kararı domain'e göre (kullanıcı: "host / acc geçen domainler DMZ; core / test olanlara dışarıdan erişim risklidir"); domain belirsizse Nessus DMZ asset'i
@@ -604,7 +672,13 @@ async function ac(x, gun) {
     <div class="tools">${incOf(x) ? `<a href="disinceleme.html?id=${incOf(x).id}" target="_blank" rel="noopener">🔎 İncelemede · ${esc(incOf(x).durum)} ↗</a>
         <button type="button" data-tasi="${esc(x.ip)}:${x.port}" title="Not ve bu servisle yapılan AI görüşmesi incelemeye eklenir">+ incelemeye ekle</button>`
       : `<button type="button" class="primary" data-tasi="${esc(x.ip)}:${x.port}" title="Servis bilgileri, AI risk / exe yorumu, not ve bu servisle yapılan AI görüşmesi inceleme ekranına taşınır">🔎 İncelemeye taşı</button>`}
-      <span class="sp"></span><a class="small" href="./?ip=${encodeURIComponent(x.ip)}" target="_blank" rel="noopener">IP topolojisini aç ↗</a>
+      <span class="sp"></span><a class="small" href="./?ip=${encodeURIComponent(x.ip)}" target="_blank" rel="noopener">IP topolojisini aç ↗</a></div>
+    <div class="tools">${onayOf(x) ? `<span class="okR">✔ ${onayOf(x).tur === "segment" ? "Segmentte" : "Sunucuda"} sorun yok denmiş</span>
+        <span class="sub">${esc(onayOf(x).kullanici ?? "")} · ${tarih(onayOf(x).tarih)}${onayOf(x).not ? " · " + esc(onayOf(x).not) : ""}</span>
+        <button type="button" data-onay-kaldir="${onayOf(x).id}">geri al</button>`
+      : `<button type="button" class="okBtn" data-onay="sunucu" data-anahtar="${esc(x.ip)}">✔ Bu sunucuda sorun yok</button>
+        ${x.segment ? `<button type="button" class="okBtn" data-onay="segment" data-anahtar="${esc(x.segment)}">✔ Bu segmentte (${esc(x.segment)}) sorun yok</button>` : ""}
+        <span class="sub">alarm bandına bir daha düşmez (sonradan görülen servisler dahil); geri alınabilir</span>`}
       <span class="sub">· dış IP'ye tıklayınca o IP'den bu servise erişim sorgusu açılır</span></div>`;
   $("#dGovde").innerHTML = ust + `<div><span class="spinner"></span> Dış kaynaklar yükleniyor…</div>`;
   dAiCiz();
@@ -748,6 +822,8 @@ function dAiCiz() {
   const a = k.querySelector(".dAkis"); if (a) a.scrollTop = a.scrollHeight;
 }
 $("#dGovde").addEventListener("click", e => {
+  const ok = e.target.closest("[data-onay]"); if (ok) { onayEkle(ok.dataset.onay, ok.dataset.anahtar); return; }
+  const ky = e.target.closest("[data-onay-kaldir]"); if (ky) { onayKaldir(+ky.dataset.onayKaldir); return; }
   const t = e.target.closest("[data-tasi]"); if (t) { const [ip, port] = t.dataset.tasi.split(":"); tasi(ip, +port); return; }
   if (!e.target.closest("#dAiKart")) return;
   const o = e.target.closest("[data-oneri]"); if (o) { sGonder(o.dataset.oneri, o.dataset.etiket); return; }

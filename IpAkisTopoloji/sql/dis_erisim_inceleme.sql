@@ -52,3 +52,18 @@ CREATE TABLE dbo.DF_DIS_ERISIM_AI_RISK (
     CONSTRAINT PK_DF_DIS_ERISIM_AI_RISK PRIMARY KEY (IP, PORT)
 );
 GO
+
+-- "Sorun yok" denen segment / sunucu: alarm bandına bir daha düşmez (sonradan görülen servisleri de kapsar); geri alınınca AKTIF = 0 (geçmiş kalır)
+IF OBJECT_ID('dbo.DF_DIS_ERISIM_ONAY') IS NULL
+CREATE TABLE dbo.DF_DIS_ERISIM_ONAY (
+    ID              INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_DF_DIS_ERISIM_ONAY PRIMARY KEY,
+    TUR             VARCHAR(10)    NOT NULL,   -- segment | sunucu
+    ANAHTAR         NVARCHAR(200)  NOT NULL,   -- segment adı (sayfadaki segment) ya da sunucu IP'si
+    NOT_METNI       NVARCHAR(1000) NULL,
+    KULLANICI       NVARCHAR(200)  NULL,
+    TARIH           DATETIME2(0)   NOT NULL DEFAULT SYSDATETIME(),
+    AKTIF           BIT            NOT NULL DEFAULT 1,
+    KALDIRAN        NVARCHAR(200)  NULL,
+    KALDIRMA        DATETIME2(0)   NULL
+);
+GO

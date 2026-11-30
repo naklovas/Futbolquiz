@@ -21,6 +21,7 @@ sealed partial class DisErisimService
     string TRisk => Tablo("Risk", "dbo.DF_DIS_ERISIM_AI_RISK");
     string TInceleme => Tablo("Inceleme", "dbo.DF_DIS_ERISIM_INCELEME");
     string TOlay => Tablo("IncelemeOlay", "dbo.DF_DIS_ERISIM_INCELEME_OLAY");
+    string TOnay => Tablo("Onay", "dbo.DF_DIS_ERISIM_ONAY");
     const string EkBetik = "sql/dis_erisim_inceleme.sql";
 
     // İnceleme / risk tabloları için okuma-yazma (tablo yoksa betik adıyla hata)

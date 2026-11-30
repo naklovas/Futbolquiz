@@ -1294,6 +1294,24 @@ app.MapPost("/api/diserisim/ai/risk/baslat", (bool? hepsi, string? kaynak, HttpC
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 });
 app.MapGet("/api/diserisim/sm", async (string ip, int port, DisErisimService d, CancellationToken ct) => Results.Ok(await d.SmGosterAsync(ip, port, ct)));
+app.MapGet("/api/diserisim/onay", async (DisErisimService d, CancellationToken ct) =>
+{
+    try { return Results.Ok(new { satirlar = await d.OnaylarAsync(ct) }); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+    catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
+});
+app.MapPost("/api/diserisim/onay", async (DeOnayIstek req, HttpContext ctx, DisErisimService d, CancellationToken ct) =>
+{
+    try { return Results.Ok(new { id = await d.OnayEkleAsync(req, ctx.User?.Identity?.Name ?? "?", ct) }); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+    catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
+});
+app.MapPost("/api/diserisim/onay/{id:int}/kaldir", async (int id, HttpContext ctx, DisErisimService d, CancellationToken ct) =>
+{
+    try { await d.OnayKaldirAsync(id, ctx.User?.Identity?.Name ?? "?", ct); return Results.Ok(new { ok = true }); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+    catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
+});
 app.MapGet("/api/diserisim/inceleme", async (DisErisimService d, CancellationToken ct) =>
 {
     try { return Results.Ok(new { satirlar = await d.IncelemelerAsync(ct), durumlar = DisErisimService.IncelemeDurumlari }); }

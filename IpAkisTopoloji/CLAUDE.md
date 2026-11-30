@@ -1118,6 +1118,16 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   alarm bandı (`#alarm`, `alarmCiz`): KRİTİK ve incelemede Risk kabul / Yanlış alarm / Kapatıldı yapılmamış servisler (ilk 8 + "N tane daha", "+ N yüksek riskliyi de göster"),
   satırda servis + rozet, uygulama / segment / domain, gerekçe + öneri, "🔎 İncelemeye taşı" ya da "🔎 <durum> ↗"; tarama durumu / ilerleme, "↻ Risk taraması",
   "Tümünü yeniden değerlendir"; kritik yoksa "🛡 kritik risk yok". "AI risk" sütunu (rozet + puan, ipucunda gerekçe / öneri), "AI risk" süzgeci, sıralama; sağ panelde AI risk satırı.
+  SEGMENT GRUPLARI + "SORUN YOK" (kullanıcı: "alarm listesi çok uzuyor, ağ çok büyük, segmentlere ayır; segment ya da sunucu bazında sorun yok diyebileyim"; "sonra da
+  o segment ya da sunucudan alarm gelmesin"): bant artık düz liste DEĞİL — segment başına katlanır grup (servisin `segment`'i, yoksa "(segment yok)"), kritik sayısı / en
+  yüksek puana göre sıralı, başlıkta kurum (Domain) · DMZ sınıfı · N kritik / M yüksek · en yüksek puan · sunucu sayısı; yalnız en riskli grup açık (açık grup kalmazsa yine
+  o; kullanıcı hepsini kapattıysa dokunulmaz), ilk 30 grup + "N segment daha", grup içinde ilk 100 servis. "SORUN YOK" KALICI (geri alınana kadar; sonradan o segmentte /
+  sunucuda görülen servisler de alarm vermez): tablo DF_DIS_ERISIM_ONAY (sql/dis_erisim_inceleme.sql; ID, TUR segment | sunucu, ANAHTAR segment adı ya da IP, NOT_METNI,
+  KULLANICI, TARIH, AKTIF, KALDIRAN, KALDIRMA; geri alma AKTIF=0, geçmiş kalır; `DisErisim:Tablolar:Onay`). Uçlar GET /api/diserisim/onay → {satirlar} (aktifler),
+  POST /api/diserisim/onay {tur, anahtar, not} → {id} (sunucu IPv4 olmalı; aynı aktif kayıt varsa onun id'si), POST /api/diserisim/onay/{id}/kaldir (`OnaylarAsync` /
+  `OnayEkleAsync` / `OnayKaldirAsync`, DisErisimInceleme.cs). Sayfa: grup başlığında "✔ Segmentte sorun yok", satırda "✔ Sunucuda sorun yok" (not prompt'u), bantta
+  "✔ Sorun yok denenler (N)" listesi (tür, anahtar, not, kullanıcı, tarih, "geri al"), servis hücresinde "✔ sorun yok" rozeti, sağ panelde "✔ Bu sunucuda / Bu segmentte
+  sorun yok" ya da geri al (`onayYukle`, `onayOf`, `onayEkle`, `onayKaldir`). AI risk kaydı silinmez; servis tabloda kalır, yalnız alarm bandına düşmez.
   İNCELEME (`DisErisimInceleme.cs`, `wwwroot/disinceleme.html` AYRI SAYFA; kullanıcı: "dış erişim inceleme ekranı yap, incelemeye taşı dediklerim orada biriksin,
   AI yorumları vs gitsin"): DF_DIS_ERISIM_INCELEME (IP + PORT tekil, DURUM Açık | İnceleniyor | Risk kabul | Yanlış alarm | Kapatıldı, BASLIK, SERVIS_OZET JSON,
   EKLEYEN / EKLEME, GUNCELLEYEN / GUNCELLEME) + DF_DIS_ERISIM_INCELEME_OLAY (INCELEME_ID, TARIH, KULLANICI, TUR tasindi | not | durum | ai-risk | ai-exe | gorusme,
