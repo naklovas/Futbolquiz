@@ -78,6 +78,7 @@ sealed class KriptoIs
     public CancellationTokenSource Cts { get; } = new();
 }
 
+record KriptoExcelIstek(int? Kayit, List<string>? Anahtarlar, string? Suzgec);
 record KriptoKayit(int Id, string Kapsam, DateTime Tarih, string? Kullanici, int Satir, bool Kesik);
 
 sealed class KriptoService(IConfiguration cfg, NessusService nessus, EnvanterService envanter, DisErisimService dis, ILogger<KriptoService> log)
@@ -448,7 +449,7 @@ sealed class KriptoService(IConfiguration cfg, NessusService nessus, EnvanterSer
     }
 
     // ---------------- Excel ----------------
-    public static byte[] Excel(KriptoKayit? k, List<string> uyarilar, List<KriptoSatir> l)
+    public static byte[] Excel(KriptoKayit? k, List<string> uyarilar, List<KriptoSatir> l, string? suzgec = null, int? tumSatir = null)
     {
         static string Ad(string s) => s switch { "acil" => "ACİL", "yuksek" => "YÜKSEK", "plan" => "PLANLA (kuantum)", "pq" => "PQ hibrit", _ => "bilinmiyor" };
         string J(IEnumerable<string> x) => string.Join(", ", x);
@@ -462,6 +463,7 @@ sealed class KriptoService(IConfiguration cfg, NessusService nessus, EnvanterSer
             "ANAHTAR DEĞİŞİMİ", "İLERİ GİZLİLİK", "ZAYIF ALGORİTMALAR", "SSH KEX", "SSH HOST ANAHTARI", "SSH PQ HİBRİT", "NESSUS BULGULARI", "NEDENLER", "SON GÖRÜLME"];
         List<object?[]> ozet = [["ALAN", "DEĞER"], ["Kapsam", k?.Kapsam], ["Tarih", k?.Tarih.ToString("yyyy-MM-dd HH:mm")], ["Çalıştıran", k?.Kullanici],
             ["Satır (sunucu × port)", l.Count], ["Sunucu", l.Select(s => s.Ip).Distinct().Count()]];
+        if (!string.IsNullOrWhiteSpace(suzgec)) { ozet.Insert(4, ["Süzgeç (ekranda)", suzgec]); ozet.Insert(5, ["Tüm sonuçtaki satır", tumSatir]); }
         foreach (var g in new[] { "acil", "yuksek", "plan", "pq", "bilinmiyor" }) ozet.Add([Ad(g), l.Count(s => s.Seviye == g)]);
         ozet.Add(["RSA < 2048", l.Count(s => s.AnahtarAlg == "RSA" && s.AnahtarBit < 2048)]);
         ozet.Add(["RSA 2048", l.Count(s => s.AnahtarAlg == "RSA" && s.AnahtarBit == 2048)]);

@@ -1414,6 +1414,25 @@ app.MapGet("/api/kripto/excel", async (int? kayit, HttpContext ctx, IConfigurati
     }
     catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message }); }
 });
+// Ekranda süzülen satırlarla Excel (kullanıcı: "Excel filtrelediğim şekli ile gitmiyor"): anahtar = ip|port|protokol, ekrandaki sırayla; suzgec = süzgeç açıklaması
+app.MapPost("/api/kripto/excel", async (KriptoExcelIstek r, HttpContext ctx, IConfiguration cfg, KriptoService k, CancellationToken ct) =>
+{
+    if (!Yetki.Var(cfg, ctx, Yetki.Disari)) return Yetki.Red(ctx, "Dışa aktarma");
+    try
+    {
+        if (await k.SonucAsync(r.Kayit, ct) is not { } x) return Results.NotFound(new { error = "Kayıtlı kripto envanteri yok." });
+        var satirlar = x.Satirlar;
+        if (r.Anahtarlar is { } an)
+        {
+            var d = new Dictionary<string, KriptoSatir>(StringComparer.Ordinal);
+            foreach (var s in x.Satirlar) d.TryAdd($"{s.Ip}|{s.Port}|{s.Protokol}", s);
+            satirlar = an.Select(a => d.GetValueOrDefault(a)).OfType<KriptoSatir>().ToList();
+        }
+        return Results.File(KriptoService.Excel(x.Kayit, x.Uyarilar, satirlar, r.Suzgec, x.Satirlar.Count), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            $"kripto_envanteri_{DateTime.Now:yyyyMMdd_HHmm}{(r.Anahtarlar != null ? "_suzulmus" : "")}.xlsx");
+    }
+    catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message }); }
+});
 // web.config taraması sayfası (wwwroot/webconfig.html): kapsam (IP / segment / Nessus DMZ / tüm ağ) → arka plan işi; listeler artımlı (?db=&du=&de=&da=)
 app.MapGet("/api/ucmdb/segmentler", async (SegmentTaramaService seg, IConfiguration cfg, CancellationToken ct) =>
 {

@@ -1667,3 +1667,6 @@ KESİLME (canlı: tüm repo 121 → 34.634 satır, 9.280 sunucu, "MaxSayfa sın�
 (21643, 10863…) doldurup sıradakiler hiç okunmayabiliyordu. Artık plugin BAŞINA ayrı `PluginKayitlariAsync([p])`, her biri kendi `Kripto:MaxSayfa` (100 × Nessus:SayfaBoyutu
 2000 = 200.000) sınırıyla; uyarıda kesilen plugin + okunan / gerçek toplam ("21643 (200.000 / 312.400)"); aşama "plugin X (i/n)". Çıktısı ayrıştırılmayan plugin'lerde
 (TLS sürüm plugin'leri, bulgular; `MetinGerek`) pluginText bellekte tutulmaz (`PluginKayitlariAsync(..., metin:false)`). Sahte Nessus'la (MaxSayfa 2, sayfa 100) yalnız 21643 kesildi.
+SÜZÜLMÜŞ EXCEL (kullanıcı: "Excel filtrelediğim şekli ile gitmiyor" — GET /api/kripto/excel tüm sonucu veriyordu): süzgeç / kart / sıralama varsa `POST /api/kripto/excel
+{kayit, anahtarlar: ["ip|port|protokol"] (ekrandaki sırayla, `suz()`), suzgec}` (`KriptoExcelIstek`), blob indirme; Özet'te "Süzgeç (ekranda)" + "Tüm sonuçtaki satır", dosya adı
+"_suzulmus"; Envanter ve "Acil ve yüksek" sayfaları süzülmüş satırlardan. Süzgeç yoksa eski GET. Kaydedilemeyen (bellekteki, id 0) sonuçta kayit null gönderilir. Playwright'la denendi.

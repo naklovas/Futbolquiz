@@ -369,7 +369,34 @@ $("#sonuc").addEventListener("click", e => {
   const tr = e.target.closest("tr.s");
   if (tr) { const a = tr.dataset.k; st.acik.has(a) ? st.acik.delete(a) : st.acik.add(a); ciz(); }
 });
-$("#xlsx").addEventListener("click", () => { location.href = "api/kripto/excel" + (st.kayit?.id ? "?kayit=" + st.kayit.id : ""); });
+// Excel: ekranda süzülen satırlar ekrandaki sırayla (süzgeç yoksa tüm sonuç)
+function suzgecMetni() {
+  const sec = id => { const e = $(id); return e.value ? e.options[e.selectedIndex].text : null; };
+  const k = st.kart ? [...KARTLAR, ...KARTLAR2].find(x => x[0] === st.kart) : null;
+  return [$("#ara").value.trim() ? `ara: "${$("#ara").value.trim()}"` : null, sec("#fSev"), sec("#fTur"), sec("#fAnahtar"), sec("#fErisim"), sec("#fKurum"),
+    k ? "kart: " + k[1] : null].filter(Boolean).join(" · ");
+}
+$("#xlsx").addEventListener("click", async () => {
+  const m = suzgecMetni(), b = $("#xlsx");
+  if (!m && !st.sirala) { location.href = "api/kripto/excel" + (st.kayit?.id ? "?kayit=" + st.kayit.id : ""); return; }
+  const l = suz();
+  if (!l.length) { alert("Süzgece uyan satır yok."); return; }
+  b.disabled = true; const eski = b.textContent; b.textContent = "⏳ Excel hazırlanıyor…";
+  try {
+    const r = await fetch("api/kripto/excel", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kayit: st.kayit?.id || null, anahtarlar: l.map(s => `${s.ip}|${s.port}|${s.protokol}`), suzgec: m || "yalnız sıralama" }) });
+    if (r.status === 404 || r.status === 405) {
+      const j = await r.json().catch(() => ({}));
+      throw new Error(j.error || "Sunucudaki DeltaFlow sürümünde süzülmüş Excel yok (DLL güncel değil) — süzgeçsiz Excel indirilebilir.");
+    }
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || `HTTP ${r.status}`); }
+    const blob = await r.blob(), a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = (r.headers.get("Content-Disposition") || "").match(/filename\*?=(?:UTF-8'')?"?([^";]+)/i)?.[1] || "kripto_envanteri_suzulmus.xlsx";
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  } catch (e) { alert("Excel alınamadı: " + e.message); }
+  finally { b.disabled = false; b.textContent = eski; }
+});
 
 // ---- açılış ----
 async function acilis() {
