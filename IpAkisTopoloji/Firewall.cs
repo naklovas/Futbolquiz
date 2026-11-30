@@ -30,6 +30,7 @@ static class FirewallService
         string src = Name(f["SrcIp"], "src_ip"), dest = Name(f["DestIp"], "dest_ip"), dport = Name(f["DestPort"], "dest_port");
         string action = Name(f["Action"], "action"), rule = Name(f["Rule"], "rule");
         string device = Name(f["Device"], "dvc_name"), app = Name(f["App"], "app");
+        string natDest = Name(f["NatDestIp"], "dest_translated_ip"), natPort = Name(f["NatDestPort"], "dest_translated_port");
 
         // İzin sayılan action değerleri; geri kalanı (deny, drop, reset-both...) engellenmiş sayılır.
         var allowed = s.GetSection("IzinDegerleri").GetChildren().Select(c => (c.Value ?? "").Trim().ToLowerInvariant())
@@ -40,9 +41,13 @@ static class FirewallService
         string terms = ips.Count == 1 ? $"TERM({ips[0]})" : "(" + string.Join(" OR ", ips.Select(ip => $"TERM({ip})")) + ")";
 
         // TERM(): IP'nin geçmediği olaylar okunmaz. Kaynak port gruplamaya girmez (her oturumda değişir).
+        // NAT: hedef adresin çevrilmiş hali (dest_translated_ip) varsa sunucu o sayılır — internetten genel IP'ye gelen oturum
+        // iç sunucuya yazılsın (yoksa sunucu = genel IP olur, sorgulanan IP'ye bağlanamaz ve atlanırdı; Oturum / Erişim / dış erişim gibi).
         string spl = $"""
             search index={index} {terms}
-            | eval client_ip='{src}', server_ip='{dest}', server_port='{dport}', fw_action=lower('{action}'),
+            | eval nat=if(isnull('{natDest}') OR '{natDest}'="" OR '{natDest}'="0.0.0.0", null(), '{natDest}')
+            | eval client_ip='{src}', server_ip=coalesce(nat, '{dest}'),
+                   server_port=if(isnull(nat), '{dport}', coalesce(nullif('{natPort}', "0"), '{dport}')), fw_action=lower('{action}'),
                    fw_rule='{rule}', fw_device='{device}', fw_app='{app}'
             | eval fw_denied=if(in(fw_action, {allowList}), 0, 1)
             | stats count min(_time) as first_seen max(_time) as last_seen

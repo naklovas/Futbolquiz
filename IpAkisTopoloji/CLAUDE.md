@@ -74,6 +74,9 @@ topoloji çizer ve şirket içi AI'a etki analizi yaptırır. Canlıda IIS'te, W
 - **Firewall (Palo Alto)**: `Firewall.cs`, aynı Splunk bağlantısı (`SplunkService.ExportAsync`), `index=fw_paloalto TERM(ip)`,
   stats by src→dest:dest_port + action; `fw_denied` (izin değerleri `Firewall:IzinDegerleri`), kural/cihaz/App-ID.
   Alan adları `Firewall:Alanlar`. FlowEdge: FirewallHits/FirewallDenied/FwRules/FwDevices/FwApps; Hits = CB + AR + FW.
+  NAT (kullanıcı: 172.16.250.27 dış erişimde 92 dış IP, IP topolojisinde hiç dış kaynak yok — "tutarsız veri"): topoloji sorgusu sunucu = `dest_ip`
+  alıyordu; internetten genel IP'ye gelip iç IP'ye çevrilen oturumda sunucu genel IP olunca `Orient` satırı atıyordu → artık SessionsAsync / AccessAsync /
+  DisErisimServisi gibi `server_ip = coalesce(dest_translated_ip (0.0.0.0 / boş değilse), dest_ip)`, port NAT'lıysa `dest_translated_port` (0 değilse).
   Arayüzde "Firewall" kaynak kutucuğu, tabloda Firewall sütunu (⛔ engel), yalnızca engellenen akış kırmızı kesikli;
   tamamen engellenen bağlantılar AI'a gönderilmez. Sonraki adım (planlandı): "Geriye iz" ve "Oturum izi" (zaman kapsama).
 - **Sunucu içi akış** (`Surec.cs`, `/api/surec`, IP görünümünde topolojinin altı): Carbon Black'te sorgulanan sunucunun
