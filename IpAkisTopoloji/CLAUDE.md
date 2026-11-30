@@ -1138,6 +1138,12 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   (`DisErisimService.YalnizCb`, sayfada `yalnizCb`): "doğrulanmamış" rozeti, kart "doğrulanmamış (yalnız CB)" (→ kaynak süzgeci CBYALNIZ), süzgeç seçenekleri "firewall kanıtlı
   (FW / FW+CB)" / "doğrulanmamış", sağ panelde açıklama, alarm bandına DÜŞMEZ, AI risk taramasına GİRMEZ (`DisErisim:RiskYalnizCb`=false), Excel'de DOĞRULAMA sütunu.
   Gerekçe (kullanıcıyla): firewall erişimin kanıtı; CB exe bilgisi ve firewall'un görmediği yollar (logu Splunk'a gelmeyen firewall, doğrudan internet) için yardımcı.
+  VIP İŞARETİ (kullanıcı: "bir IP VIP mi değil mi, VIP envanterinde var zaten — VIP olanları belirtelim"; AI "CB boş = iç süreç yok" diye yanlış yorumlamıştı):
+  `DeServis.VipTur` (`Zengin`, vip_envanteri): "vip" (IP:port envanterde VIP), "vip-port" (IP VIP ama bu port envanterde yok — `VipMembers` portu bulamayınca IP'nin tüm
+  üyelerine düşüyordu, artık metinde "bu port envanterde yok; envanterdeki portlar: …"), "uye" (havuz üyesi), null. Sayfa: servis hücresinde mor "VIP" / "VIP · port envanterde yok" /
+  "havuz üyesi" rozeti (`vipRozet`), süzgeç "VIP: hepsi / VIP olanlar / VIP havuz üyesi / VIP değil" (`#vipSuz`), sağ panelde "Hedef bir VIP (F5 sanal adresi, sunucu değil) —
+  CB boş olması beklenir". AI bağlamı (`ServisBaglamAsync`): hedef VIP ise "HEDEF BİR VIP … Carbon Black verisinin boş olması BEKLENİR … sunucular havuz üyeleri" satırı.
+  Bekleyen öneri (onay yok): AI yönergesine "CB boş = süreç bilinmiyor (ajansız / VIP / SNAT)" ve "IP başına ~1 oturum + App-ID boş / incomplete = internet taraması olabilir".
   Açık işler (yol haritası): App-ID "incomplete" / 0 bayt firewall oturumlarını "yalnız deneme" ayırmak, atılan "dıştan dışa" izinli oturum sayımı (iç tanımlanmamış genel
   bloklar / F5 önde), S2S VPN etiketi (src_zone / tunnel arayüzü; zon sorgusu bekleniyor), yanlış alarm oranı göstergesi, "sorun yok" gözden geçirme hatırlatması.
   İNCELEME (`DisErisimInceleme.cs`, `wwwroot/disinceleme.html` AYRI SAYFA; kullanıcı: "dış erişim inceleme ekranı yap, incelemeye taşı dediklerim orada biriksin,

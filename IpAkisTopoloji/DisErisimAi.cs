@@ -188,6 +188,9 @@ sealed partial class DisErisimService
         sb.AppendLine($"- Envanterdeki uygulama (ERT): {x.Uygulama ?? "kayıt yok"}");
         sb.AppendLine($"- Segment: {x.Segment ?? "-"} · domain: {x.Kurum ?? "-"} · VLAN: {x.Vlan ?? "-"}");
         if (x.Vip != null) sb.AppendLine($"- Yük dengeleyici: {x.Vip}{(x.VipUyeler is { Count: > 0 } u ? " · üyeler: " + string.Join(", ", u.Take(6)) : "")}");
+        if (x.VipTur is "vip" or "vip-port")
+            sb.AppendLine("- HEDEF BİR VIP (F5 sanal adresi, VIP envanterinden): bir sunucu DEĞİL. Carbon Black verisinin boş olması BEKLENİR (VIP'te ajan olmaz); "
+                + "servisi çalıştıran sunucular yukarıdaki havuz üyeleridir, uygulama / sahip onların ERT kaydından ve havuz adından anlaşılır.");
         if (x.Etiketler is { Count: > 0 } et) sb.AppendLine($"- Etiketler: {string.Join(", ", et)}");
         sb.AppendLine($"- DMZ sınıfı: {SinifMetin(x.DomainSinif, x.DmzKaynak)} · EPG: {x.Epg ?? "-"} (Nessus DMZ asset'i eksik olabilir; bu sınıf esastır)");
         sb.AppendLine($"- Nessus DMZ asset'inde: {(x.Dmz == true ? "evet" : x.Dmz == false ? "HAYIR" : "bilinmiyor")}{(x.DmzNot != null ? " (" + x.DmzNot + ")" : "")}");

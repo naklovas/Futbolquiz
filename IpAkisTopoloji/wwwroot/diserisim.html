@@ -79,6 +79,7 @@
   .r { display: inline-block; font-size: 10.5px; font-weight: 700; border-radius: 4px; padding: 0 5px; margin: 0 3px 2px 0; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
   .r.fw { color: var(--warn); border-color: var(--warn); } .r.cb { color: var(--in); border-color: var(--in); }
   .r.dogr { color: var(--muted); border-style: dashed; font-weight: 600; }
+  .r.vipR { color: var(--yeni); border-color: var(--yeni); margin-left: 4px; }
   .r.yeni { background: var(--yeni); border-color: var(--yeni); color: #fff; }
   .r.et { color: var(--text); }
   .r.dmz { color: var(--ok); border-color: var(--ok); }
@@ -203,6 +204,7 @@
       <input type="search" id="q" placeholder="süz: IP, port, uygulama, sunucu, segment, domain, etiket, kural, exe…" style="min-width:220px;flex:1">
       <select id="gorulme" title="Son görülme"><option value="1">son günde görülen</option><option value="7">son 7 günde</option><option value="30" selected>son 30 günde</option><option value="0">tümü</option></select>
       <select id="kaynak"><option value="">firewall + Carbon Black</option><option value="FW">firewall'da görülen</option><option value="CB">Carbon Black'te görülen</option><option value="FW+CB">ikisinde de</option><option value="FWVAR">firewall kanıtlı (FW / FW+CB)</option><option value="CBYALNIZ">doğrulanmamış (yalnız Carbon Black)</option></select>
+      <select id="vipSuz" title="VIP envanterine göre"><option value="">VIP: hepsi</option><option value="vip">VIP olanlar</option><option value="uye">VIP havuz üyesi</option><option value="yok">VIP değil</option></select>
       <select id="kurum" title="Segmentin domaini"><option value="">tüm domainler</option></select>
       <select id="dmz" title="DMZ kararı: EPG adında DMZ (en net) > domain'de host / acc > (core / test domaini riskli) > IP 172.16. / 172.22.; hiçbiri yoksa Nessus DMZ asset'i"><option value="">DMZ (EPG / domain / IP): hepsi</option><option value="riskli">🚨 Core / test domaini</option><option value="disi">⚠ DMZ dışı (core / test dahil)</option><option value="ic">DMZ'de</option><option value="eksik">DMZ ama Nessus asset'inde yok</option><option value="?">bilinmiyor</option></select>
       <select id="nessus" title="Nessus DMZ asset'inde mi (Zafiyet:DmzAsset) — domain'den bağımsız"><option value="">Nessus DMZ: hepsi</option><option value="disi">Nessus: ⚠ DMZ dışı</option><option value="ic">Nessus: DMZ'de</option><option value="?">Nessus: bilinmiyor</option></select>
@@ -508,7 +510,7 @@ function sekme(t) {
   ciz();
 }
 $("#tabs").addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) { st.kart = null; sekme(b.dataset.tab); } });
-["#q", "#gorulme", "#kaynak", "#kurum", "#dmz", "#nessus", "#riskSuz", "#aiSuz", "#yalnizYeni", "#ertYok"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", () => { st.limit = 500; ciz(); }));
+["#q", "#gorulme", "#kaynak", "#vipSuz", "#kurum", "#dmz", "#nessus", "#riskSuz", "#aiSuz", "#yalnizYeni", "#ertYok"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", () => { st.limit = 500; ciz(); }));
 $("#more").addEventListener("click", () => { st.limit += 500; ciz(); });
 
 function spark(izin, engel) {
@@ -524,7 +526,11 @@ const kaynakR = k => (k ?? "").split("+").filter(Boolean).map(x => `<span class=
   + (k === "CB" ? `<span class="r dogr" title="Doğrulanmamış: yalnız Carbon Black'te görüldü, firewall'da dışarıdan bu servise izinli oturum yok. Zscaler yakalaması, DNS / UDP cevabı gibi yanlış 'gelen' kayıt olabilir — alarm bandına ve AI risk taramasına girmez.">doğrulanmamış</span>` : "");
 // Kullanıcı (30.11.2026): yalnız CB = doğrulanmamış (firewall kanıtı yok) — alarm bandına ve AI riske girmez, ayrı kart / süzgeç
 const yalnizCb = x => (x?.kaynak ?? "") === "CB";
-const servisHucre = x => `<span class="mono"><b>${esc(x.ip)}</b>:${x.port}</span>${onayOf(x) ? `<span class="okR" title="${esc(`${onayOf(x).tur === "segment" ? "Segmentte" : "Sunucuda"} sorun yok · ${onayOf(x).kullanici ?? ""} · ${tarih(onayOf(x).tarih)}${onayOf(x).not ? " · " + onayOf(x).not : ""}`)}">✔ sorun yok</span>` : ""}${incOf(x) ? `<span class="inc" title="İncelemede · ${esc(incOf(x).durum)}">🔎 ${esc(incOf(x).durum)}</span>` : ""}${x.ertSunucu ? `<div class="small muted">${esc(x.ertSunucu)}</div>` : x.sunucu ? `<div class="small muted">${esc(x.sunucu)} (CB)</div>` : ""}`;
+// VIP envanterinden (vip_envanteri): hedef VIP mi, havuz üyesi mi
+const vipRozet = x => x.vipTur === "vip" ? `<span class="r vipR" title="${esc(x.vip ?? "")} — F5 sanal adresi, sunucu değil; Carbon Black'in boş olması beklenir">VIP</span>`
+  : x.vipTur === "vip-port" ? `<span class="r vipR" title="${esc(x.vip ?? "")}">VIP · port envanterde yok</span>`
+  : x.vipTur === "uye" ? `<span class="r" title="${esc(x.vip ?? "")}">havuz üyesi</span>` : "";
+const servisHucre = x => `<span class="mono"><b>${esc(x.ip)}</b>:${x.port}</span>${vipRozet(x)}${onayOf(x) ? `<span class="okR" title="${esc(`${onayOf(x).tur === "segment" ? "Segmentte" : "Sunucuda"} sorun yok · ${onayOf(x).kullanici ?? ""} · ${tarih(onayOf(x).tarih)}${onayOf(x).not ? " · " + onayOf(x).not : ""}`)}">✔ sorun yok</span>` : ""}${incOf(x) ? `<span class="inc" title="İncelemede · ${esc(incOf(x).durum)}">🔎 ${esc(incOf(x).durum)}</span>` : ""}${x.ertSunucu ? `<div class="small muted">${esc(x.ertSunucu)}</div>` : x.sunucu ? `<div class="small muted">${esc(x.sunucu)} (CB)</div>` : ""}`;
 const uygHucre = x => `<span class="kisa" title="${esc(x.uygulama ?? "")}">${x.uygulama ? esc(x.uygulama) : `<span class="err small">ERT'de yok</span>`}</span>${(x.etiketler ?? []).length ? `<div>${x.etiketler.slice(0, 3).map(e => `<span class="r et">${esc(e)}</span>`).join("")}</div>` : ""}`;
 const segHucre = x => `<span class="kisa" title="${esc(x.segment ?? "")}">${esc(x.segment ?? "")}${x.vlan ? `<span class="small muted"> · VLAN ${esc(x.vlan)}</span>` : ""}</span>`;
 // DMZ kararı domain'e göre (kullanıcı: "host / acc geçen domainler DMZ; core / test olanlara dışarıdan erişim risklidir"); domain belirsizse Nessus DMZ asset'i
@@ -550,7 +556,7 @@ function servisVeri() {
   const sg = sonGun(), sinir = sg && g ? new Date(sg.getTime() - (g - 1) * 86400000) : null;
   let l = st.veri.servisler.filter(x =>
     (!sinir || (x.son && new Date(x.son) >= sinir)) && (!kay || (kay === "FW+CB" ? x.kaynak === "FW+CB" : kay === "FWVAR" ? (x.kaynak ?? "").includes("FW") : kay === "CBYALNIZ" ? yalnizCb(x) : (x.kaynak ?? "").includes(kay)))
-    && domUyar(x, kur) && dmzUyar(x) && nessusUyar(x) && (!$("#aiSuz").value || aiSinif(x) === $("#aiSuz").value) && riskUyar(x) && (!$("#yalnizYeni").checked || yeniMi(x)) && (!$("#ertYok").checked || !x.uygulama)
+    && domUyar(x, kur) && (v => !v || (v === "vip" ? (x.vipTur ?? "").startsWith("vip") : v === "uye" ? x.vipTur === "uye" : !x.vipTur))($("#vipSuz").value) && dmzUyar(x) && nessusUyar(x) && (!$("#aiSuz").value || aiSinif(x) === $("#aiSuz").value) && riskUyar(x) && (!$("#yalnizYeni").checked || yeniMi(x)) && (!$("#ertYok").checked || !x.uygulama)
     && (!q || [x.ip, `${x.ip}:${x.port}`, x.port, x.uygulama, x.ertSunucu, x.sunucu, x.segment, x.kurum, x.vip, x.kural, x.exe, x.disHedef, x.fwUygulama, riskliDom(x) ? x.domainSinif : dmzDisi(x) ? "dmz dışı" : dmzIc(x) ? "dmz" : "", ...aiExe(x).map(e => `${e.ne} ${e.kategori}`), ...(x.etiketler ?? [])]
       .some(v => String(v ?? "").toLocaleLowerCase("tr").includes(q))));
   const k = st.sira.k, y = st.sira.y;
@@ -669,7 +675,7 @@ async function ac(x, gun) {
       ${kv("Public hedef (NAT öncesi)", `<span class="mono">${esc(x.disHedef ?? "")}</span>`)}
       ${kv("Firewall kuralı", esc(x.kural ?? ""))}${kv("App-ID", esc(x.fwUygulama ?? ""))}
       ${kv("Karşılayan süreç (CB)", x.exe ? `<span class="mono small kir">${esc(x.exe)}</span>` : "")}${kv("Sunucu (CB)", esc(x.sunucu ?? ""))}
-      ${kv("VIP", esc(x.vip ?? ""))}${kv("VIP üyeleri", (x.vipUyeler ?? []).map(u => `<div class="mono small">${esc(u)}</div>`).join(""))}
+      ${kv("VIP", (x.vipTur ?? "").startsWith("vip") ? `<b>Hedef bir VIP</b> (F5 sanal adresi, sunucu değil) — ${esc(x.vip ?? "")}<div class="small muted">Carbon Black'in boş olması beklenir; servisi çalıştıran sunucular aşağıdaki havuz üyeleri.</div>` : esc(x.vip ?? ""))}${kv("VIP üyeleri", (x.vipUyeler ?? []).map(u => `<div class="mono small">${esc(u)}</div>`).join(""))}
       ${kv("Etiketler", (x.etiketler ?? []).map(e => `<span class="r et">${esc(e)}</span>`).join(""))}
     </div>
     ${st.ai?.acik || aiExe(x).length ? `<div class="dAi" id="dAiKart"></div>` : ""}
