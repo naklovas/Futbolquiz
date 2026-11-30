@@ -71,8 +71,10 @@ UNION ALL SELECT 'DOKUNULMAYAN: cihazla birlikte başka dış IP de görülen se
 SELECT TOP (200) IP, PORT, KAYNAK, SUNUCU, ILK_GORULME, SON_GORULME, TOPLAM_OTURUM, DIS_IP_SAYISI, EXE FROM #Z ORDER BY TOPLAM_OTURUM DESC;
 
 -- 3) Dokunulmayan karışık servisler (ilk 100): cihaz dışındaki dış IP'ler
+-- (örnek olarak en çok 20 dış IP; STRING_AGG 8000 bayt sınırına takılmasın diye NVARCHAR(MAX))
 SELECT TOP (100) k.IP, k.PORT, SUM(k.CIHAZ) AS cihaz_ip, SUM(1 - k.CIHAZ) AS baska_dis_ip,
-       STRING_AGG(CASE WHEN k.CIHAZ = 0 THEN k.DIS_IP END, ', ') AS baska_dis_ipler
+       (SELECT STRING_AGG(CAST(x.DIS_IP AS NVARCHAR(MAX)), ', ')
+        FROM (SELECT TOP (20) k2.DIS_IP FROM #K k2 WHERE k2.IP = k.IP AND k2.PORT = k.PORT AND k2.CIHAZ = 0 ORDER BY k2.DIS_IP) x) AS baska_dis_ip_ornek
 FROM #K k GROUP BY k.IP, k.PORT HAVING MAX(k.CIHAZ) = 1 AND MIN(k.CIHAZ) = 0 ORDER BY baska_dis_ip DESC;
 
 IF @UYGULA = 1
