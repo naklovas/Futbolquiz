@@ -96,6 +96,10 @@
         (<span class="mono">DisErisim:CbHaricUdpPortlari</span>). Firewall verisi bu süzgeçlerden etkilenmez.</li>
       <li><b>"Dış" sayılmayan kaynaklar:</b> özel aralıklar (10/8, 172.16/12, 192.168/16, 127/8, 169.254/16, 100.64/10, çoklu yayın), IPv6, kurumun kendi genel blokları
         (segment tablosundaki özel olmayan CIDR'lar + <span class="mono">DisErisim:IcAglar</span>; ör. Horizon UAG gibi genel IP'li ara cihazlar buraya eklenir).</li>
+      <li><b>Karşı kurum erişimi (firewall kaynak zonu):</b> kaynak IP genel olsa da firewall'a internet zonundan değil, adında <span class="mono">ipsec</span> geçen
+        S2S VPN zonundan ya da özel hat zonundan (<span class="mono">core-l3-sw</span>, <span class="mono">zone_…</span>) giren servisler "S2S VPN" / "özel hat" rozetiyle,
+        UDP 500 / 4500 (IKE / IPsec) "VPN ağ geçidi" rozetiyle listede durur; alarm bandına ve AI risk taramasına girmez. Dışlamaya gerek yoktur.
+        Ayar: <span class="mono">DisErisim:InternetZonlari</span>, <span class="mono">DisErisim:VpnZonIcerir</span>.</li>
       <li><b>Doğrulanmamış (yalnız Carbon Black):</b> firewall'da izinli oturumu olmayan servisler listede "doğrulanmamış" rozetiyle durur; alarm bandına ve AI risk taramasına girmez.</li>
       <li><b>İncelemede kapatılanlar</b> (Risk kabul / Yanlış alarm / Kapatıldı) ve <b>"sorun yok"</b> denen segment / sunucular alarm bandına düşmez.</li>
     </ul>

@@ -71,6 +71,9 @@
     <li><b>Firewall (Palo Alto):</b> dışarıdan başlatılmış ve <b>izin verilmiş</b> oturumlar. Erişimin asıl kanıtı budur. Engellenenler ayrı sekmede yalnız sayı olarak tutulur.</li>
     <li><b>Carbon Black:</b> sunucudaki ajanın "dışarıdan gelen bağlantı" kaydı; portu hangi programın (exe) kabul ettiğini söyler. Tek başına kanıt sayılmaz (bkz. yanlış alarmlar).</li>
     <li><b>"Dış" sayılmayanlar:</b> özel aralıklar (10.x, 172.16–31.x, 192.168.x, 100.64/10, 169.254…), IPv6 ve kurumun kendi genel IP blokları (segment tablosu + <code>IcAglar</code> ayarı).</li>
+    <li><b>Kaynak zonu (erişim türü):</b> firewall her oturumda bağlantının <b>hangi bacağından (zon)</b> girdiğini de yazar. Kaynak IP genel olsa bile
+      zon "internet" değilse erişim internetten değil, bir <b>karşı kurumdan</b> gelir: adında <b>ipsec</b> geçen zon = S2S VPN tüneli, <b>core-l3-sw</b> ya da
+      <b>zone_…</b> = kiralık / özel hat. Bu servisler listede kalır ama alarm bandına ve AI risk taramasına girmez (3. ve 7. bölüm).</li>
   </ul>
 </section>
 
@@ -80,9 +83,11 @@
     <li><b>Üst bant:</b> son taranan gün, gece taramasının durumu, Nessus DMZ bilgisi.</li>
     <li><b>Alarm bandı:</b> AI'ın <b>kritik</b> (istenirse <b>yüksek</b>) bulduğu servisler, <b>segment segment</b> gruplu. Grubu açıp kapatabilir, segment ya da sunucu için
       "✔ sorun yok" diyebilirsiniz.</li>
-    <li><b>Kartlar:</b> tıklayınca listeyi süzer: tüm servisler, son gün, yeni, core / test, DMZ dışı, ERT'de olmayan, <b>VIP</b>, <b>doğrulanmamış (yalnız CB)</b>…</li>
+    <li><b>Kartlar:</b> tıklayınca listeyi süzer: tüm servisler, son gün, yeni, core / test, DMZ dışı, ERT'de olmayan, <b>VIP</b>, <b>doğrulanmamış (yalnız CB)</b>, <b>karşı kurum (VPN / özel hat)</b>… İlk kartta servislerin kaçının
+      internetten, kaçının karşı kurumdan / VPN ağ geçidinden erişildiği ayrıca yazar.</li>
     <li><b>Sekmeler:</b> İnternetten erişilenler · Yalnız engellenen (yoklanan) · Dış IP ara · Çalışmalar (gece taramaları) · 📜 İşlem geçmişi.</li>
-    <li><b>Süzgeçler:</b> arama, son görülme, kaynak (firewall / CB / firewall kanıtlı / doğrulanmamış), VIP, domain, DMZ, Nessus DMZ, AI risk, AI exe yorumu, yalnız yeni,
+    <li><b>Süzgeçler:</b> arama, son görülme, kaynak (firewall / CB / firewall kanıtlı / doğrulanmamış), VIP, <b>erişim türü</b> (yalnız internet / karşı kurum /
+      S2S VPN / özel hat / VPN ağ geçidi), domain, DMZ, Nessus DMZ, AI risk, AI exe yorumu, yalnız yeni,
       ERT'de yok, dışlananları göster.</li>
     <li><b>Altta AI çubuğu:</b> ekrandaki liste hakkında soru sorabilirsiniz; bir servis açıkken görüşme o servisin panelinde sürer.</li>
   </ul>
@@ -162,9 +167,12 @@
     <tr><th>Durum</th><th>Doğru araç</th></tr>
     <tr><td>Sunucu internete açık ve bu bilinçli, kabul edilmiş (ör. web sitesi).</td><td><b>✔ Sorun yok</b> — listede kalır, alarm üretmez. Açıklık hâlâ raporda görünür.</td></tr>
     <tr><td>Kayıt bu rapor için anlamsız: test segmenti, bilinen yanlış alarm, ölçüm dışı tutulacak blok.</td><td><b>🚫 Dışla</b> (segment / IP).</td></tr>
-    <tr><td>"Dış" sanılan kaynak aslında kurumun kendi cihazı (genel IP'li ara cihaz: Horizon UAG, partner / VPN uç noktası…), etkilenen sunucular çok ve dağınık.</td>
+    <tr><td>"Dış" sanılan kaynak aslında kurumun kendi cihazı (genel IP'li ara cihaz: Horizon UAG gibi), etkilenen sunucular çok ve dağınık.</td>
       <td>Kaynak IP'ler gece servisinin <code>DisErisim:IcAglar</code> ayarına eklenir (yalnız sonraki taramalar), eski kayıtlar <code>sql/dis_erisim_icag_temizlik.sql</code> ile bir kez temizlenir.
         Beklerken hızlı çözüm: etkilenen segmentleri (ör. VDI segmentleri) burada dışlamak.</td></tr>
+    <tr><td>Erişim bir karşı kurumdan: S2S VPN tüneli ya da kiralık / özel hat (rozet <span class="r kk">S2S VPN</span> / <span class="r kk">özel hat</span>).</td>
+      <td><b>Hiçbir şey</b> — gece servisi firewall kaynak zonundan kendiliğinden ayırır, alarm ve AI riske girmez. Dışlamayın: aynı sunucuya internetten de erişilirse o erişim
+        yine raporlanmalı (dışlama hedef sunucuyu tümden gizler).</td></tr>
   </table>
   <p class="not">Geniş dışlama (bütün bir segment ya da büyük CIDR) gerçek bir açıklığı da gizleyebilir. Mümkün olduğunca dar tutun, "Neden" kutusunu doldurun ve listeyi belli aralıklarla gözden geçirin.</p>
 </section>
@@ -210,6 +218,16 @@
   <p>Hayır, yalnız hangi programın dinlediği bilinmiyor demektir: hedef bir VIP olabilir, sunucuda ajan olmayabilir ya da sunucu yük dengeleyicinin arkasında olabilir.</p>
   <h3>Proxy'nin dönüş trafiği listeye düşer mi?</h3>
   <p>Hayır. Sunucunun dışarıya yaptığı bağlantıların cevapları ayrı bir "gelen" kaydı oluşturmaz. Zscaler gibi araya giren istemciler ayrı bir durumdur ve ayıklanır.</p>
+  <h3>Kaynak IP genel ama "karşı kurum" yazıyor, neden internet değil?</h3>
+  <p>Firewall bağlantının hangi zondan girdiğini yazar. Karşı kurumların (iştirakler, yurt dışı birimleri, tedarikçiler) sunucuları genel IP kullanabilir, ama trafik
+    internet zonundan değil, o kurumla kurulan VPN tünelinden (ipsec…) ya da özel hattan (zone_…) gelir. Bu bağlantılar sözleşmeyle açılmış kurumlar arası erişimdir,
+    herkese açık değildir. Sağ panelde ve dış IP satırlarında hangi zondan geldiği yazar.</p>
+  <h3>core-l3-sw zonu nedir?</h3>
+  <p>CORE firewall'un çekirdek L3 anahtara bakan bacağıdır. CORE firewall'un varsayılan yolu (default route) bu anahtara gider. Karşı kurum trafiği önce ACCESS firewall'una
+    kendi zonuyla (ipsec… / zone_…) girer, sonra CORE firewall'a bu bacaktan ulaşır; bu yüzden orada "core-l3-sw" görünür. Splunk karşılaştırmasında bu zondaki genel
+    IP'lerin neredeyse hiçbiri internet zonunda görülmedi.</p>
+  <h3>"Zon bilgisi yok (eski kayıt)" ne demek?</h3>
+  <p>Kayıt, gece servisi zonu okumaya başlamadan önce yazılmıştır; o zaman internet sayılır. Servis bir sonraki gece yeniden görüldüğünde zonuna göre ayrılır.</p>
   <h3>Bir kaydı tamamen silebilir miyim?</h3>
   <p>Sayfadan silinmez; dışlayabilir ya da kararınızı (sorun yok / inceleme durumu) kaydedebilirsiniz. Böylece geçmiş ve sorumluluk korunur.</p>
   <h3>Excel'de ne var?</h3>

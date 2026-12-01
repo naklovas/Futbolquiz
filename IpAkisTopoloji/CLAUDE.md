@@ -1206,7 +1206,7 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   adayına girmez (`DisErisim:RiskKarsiKurum`=true ile girer); kanıt kuralı 5 "Karşı kurum ≠ internet"; servis bağlamında "Erişim türü" satırı, genel bağlamda sayılar.
   Zon kolonları ayrı SELECT (207 → sessiz). Arayüz: kaynak hücresinde rozet (S2S VPN / özel hat / VPN ağ geçidi, `.r.kk` / `.r.gw`), "Erişim" süzgeci (`#erisimSuz`: internet /
   kk / vpn / ozelhat / vpngw), "karşı kurum" kartı, ilk kart "dışarıdan erişilen servis · N internet, M karşı kurum / VPN GW", panelde "Erişim türü" (`erisimPanel`), dış IP
-  satırlarında zon rozeti (`zonR`). Excel ERİŞİM TÜRÜ + KARŞI KURUM ZONU. Kılavuzda rozet ve yanlış alarm satırları. Sahte Splunk (internet / ipsec-zk / core-l3-sw + zone_ /
+  satırlarında zon rozeti (`zonR`). Excel ERİŞİM TÜRÜ + KARŞI KURUM ZONU. Kılavuzda (disrehber.html) rozet ve yanlış alarm satırları, 1. bölümde "Kaynak zonu", 2. bölümde kart / "erişim türü" süzgeci, 6. bölümde "karşı kurum → hiçbir şey, dışlamayın" satırı, SSS'de karşı kurum / core-l3-sw / eski kayıt; disdislama.html "Otomatik süzgeçler"de zon satırı. Ekip için ayrı çizimli anlatım (repo dışı artifact, kullanıcı istedi). Sahte Splunk (internet / ipsec-zk / core-l3-sw + zone_ /
   ipsec-esp-udp:4500) + docker DB ile uçtan uca: eski DB'de uyarı, ALTER sonrası doğru sınıflar; Playwright'ta rozet / süzgeç / panel / Excel.
   ALARM BANDI: segment grupları KAPALI açılır (kullanıcı: "alarmlarda segmentler açık geliyor, kapalı gelmeli" — en riskli ilk grup kendiliğinden açılıyordu; `alarmKapatti` kaldırıldı).
   Kullanıcı: betik "silinecek 0" verdi → sağlamlaştırıldı: @AG'deki sekme / CR / LF / bölünmez boşluk temizlenir (Excel'den yapıştırma), DIS_IP "::ffff:a.b.c.d" IPv4'e
