@@ -13,6 +13,12 @@
 --           3) Sonuç doğruysa @UYGULA = 1 yapıp yeniden çalıştırın → tek transaction içinde siler.
 -- Tablo adlarınız farklıysa (DisErisim:Tablolar:*) aşağıda değiştirin. Yalnız IPv4.
 -- ---------------------------------------------------------------------------
+-- Önceki çalıştırmadan aynı pencerede kalan geçici tablolar ayrı bir batch'te silinir: SQL Server batch'i derlerken var olan #K'nın ESKİ
+-- kolonlarını kullanır ("Invalid column name 'TOPLAM_OTURUM'" — betiğin eski sürümü aynı pencerede çalıştırıldıysa).
+IF OBJECT_ID('tempdb..#AG') IS NOT NULL DROP TABLE #AG;
+IF OBJECT_ID('tempdb..#K') IS NOT NULL DROP TABLE #K;
+IF OBJECT_ID('tempdb..#Z') IS NOT NULL DROP TABLE #Z;
+GO
 SET NOCOUNT ON;
 DECLARE @UYGULA BIT = 0;          -- 0 = yalnız göster, 1 = sil
 
