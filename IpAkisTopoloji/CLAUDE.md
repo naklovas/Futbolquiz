@@ -1195,6 +1195,7 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   Etiket:YazmaSiteAdi (Yazma). Toplu ayrıca Yazma, FizikselDeger ayrıca Fiziksel ister. Auth:Enabled=false → hepsi açık. Açılışta tanımsız yetkiler WARN log'u.
   Kurulumda TÜM Yetki:* site adları (Yazma, Topoloji, Disari, Toplu, Tls, Fiziksel, FizikselDeger, Zafiyet, Erisim, Islev, Etiket, Eksik, Imza, Segment, DisErisim, Kripto,
   DisInceleme, Dislama, DisErisimKarar, WebConfig) girilmeli; IP / Uygulama sorgula yetkisiz çalışır.
+  ALARM BANDI: segment grupları KAPALI açılır (kullanıcı: "alarmlarda segmentler açık geliyor, kapalı gelmeli" — en riskli ilk grup kendiliğinden açılıyordu; `alarmKapatti` kaldırıldı).
   Kullanıcı: betik "silinecek 0" verdi → sağlamlaştırıldı: @AG'deki sekme / CR / LF / bölünmez boşluk temizlenir (Excel'den yapıştırma), DIS_IP "::ffff:a.b.c.d" IPv4'e
   indirgenir; özette "listede okunan", "listedeki IP'lerden gelen _KAYNAK satırı", "görüldüğü servis" sayıları; 4) TEŞHİS: en çok sunucuya gelen ilk 60 dış IP (listede mi) —
   UAG'ler en üstte görünür. 0 çıkmasının iki nedeni: IP'ler tabloda yok / farklı (teşhis tablosu) ya da servislere UAG dışında başka dış IP'ler de gelmiş (karışık → dokunulmaz).

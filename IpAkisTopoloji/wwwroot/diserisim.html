@@ -377,8 +377,7 @@ function alarmCiz() {
   const gruplar = [...goster.reduce((m, k) => { const x = servis.get(`${k.ip}:${k.port}`), g = segAd(x);
     if (!m.has(g)) m.set(g, { ad: g, x, l: [] }); m.get(g).l.push(k); return m; }, new Map()).values()]
     .sort((p, q) => q.l.filter(k => k.seviye === "kritik").length - p.l.filter(k => k.seviye === "kritik").length || (q.l[0].puan ?? 0) - (p.l[0].puan ?? 0));
-  // ilk çizimde (ve açık grup kalmayınca, ör. "sorun yok" sonrası) yalnız en riskli segment açık
-  if (gruplar.length && !gruplar.some(g => st.alarmAcik?.has(g.ad)) && !st.alarmKapatti) st.alarmAcik = new Set([gruplar[0].ad]);
+  // segment grupları KAPALI gelir (kullanıcı: "hepsi kapalı gelmeli"); yalnız tıklananlar açılır
   st.alarmAcik ??= new Set();
   a.classList.toggle("var", kritik.length > 0);
   const durum = r.calisiyor ? `<span><span class="spinner"></span> AI risk taraması sürüyor: ${fmt(r.biten)} / ${fmt(r.toplam)} satır</span>`
@@ -423,7 +422,7 @@ $("#alarm").addEventListener("click", async e => {
   if (e.target.closest("#onayListe")) { st.onayGoster = !st.onayGoster; alarmCiz(); return; }
   const ok = e.target.closest("[data-onay]"); if (ok) { e.stopPropagation(); onayEkle(ok.dataset.onay, ok.dataset.anahtar); return; }
   const ky = e.target.closest("[data-onay-kaldir]"); if (ky) { onayKaldir(+ky.dataset.onayKaldir); return; }
-  const gb = e.target.closest("[data-grup]"); if (gb) { const g = gb.dataset.grup; st.alarmAcik ??= new Set(); st.alarmAcik.has(g) ? st.alarmAcik.delete(g) : st.alarmAcik.add(g); st.alarmKapatti = st.alarmAcik.size === 0; alarmCiz(); return; }
+  const gb = e.target.closest("[data-grup]"); if (gb) { const g = gb.dataset.grup; st.alarmAcik ??= new Set(); st.alarmAcik.has(g) ? st.alarmAcik.delete(g) : st.alarmAcik.add(g); alarmCiz(); return; }
   const t = e.target.closest("#riskTara, #riskHepsi");
   if (t) {
     const hepsi = t.id === "riskHepsi";
