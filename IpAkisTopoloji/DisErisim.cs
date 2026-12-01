@@ -29,6 +29,13 @@ record DeServis(string Ip, int Port, DateTime? Ilk, DateTime? Son, DateTime? FwI
     public string? DmzKaynak { get; set; }   // sınıfın dayanağı: EPG | domain | IP aralığı
     public string? Epg { get; set; }         // segment EPGName
     public string? DmzNot { get; set; }      // VIP ise üyelerden DMZ'de olanlar vb.
+    // KAYNAK ZONU (gece servisi, sql/dis_erisim.sql sonundaki kolonlar): internet zonundan / karşı kurum zonundan (ipsec… = S2S VPN, diğer = özel hat) son izinli oturum
+    public DateTime? NetSon { get; set; }
+    public DateTime? KkSon { get; set; }
+    public string? KkZon { get; set; }
+    public DateTime? ZonTarama { get; set; }  // null = zon bilgisi olmayan eski kayıt
+    public string? Erisim { get; set; }       // internet | vpn (S2S VPN) | ozelhat (karşı kurum özel hattı) | vpngw (VPN ağ geçidi: IKE / IPsec) | null (yalnız CB)
+    public string? ErisimNot { get; set; }
 }
 // Havuz üyesi / VIP satırı (sağ panel): Ip:Port, F5'teki ad, ERT sunucu adı, ERT uygulaması, segment · VLAN, havuz
 record DeVipUye(string Ip, string? Port, string? Hostname, string? Sunucu, string? Uygulama, string? Segment, string? Vlan, string? Havuz);
@@ -44,8 +51,8 @@ record DeGun(DateTime Tarih, string Ip, int Port, long Izin, int IzinDisIp, long
     public string? DmzKaynak { get; set; }
     public string? Dislama { get; set; }
 }
-record DeKaynak(string Ip, int Port, string DisIp, DateTime? Ilk, DateTime? Son, long Toplam, int Gun, DateTime? SonTarih);
-record DeDetay(DateTime Tarih, string DisIp, string Kaynak, long Oturum, DateTime? Ilk, DateTime? Son);
+record DeKaynak(string Ip, int Port, string DisIp, DateTime? Ilk, DateTime? Son, long Toplam, int Gun, DateTime? SonTarih) { public string? Zon { get; set; } }
+record DeDetay(DateTime Tarih, string DisIp, string Kaynak, long Oturum, DateTime? Ilk, DateTime? Son) { public string? Zon { get; set; } }
 record DeListe(DateTime? SonGun, DateTime? IlkGun, List<DateTime> Gunler, int YeniGun, string? EnvHata, string? DmzBilgi, string? DmzHata, List<DeCalisma> Calismalar, List<DeServis> Servisler, List<DeGun> Engel);
 record DeCalisma(int Id, DateTime Baslangic, DateTime? Bitis, DateTime AralikBas, DateTime AralikBit, string Durum, int? Servis, int? Yeni, int? Detay, int? Kesik,
     string? Mesaj, string? Makine);
@@ -93,6 +100,28 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
 
     // Yalnız Carbon Black'te görülen servis = doğrulanmamış (firewall'da dışarıdan izinli oturum yok)
     internal static bool YalnizCb(DeServis x) => x.Kaynak == "CB";
+    // Karşı kurum (S2S VPN / özel hat) ya da VPN ağ geçidi: internet erişimi sayılmaz → alarm bandına ve AI risk taramasına girmez
+    internal static bool KarsiKurum(DeServis x) => x.Erisim is "vpn" or "ozelhat" or "vpngw";
+    internal static string ErisimMetin(DeServis x) => x.Erisim switch
+    {
+        "internet" => "internet", "vpn" => "karşı kurum · S2S VPN", "ozelhat" => "karşı kurum · özel hat", "vpngw" => "VPN ağ geçidi (IKE / IPsec)", _ => "doğrulanmamış (yalnız Carbon Black)"
+    } + (x.KkZon is { Length: > 0 } z && x.Erisim != "internet" ? $" ({z})" : "") + (x.ErisimNot is { } n ? $" — {n}" : "");
+    // Erişim türü: zon kolonları (kaynak zonu) + port / App-ID (VPN ağ geçidi). Zon bilgisi olmayan eski kayıt internet sayılır (eski davranış).
+    internal static void ErisimHesapla(DeServis x)
+    {
+        static string N(string? z) => Regex.Replace(z ?? "", @"[\s_\-]", "").ToLowerInvariant();
+        if (x.Kaynak == "CB") { x.Erisim = null; return; }
+        bool gw = x.Port is 500 or 4500 || Regex.IsMatch(x.FwUygulama ?? "", @"\b(ike|ipsec[\w-]*)\b", RegexOptions.IgnoreCase);
+        if (x.ZonTarama == null) { x.Erisim = gw ? "vpngw" : "internet"; x.ErisimNot = "zon bilgisi yok (eski kayıt)"; return; }
+        if (x.NetSon != null)
+        {
+            x.Erisim = gw ? "vpngw" : "internet";
+            if (x.KkSon != null) x.ErisimNot = $"ayrıca karşı kurum zonundan da erişiliyor ({x.KkZon})";
+            return;
+        }
+        if (x.KkSon != null) { x.Erisim = (x.KkZon ?? "").Split('|').Any(z => N(z).Contains("ipsec")) ? "vpn" : "ozelhat"; return; }
+        x.Erisim = gw ? "vpngw" : "internet";
+    }
 
     IConfigurationSection D => cfg.GetSection("DisErisim");
     string Tablo(string ad, string v)
@@ -144,6 +173,16 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
                    DIS_HEDEF, KURAL, FW_UYGULAMA, EXE, SUNUCU, KAYNAK, SON_TARAMA FROM {TAna}
             """, r => new DeServis(r.GetString(0), r.GetInt32(1), Dt(r, 2), Dt(r, 3), Dt(r, 4), Dt(r, 5), Dt(r, 6), Dt(r, 7), r.GetInt64(8), r.GetInt32(9),
             Ln(r, 10), In(r, 11), Ln(r, 12), In(r, 13), St(r, 14), St(r, 15), St(r, 16), St(r, 17), St(r, 18), St(r, 19), Dt(r, 20)), ct);
+        // zon kolonları ayrı okunur: kolonlar yoksa (sql/dis_erisim.sql yeniden çalıştırılmadı) rapor eskisi gibi çalışır
+        try
+        {
+            var zon = (await OkuAsync($"SELECT IP, PORT, NET_SON, KK_SON, KK_ZON, ZON_TARAMA FROM {TAna}",
+                r => (r.GetString(0), r.GetInt32(1), Dt(r, 2), Dt(r, 3), St(r, 4), Dt(r, 5)), ct)).ToDictionary(z => (z.Item1, z.Item2));
+            foreach (var x in servis)
+                if (zon.TryGetValue((x.Ip, x.Port), out var z)) (x.NetSon, x.KkSon, x.KkZon, x.ZonTarama) = (z.Item3, z.Item4, z.Item5, z.Item6);
+        }
+        catch (SqlException ex) when (ex.Number == 207) { }
+        foreach (var x in servis) ErisimHesapla(x);
         var sonGun = calismalar.Where(c => c.Durum == "tamam").Select(c => (DateTime?)c.AralikBas).Max();
         var ilkGun = await OkuAsync($"SELECT MIN(ARALIK_BAS) FROM {TCalisma} WHERE DURUM = 'tamam'", r => Dt(r, 0), ct);
         var gunler = new List<DateTime>();
@@ -288,6 +327,7 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
             """, r => new DeKaynak(r.GetString(0), r.GetInt32(1), r.GetString(2), Dt(r, 3), Dt(r, 4), r.GetInt64(5), r.GetInt32(6), Dt(r, 7)), ct,
             ("@n", max), ("@ip", ip), ("@p", port));
         var toplamKaynak = (await OkuAsync($"SELECT COUNT(*) FROM {TKaynak} WHERE IP = @ip AND PORT = @p", r => r.GetInt32(0), ct, ("@ip", ip), ("@p", port)))[0];
+        await ZonEkleAsync(kaynak, k => k.DisIp, (k, z) => k.Zon = z, $"SELECT DIS_IP, ZON FROM {TKaynak} WHERE IP = @ip AND PORT = @p AND ZON IS NOT NULL", ct, ("@ip", ip), ("@p", port));
         var gunler = await OkuAsync($"""
             SELECT TARIH, IP, PORT, IZIN_OTURUM, IZIN_DIS_IP, ENGEL_OTURUM, ENGEL_DIS_IP, FW, CB, ILK, SON FROM {TGun}
             WHERE IP = @ip AND PORT = @p AND TARIH >= @t ORDER BY TARIH
@@ -298,7 +338,22 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
                 SELECT TOP (@n) TARIH, DIS_IP, KAYNAK, OTURUM, ILK, SON FROM {TDetay} WHERE IP = @ip AND PORT = @p AND TARIH = @t ORDER BY OTURUM DESC
                 """, r => new DeDetay(r.GetDateTime(0), r.GetString(1), r.GetString(2), r.GetInt64(3), Dt(r, 4), Dt(r, 5)), ct,
                 ("@n", max), ("@ip", ip), ("@p", port), ("@t", g.Date));
+        if (detay != null && gun is { } g2)
+            await ZonEkleAsync(detay, d => d.DisIp, (d, z) => d.Zon = z, $"SELECT DIS_IP, ZON FROM {TDetay} WHERE IP = @ip AND PORT = @p AND TARIH = @t AND ZON IS NOT NULL", ct,
+                ("@ip", ip), ("@p", port), ("@t", g2.Date));
         return new { ip, port, kaynak, toplamKaynak, kesik = toplamKaynak > kaynak.Count, gunler, detay, gun };
+    }
+
+    // dış IP → zon (kolon yoksa sessiz)
+    async Task ZonEkleAsync<T>(List<T> l, Func<T, string> ip, Action<T, string> ata, string sql, CancellationToken ct, params (string, object)[] p)
+    {
+        if (l.Count == 0) return;
+        try
+        {
+            var z = (await OkuAsync(sql, r => (r.GetString(0), r.GetString(1)), ct, p)).GroupBy(x => x.Item1).ToDictionary(g => g.Key, g => g.First().Item2);
+            foreach (var x in l) if (z.TryGetValue(ip(x), out var v)) ata(x, v);
+        }
+        catch (SqlException ex) when (ex.Number == 207) { }
     }
 
     // Dış IP (ya da "a.b.c." öneki) → hangi iç servislere erişmiş
@@ -333,11 +388,11 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
         static object? T(DateTime? d) => d?.ToString("dd.MM.yyyy HH:mm:ss");
         static string DmzMetin(bool? d) => d switch { true => "DMZ'de", false => "DMZ DIŞI", _ => "bilinmiyor" };
         var s1 = new List<object?[]> { new object?[] { "IP", "PORT", "NESSUS DMZ", "DMZ NOTU", "ERT UYGULAMA", "ERT SUNUCU", "SEGMENT", "DOMAIN", "DMZ SINIFI", "DMZ DAYANAĞI", "EPG", "VLAN", "VIP", "VIP ÜYELERİ", "ETİKETLER",
-            "İLK GÖRÜLME", "SON GÖRÜLME", "YENİ", "SON GÜN OTURUM", "SON GÜN DIŞ IP", "SON GÜN ENGELLENEN", "TOPLAM OTURUM", "GÖRÜLDÜĞÜ GÜN", "KAYNAK", "DOĞRULAMA",
+            "İLK GÖRÜLME", "SON GÖRÜLME", "YENİ", "SON GÜN OTURUM", "SON GÜN DIŞ IP", "SON GÜN ENGELLENEN", "TOPLAM OTURUM", "GÖRÜLDÜĞÜ GÜN", "KAYNAK", "DOĞRULAMA", "ERİŞİM TÜRÜ", "KARŞI KURUM ZONU",
             "FIREWALL İLK", "FIREWALL SON", "CARBON BLACK İLK", "CARBON BLACK SON", "PUBLIC HEDEF (NAT ÖNCESİ)", "FIREWALL KURALI", "APP-ID", "EXE (CARBON BLACK)", "SUNUCU (CARBON BLACK)", "EXE YORUMU (AI)" } };
         s1.AddRange(servis.Select(x => new object?[] { x.Ip, x.Port, DmzMetin(x.Dmz), x.DmzNot, x.Uygulama, x.ErtSunucu, x.Segment, x.Kurum, x.DomainSinif, x.DmzKaynak, x.Epg, x.Vlan, x.Vip, x.VipUyeler == null ? null : string.Join(" | ", x.VipUyeler),
             x.Etiketler == null ? null : string.Join(", ", x.Etiketler), T(x.Ilk), T(x.Son),
-            x.Ilk != null && sonGun != null && x.Ilk.Value.Date > sonGun.Value.Date.AddDays(-yeniGun) ? "evet" : "", x.SonOturum, x.SonDisIp, x.SonEngel, x.Toplam, x.Gun, x.Kaynak, YalnizCb(x) ? "doğrulanmamış (yalnız Carbon Black)" : "firewall kanıtlı",
+            x.Ilk != null && sonGun != null && x.Ilk.Value.Date > sonGun.Value.Date.AddDays(-yeniGun) ? "evet" : "", x.SonOturum, x.SonDisIp, x.SonEngel, x.Toplam, x.Gun, x.Kaynak, YalnizCb(x) ? "doğrulanmamış (yalnız Carbon Black)" : "firewall kanıtlı", ErisimMetin(x), x.KkZon,
             T(x.FwIlk), T(x.FwSon), T(x.CbIlk), T(x.CbSon), x.DisHedef, x.Kural, x.FwUygulama, x.Exe, x.Sunucu, ExeAiMetin(x.Exe) }));
         var s2 = new List<object?[]> { new object?[] { "TARİH", "IP", "PORT", "NESSUS DMZ", "ERT UYGULAMA", "ERT SUNUCU", "SEGMENT", "DOMAIN", "VIP", "ENGELLENEN OTURUM", "ENGELLENEN DIŞ IP" } };
         s2.AddRange(engel.Select(x => new object?[] { x.Tarih.ToString("dd.MM.yyyy"), x.Ip, x.Port, DmzMetin(x.Dmz), x.Uygulama, x.ErtSunucu, x.Segment, x.Kurum, x.Vip, x.Engel, x.EngelDisIp }));

@@ -103,3 +103,18 @@ CREATE TABLE dbo.DF_DIS_ERISIM_CALISMA (
     MAKINE          NVARCHAR(100)  NULL
 );
 GO
+
+-- ---------------------------------------------------------------------------
+-- KAYNAK ZONU (01.12.2026; yeniden çalıştırmak zararsız): firewall oturumunun kaynak zonu — "internet" = internet erişimi; adında "ipsec" geçen = S2S VPN;
+-- diğer zonlardan (core-l3-sw, zone_<ağ>_<maske>…) genel IP'li kaynak = karşı kurum özel hattı. DeltaFlow alarm / AI risk taramasında yalnız internet erişimine bakar.
+--   NET_SON    : internet zonundan son izinli oturum          KK_SON : karşı kurum zonundan son izinli oturum
+--   KK_ZON     : karşı kurum zon adları (son taramadaki)       ZON_TARAMA : zon bilgisiyle son tarama (NULL = eski kayıt, zon bilinmiyor)
+--   _KAYNAK.ZON / _DETAY.ZON : dış IP'nin geldiği zon(lar)
+-- ---------------------------------------------------------------------------
+IF COL_LENGTH('dbo.DF_DIS_ERISIM', 'NET_SON') IS NULL ALTER TABLE dbo.DF_DIS_ERISIM ADD NET_SON DATETIME2(0) NULL;
+IF COL_LENGTH('dbo.DF_DIS_ERISIM', 'KK_SON') IS NULL ALTER TABLE dbo.DF_DIS_ERISIM ADD KK_SON DATETIME2(0) NULL;
+IF COL_LENGTH('dbo.DF_DIS_ERISIM', 'KK_ZON') IS NULL ALTER TABLE dbo.DF_DIS_ERISIM ADD KK_ZON NVARCHAR(400) NULL;
+IF COL_LENGTH('dbo.DF_DIS_ERISIM', 'ZON_TARAMA') IS NULL ALTER TABLE dbo.DF_DIS_ERISIM ADD ZON_TARAMA DATETIME2(0) NULL;
+IF COL_LENGTH('dbo.DF_DIS_ERISIM_KAYNAK', 'ZON') IS NULL ALTER TABLE dbo.DF_DIS_ERISIM_KAYNAK ADD ZON NVARCHAR(200) NULL;
+IF COL_LENGTH('dbo.DF_DIS_ERISIM_DETAY', 'ZON') IS NULL ALTER TABLE dbo.DF_DIS_ERISIM_DETAY ADD ZON NVARCHAR(200) NULL;
+GO

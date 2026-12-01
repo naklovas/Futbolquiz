@@ -85,6 +85,9 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
             if (deneme) { Yazdir(sonuc, mesaj); return; }
             var (servis, yeni, detay, kesik) = await YazAsync(sonuc, bas, bit, ct);
             mesaj.Insert(0, $"{servis} servis (izinli), {yeni} yeni, {sonuc.Servisler.Count(s => s.Value.IzinToplam == 0)} yalnız engellenen; {detay} kaynak satırı");
+            int kk = sonuc.Servisler.Values.Count(x => x.KkSon != null && x.NetSon == null);
+            if (kk > 0) mesaj.Insert(1, $"{kk} servise yalnız karşı kurum zonlarından (S2S VPN / özel hat) erişildi — internet sayılmaz");
+            if (ZonUyari != null) mesaj.Add(ZonUyari);
             await CalismaBitirAsync(id!.Value, "tamam", servis, yeni, detay, kesik, mesaj, ct);
             log.LogInformation("Bitti: {Mesaj}", string.Join(" | ", mesaj));
         }
@@ -102,12 +105,14 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
         public string Ip = ""; public int Port;
         public long FwIzin, FwEngel, CbIzin; public int FwIzinIp, FwEngelIp, CbIp;
         public DateTime? FwIlk, FwSon, CbIlk, CbSon;
-        public HashSet<string> DisHedef = [], Kural = [], App = [], Exe = [], Sunucu = [];
+        public HashSet<string> DisHedef = [], Kural = [], App = [], Exe = [], Sunucu = [], KkZon = [];
+        public DateTime? NetSon, KkSon;      // son izinli oturum: internet zonundan / karşı kurum zonundan (ipsec… = S2S VPN, diğer = özel hat)
+        public bool Zonlu;                   // firewall sorgusu zon bilgisiyle yapıldı (bu satırda zon sütunları anlamlı)
         public long IzinToplam => Math.Max(FwIzin, CbIzin);
         public DateTime? Ilk => Min(FwIlk, CbIlk);
         public DateTime? Son => Max(FwSon, CbSon);
     }
-    sealed class Kaynak { public long Fw, Cb; public DateTime? Ilk, Son; }
+    sealed class Kaynak { public long Fw, Cb; public DateTime? Ilk, Son; public HashSet<string> Zon = []; }
     sealed record Sonuc(Dictionary<(string, int), Servis> Servisler, Dictionary<(string Ip, int Port, string Dis), Kaynak> Detay, HashSet<(string, int)> Kesik);
 
     async Task<Sonuc> TaraAsync(DateTime bas, DateTime bit, List<string> mesaj, CancellationToken ct)
@@ -132,7 +137,9 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
                 | stats sum(ok) as izin, count as toplam, dc(eval(if(ok=1, src, null()))) as izin_ip, dc(eval(if(ok=0, src, null()))) as engel_ip,
                         min(eval(if(ok=1, _time, null()))) as ilk, max(eval(if(ok=1, _time, null()))) as son,
                         values(eval(if(ok=1 AND od!=d, od, null()))) as dis_hedef, values(eval(if(ok=1, kural, null()))) as kural,
-                        values(eval(if(ok=1, app, null()))) as app by d p
+                        values(eval(if(ok=1, app, null()))) as app,
+                        max(eval(if(ok=1 AND tur="internet", _time, null()))) as net_son, max(eval(if(ok=1 AND tur!="internet", _time, null()))) as kk_son,
+                        values(eval(if(ok=1 AND tur!="internet", zad, null()))) as kk_zon by d p
                 """, bas, bit, ct, "Firewall servis sorgusu");
             mesaj.AddRange(m.Select(x => "Firewall: " + x));
             foreach (var r in l)
@@ -142,6 +149,7 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
                 x.FwIzin = Sayi(r, "izin"); x.FwEngel = Sayi(r, "toplam") - x.FwIzin; x.FwIzinIp = (int)Sayi(r, "izin_ip"); x.FwEngelIp = (int)Sayi(r, "engel_ip");
                 x.FwIlk = Zaman(r, "ilk"); x.FwSon = Zaman(r, "son");
                 Ekle(x.DisHedef, r, "dis_hedef"); Ekle(x.Kural, r, "kural"); Ekle(x.App, r, "app");
+                x.NetSon = Zaman(r, "net_son"); x.KkSon = Zaman(r, "kk_son"); Ekle(x.KkZon, r, "kk_zon"); x.Zonlu = true;
             }
             log.LogInformation("Firewall servis: {N} satır, {Sn:0} sn", l.Count, sw.Elapsed.TotalSeconds);
             if (servis.Values.Any(s => s.FwIzin > 0))
@@ -150,14 +158,14 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
                 (l, m) = await sp.AraAsync($"""
                     {onek}
                     | where in(a, {izin})
-                    | stats count as n min(_time) as ilk max(_time) as son by d p src
+                    | stats count as n min(_time) as ilk max(_time) as son values(zad) as zon by d p src
                     {Sinir(maxKaynak)}
                     """, bas, bit, ct, "Firewall kaynak IP sorgusu");
                 mesaj.AddRange(m.Select(x => "Firewall kaynak: " + x));
                 foreach (var r in l)
                 {
                     if (!Anahtar(r, out var ip, out int port) || r.GetValueOrDefault("src") is not { Length: > 0 } src) continue;
-                    var k = K(ip, port, src); k.Fw += Sayi(r, "n"); k.Ilk = Min(k.Ilk, Zaman(r, "ilk")); k.Son = Max(k.Son, Zaman(r, "son"));
+                    var k = K(ip, port, src); k.Fw += Sayi(r, "n"); k.Ilk = Min(k.Ilk, Zaman(r, "ilk")); k.Son = Max(k.Son, Zaman(r, "son")); Ekle(k.Zon, r, "zon");
                 }
                 foreach (var s in servis.Values.Where(s => maxKaynak > 0 && s.FwIzinIp > maxKaynak)) kesik.Add((s.Ip, s.Port));
                 log.LogInformation("Firewall kaynak: {N} satır, {Sn:0} sn", l.Count, sw.Elapsed.TotalSeconds);
@@ -234,8 +242,16 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
             ? iz : ["allowed", "allow", "accept"];
         var zonlar = (D.GetSection("DisZonlar").Get<string[]>() ?? []).Select(x => x.Trim()).Where(x => x.Length > 0 && Guvenli.IsMatch(x)).ToList();
         string zonSuz = zonlar.Count > 0 ? $"{zone} IN ({string.Join(", ", zonlar.Select(z => $"\"{z}\""))})" : "";
+        // KAYNAK ZONU (kullanıcıyla canlı veride, 01.12.2026): "internet" (iki yazım: Internet / internet) = internet; adında "ipsec" geçen = S2S VPN
+        // (karşı kurum); diğer zonlar (core-l3-sw = çekirdek FW'nin varsayılan bacağı, zone_<ağ>_<maske> = özel hatlar) genel IP'li kaynakla = karşı kurum
+        // özel hattı. Karşılaştırma büyük / küçük harf, boşluk, tire ve alt çizgi farkı gözetmez. Zon alanı boşsa internet sayılır (eski davranış).
+        var netZon = ZonListe("InternetZonlari", ["internet"]);
+        var vpnZon = ZonListe("VpnZonIcerir", ["ipsec"]);
+        string vpnKosul = vpnZon.Count > 0 ? string.Join(" OR ", vpnZon.Select(z => $"like(sz, \"%{z}%\")")) : "1=2";
         string onek = $"""
             search index={index} {OzelDegil(src)} {zonSuz}
+            | eval zad=coalesce('{zone}', ""), sz=lower(replace(zad, "[\\s_\\-]", ""))
+            | eval tur=case(sz="", "internet", in(sz, {string.Join(", ", netZon.Select(z => $"\"{z}\""))}), "internet", {vpnKosul}, "vpn", true(), "ozel")
             | eval nat=if(isnull('{natDest}') OR '{natDest}'="" OR '{natDest}'="0.0.0.0", null(), '{natDest}')
             | eval src='{src}', od='{dest}', d=coalesce(nat, '{dest}'),
                    p=if(isnull(nat), '{dport}', coalesce(nullif('{natPort}', "0"), '{dport}')), a=lower('{action}'), kural='{rule}', app='{app}'
@@ -243,6 +259,14 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
             | where ({Dis("src", icAg)}) AND NOT ({Dis("d", icAg)})
             """;
         return (onek, string.Join(", ", izin.Select(x => $"\"{x}\"")));
+    }
+
+    // zon adı listesi (DisErisim:<ad>): küçük harf, boşluk / tire / alt çizgi atılmış; yalnız harf, rakam, nokta
+    List<string> ZonListe(string ad, string[] varsayilan)
+    {
+        var l = (D.GetSection(ad).Exists() ? D.GetSection(ad).Get<string[]>() ?? [] : varsayilan)
+            .Select(x => Regex.Replace(x ?? "", @"[\s_\-]", "").ToLowerInvariant()).Where(x => x.Length > 0 && Regex.IsMatch(x, @"^[a-z0-9.]+$")).Distinct().ToList();
+        return l.Count > 0 || D.GetSection(ad).Exists() ? l : [.. varsayilan];
     }
 
     string CbOnek(List<string> icAg)
@@ -365,7 +389,8 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
         foreach (var (ad, tip) in new (string, Type)[] { ("IP", typeof(string)), ("PORT", typeof(int)), ("IZIN_OTURUM", typeof(long)), ("IZIN_DIS_IP", typeof(int)),
             ("ENGEL_OTURUM", typeof(long)), ("ENGEL_DIS_IP", typeof(int)), ("FW", typeof(bool)), ("CB", typeof(bool)), ("ILK", typeof(DateTime)), ("SON", typeof(DateTime)),
             ("FW_ILK", typeof(DateTime)), ("FW_SON", typeof(DateTime)), ("CB_ILK", typeof(DateTime)), ("CB_SON", typeof(DateTime)), ("DIS_HEDEF", typeof(string)),
-            ("KURAL", typeof(string)), ("FW_UYGULAMA", typeof(string)), ("EXE", typeof(string)), ("SUNUCU", typeof(string)), ("KAYNAK", typeof(string)) })
+            ("KURAL", typeof(string)), ("FW_UYGULAMA", typeof(string)), ("EXE", typeof(string)), ("SUNUCU", typeof(string)), ("KAYNAK", typeof(string)),
+            ("NET_SON", typeof(DateTime)), ("KK_SON", typeof(DateTime)), ("KK_ZON", typeof(string)), ("ZONLU", typeof(bool)) })
             g.Columns.Add(ad, tip);
         var dIp = s.Detay.GroupBy(x => (x.Key.Ip, x.Key.Port)).ToDictionary(x => x.Key, x => x.Count());
         object N(object? o) => o ?? DBNull.Value;
@@ -374,14 +399,15 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
             string? kaynak = (x.FwIzin > 0, x.CbIzin > 0) switch { (true, true) => "FW+CB", (true, false) => "FW", (false, true) => "CB", _ => null };
             int disIp = Math.Max(Math.Max(x.FwIzinIp, x.CbIp), dIp.GetValueOrDefault((x.Ip, x.Port)));
             g.Rows.Add(x.Ip, x.Port, x.IzinToplam, disIp, x.FwEngel, x.FwEngelIp, x.FwIzin + x.FwEngel > 0, x.CbIzin > 0, N(x.Ilk), N(x.Son), N(x.FwIlk), N(x.FwSon), N(x.CbIlk), N(x.CbSon),
-                N(Birlestir(x.DisHedef, 400)), N(Birlestir(x.Kural, 400)), N(Birlestir(x.App, 200)), N(Birlestir(x.Exe, 600)), N(Birlestir(x.Sunucu, 200)), N(kaynak));
+                N(Birlestir(x.DisHedef, 400)), N(Birlestir(x.Kural, 400)), N(Birlestir(x.App, 200)), N(Birlestir(x.Exe, 600)), N(Birlestir(x.Sunucu, 200)), N(kaynak),
+                N(x.NetSon), N(x.KkSon), N(Birlestir(x.KkZon, 400)), x.Zonlu);
         }
         var dt = new DataTable();
         foreach (var (ad, tip) in new (string, Type)[] { ("IP", typeof(string)), ("PORT", typeof(int)), ("DIS_IP", typeof(string)), ("KAYNAK", typeof(string)),
-            ("OTURUM", typeof(long)), ("ILK", typeof(DateTime)), ("SON", typeof(DateTime)) })
+            ("OTURUM", typeof(long)), ("ILK", typeof(DateTime)), ("SON", typeof(DateTime)), ("ZON", typeof(string)) })
             dt.Columns.Add(ad, tip);
         foreach (var (k, v) in s.Detay)
-            dt.Rows.Add(k.Ip, k.Port, k.Dis, v.Fw > 0 && v.Cb > 0 ? "FW+CB" : v.Fw > 0 ? "FW" : "CB", Math.Max(v.Fw, v.Cb), N(v.Ilk), N(v.Son));
+            dt.Rows.Add(k.Ip, k.Port, k.Dis, v.Fw > 0 && v.Cb > 0 ? "FW+CB" : v.Fw > 0 ? "FW" : "CB", Math.Max(v.Fw, v.Cb), N(v.Ilk), N(v.Son), N(Birlestir(v.Zon, 200)));
 
         DateTime tarih = bas.Date;
         await using var c = new SqlConnection(Baglanti);
@@ -396,9 +422,14 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
         await Calis("""
             CREATE TABLE #G (IP VARCHAR(45), PORT INT, IZIN_OTURUM BIGINT, IZIN_DIS_IP INT, ENGEL_OTURUM BIGINT, ENGEL_DIS_IP INT, FW BIT, CB BIT,
               ILK DATETIME2(0), SON DATETIME2(0), FW_ILK DATETIME2(0), FW_SON DATETIME2(0), CB_ILK DATETIME2(0), CB_SON DATETIME2(0),
-              DIS_HEDEF NVARCHAR(400), KURAL NVARCHAR(400), FW_UYGULAMA NVARCHAR(200), EXE NVARCHAR(600), SUNUCU NVARCHAR(200), KAYNAK VARCHAR(10));
-            CREATE TABLE #D (IP VARCHAR(45), PORT INT, DIS_IP VARCHAR(45), KAYNAK VARCHAR(10), OTURUM BIGINT, ILK DATETIME2(0), SON DATETIME2(0));
+              DIS_HEDEF NVARCHAR(400), KURAL NVARCHAR(400), FW_UYGULAMA NVARCHAR(200), EXE NVARCHAR(600), SUNUCU NVARCHAR(200), KAYNAK VARCHAR(10),
+              NET_SON DATETIME2(0), KK_SON DATETIME2(0), KK_ZON NVARCHAR(400), ZONLU BIT);
+            CREATE TABLE #D (IP VARCHAR(45), PORT INT, DIS_IP VARCHAR(45), KAYNAK VARCHAR(10), OTURUM BIGINT, ILK DATETIME2(0), SON DATETIME2(0), ZON NVARCHAR(200));
             """);
+        // zon kolonları (sql/dis_erisim.sql'in sonundaki ALTER'lar) yoksa eski biçimde yazılır, uyarı çalışma kaydına düşer
+        bool zon = await KolonSayisiAsync(c, tx, TAna, ["NET_SON", "KK_SON", "KK_ZON", "ZON_TARAMA"], ct) == 4
+            && await KolonSayisiAsync(c, tx, TKaynak, ["ZON"], ct) == 1 && await KolonSayisiAsync(c, tx, TDetay, ["ZON"], ct) == 1;
+        if (!zon) ZonUyari = "Zon kolonları yok (NET_SON / KK_SON / KK_ZON / ZON_TARAMA, _KAYNAK.ZON, _DETAY.ZON): sql/dis_erisim.sql'i yeniden çalıştırın — internet / karşı kurum ayrımı yazılmadı.";
         foreach (var (tablo, veri) in new[] { ("#G", g), ("#D", dt) })
         {
             using var bc = new SqlBulkCopy(c, SqlBulkCopyOptions.Default, tx) { DestinationTableName = tablo, BulkCopyTimeout = 1800, BatchSize = 20000 };
@@ -410,7 +441,7 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
             INSERT INTO {TGun} (TARIH, IP, PORT, IZIN_OTURUM, IZIN_DIS_IP, ENGEL_OTURUM, ENGEL_DIS_IP, FW, CB, ILK, SON)
               SELECT @t, IP, PORT, IZIN_OTURUM, IZIN_DIS_IP, ENGEL_OTURUM, ENGEL_DIS_IP, FW, CB, ILK, SON FROM #G;
             DELETE FROM {TDetay} WHERE TARIH = @t;
-            INSERT INTO {TDetay} (TARIH, IP, PORT, DIS_IP, KAYNAK, OTURUM, ILK, SON) SELECT @t, IP, PORT, DIS_IP, KAYNAK, OTURUM, ILK, SON FROM #D;
+            INSERT INTO {TDetay} (TARIH, IP, PORT, DIS_IP, KAYNAK, OTURUM, ILK, SON{(zon ? ", ZON" : "")}) SELECT @t, IP, PORT, DIS_IP, KAYNAK, OTURUM, ILK, SON{(zon ? ", ZON" : "")} FROM #D;
             """, ("@t", tarih));
         // ana tablo: SON_* yalnız bu gün daha yeniyse; toplamlar bu gün daha önce işlenmediyse (aynı gün yeniden taranırsa iki kez sayılmaz)
         int yeni;
@@ -433,12 +464,12 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
               DIS_HEDEF = COALESCE(s.DIS_HEDEF, t.DIS_HEDEF), KURAL = COALESCE(s.KURAL, t.KURAL), FW_UYGULAMA = COALESCE(s.FW_UYGULAMA, t.FW_UYGULAMA),
               EXE = COALESCE(s.EXE, t.EXE), SUNUCU = COALESCE(s.SUNUCU, t.SUNUCU),
               KAYNAK = CASE WHEN t.KAYNAK IS NULL THEN s.KAYNAK WHEN s.KAYNAK IS NULL OR t.KAYNAK = s.KAYNAK THEN t.KAYNAK ELSE 'FW+CB' END,
-              SON_TARAMA = CASE WHEN t.SON_TARAMA IS NULL OR @bit > t.SON_TARAMA THEN @bit ELSE t.SON_TARAMA END
+              SON_TARAMA = CASE WHEN t.SON_TARAMA IS NULL OR @bit > t.SON_TARAMA THEN @bit ELSE t.SON_TARAMA END{(zon ? ZonGuncelle : "")}
             WHEN NOT MATCHED BY TARGET AND s.IZIN_OTURUM > 0 THEN INSERT
               (IP, PORT, ILK_GORULME, SON_GORULME, FW_ILK, FW_SON, CB_ILK, CB_SON, TOPLAM_OTURUM, GUN_SAYISI, SON_OTURUM, SON_DIS_IP, SON_ENGEL, SON_ENGEL_DIS_IP,
-               DIS_HEDEF, KURAL, FW_UYGULAMA, EXE, SUNUCU, KAYNAK, SON_TARAMA)
+               DIS_HEDEF, KURAL, FW_UYGULAMA, EXE, SUNUCU, KAYNAK, SON_TARAMA{(zon ? ", NET_SON, KK_SON, KK_ZON, ZON_TARAMA" : "")})
               VALUES (s.IP, s.PORT, s.ILK, s.SON, s.FW_ILK, s.FW_SON, s.CB_ILK, s.CB_SON, s.IZIN_OTURUM, 1, s.IZIN_OTURUM, s.IZIN_DIS_IP, s.ENGEL_OTURUM, s.ENGEL_DIS_IP,
-               s.DIS_HEDEF, s.KURAL, s.FW_UYGULAMA, s.EXE, s.SUNUCU, s.KAYNAK, @bit)
+               s.DIS_HEDEF, s.KURAL, s.FW_UYGULAMA, s.EXE, s.SUNUCU, s.KAYNAK, @bit{(zon ? ", s.NET_SON, s.KK_SON, s.KK_ZON, CASE WHEN s.ZONLU = 1 THEN @bit END" : "")})
             OUTPUT $action INTO @a;
             SELECT COUNT(*) FROM @a WHERE act = 'INSERT';
             """, c, tx) { CommandTimeout = 1800 })
@@ -453,9 +484,9 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
               SON_GORULME = CASE WHEN t.SON_GORULME IS NULL OR s.SON > t.SON_GORULME THEN s.SON ELSE t.SON_GORULME END,
               TOPLAM_OTURUM = t.TOPLAM_OTURUM + CASE WHEN t.SON_TARIH IS NULL OR t.SON_TARIH < @t THEN s.OTURUM ELSE 0 END,
               GUN_SAYISI = t.GUN_SAYISI + CASE WHEN t.SON_TARIH IS NULL OR t.SON_TARIH < @t THEN 1 ELSE 0 END,
-              SON_TARIH = CASE WHEN t.SON_TARIH IS NULL OR @t > t.SON_TARIH THEN @t ELSE t.SON_TARIH END
-            WHEN NOT MATCHED BY TARGET THEN INSERT (IP, PORT, DIS_IP, ILK_GORULME, SON_GORULME, TOPLAM_OTURUM, GUN_SAYISI, SON_TARIH)
-              VALUES (s.IP, s.PORT, s.DIS_IP, s.ILK, s.SON, s.OTURUM, 1, @t);
+              SON_TARIH = CASE WHEN t.SON_TARIH IS NULL OR @t > t.SON_TARIH THEN @t ELSE t.SON_TARIH END{(zon ? ", ZON = COALESCE(s.ZON, t.ZON)" : "")}
+            WHEN NOT MATCHED BY TARGET THEN INSERT (IP, PORT, DIS_IP, ILK_GORULME, SON_GORULME, TOPLAM_OTURUM, GUN_SAYISI, SON_TARIH{(zon ? ", ZON" : "")})
+              VALUES (s.IP, s.PORT, s.DIS_IP, s.ILK, s.SON, s.OTURUM, 1, @t{(zon ? ", s.ZON" : "")});
             """, ("@t", tarih));
         // saklama süresi
         await Calis($"""
@@ -464,6 +495,22 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
             """, ("@d", tarih.AddDays(-Math.Max(7, D.GetValue("DetaySaklamaGun", 180)))), ("@g", tarih.AddDays(-Math.Max(30, D.GetValue("GunSaklamaGun", 730)))));
         await tx.CommitAsync(ct);
         return (s.Servisler.Values.Count(x => x.IzinToplam > 0), yeni, dt.Rows.Count, s.Kesik.Count);
+    }
+
+    string? ZonUyari;
+    // ana tablo MERGE'üne eklenen zon güncellemeleri (kolonlar varsa)
+    const string ZonGuncelle = """
+        ,
+              NET_SON = CASE WHEN s.NET_SON IS NOT NULL AND (t.NET_SON IS NULL OR s.NET_SON > t.NET_SON) THEN s.NET_SON ELSE t.NET_SON END,
+              KK_SON = CASE WHEN s.KK_SON IS NOT NULL AND (t.KK_SON IS NULL OR s.KK_SON > t.KK_SON) THEN s.KK_SON ELSE t.KK_SON END,
+              KK_ZON = COALESCE(s.KK_ZON, t.KK_ZON),
+              ZON_TARAMA = CASE WHEN s.ZONLU = 1 AND (t.ZON_TARAMA IS NULL OR @bit > t.ZON_TARAMA) THEN @bit ELSE t.ZON_TARAMA END
+        """;
+    static async Task<int> KolonSayisiAsync(SqlConnection c, SqlTransaction tx, string tablo, string[] kolonlar, CancellationToken ct)
+    {
+        await using var cmd = new SqlCommand($"SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(@t) AND name IN ({string.Join(", ", kolonlar.Select(k => $"'{k}'"))})", c, tx);
+        cmd.Parameters.AddWithValue("@t", tablo);
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
     }
 
     async Task<int> CalismaBaslatAsync(DateTime bas, DateTime bit, CancellationToken ct)
@@ -499,6 +546,6 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
         Console.WriteLine($"Servis: {s.Servisler.Count} ({s.Servisler.Values.Count(x => x.IzinToplam > 0)} izinli), kaynak satırı: {s.Detay.Count}, sınıra takılan: {s.Kesik.Count}");
         foreach (var x in s.Servisler.Values.OrderByDescending(x => x.IzinToplam).ThenByDescending(x => x.FwEngel).Take(40))
             Console.WriteLine($"  {x.Ip}:{x.Port,-6} izinli FW {x.FwIzin,8} ({x.FwIzinIp} IP)  CB {x.CbIzin,8} ({x.CbIp} IP)  engel {x.FwEngel,8} ({x.FwEngelIp} IP)  " +
-                $"{x.Ilk:dd.MM HH:mm}–{x.Son:HH:mm}  {Birlestir(x.Exe, 80)} {Birlestir(x.Kural, 60)}");
+                $"{x.Ilk:dd.MM HH:mm}–{x.Son:HH:mm}  {(x.NetSon != null ? "internet" : x.KkSon != null ? "karşı kurum: " + Birlestir(x.KkZon, 60) : "")}  {Birlestir(x.Exe, 80)} {Birlestir(x.Kural, 60)}");
     }
 }

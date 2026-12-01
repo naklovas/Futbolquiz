@@ -78,6 +78,7 @@
   .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .r { display: inline-block; font-size: 10.5px; font-weight: 700; border-radius: 4px; padding: 0 5px; margin: 0 3px 2px 0; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
   .r.fw { color: var(--warn); border-color: var(--warn); } .r.cb { color: var(--in); border-color: var(--in); }
+  .r.kk { color: var(--yeni); border-color: var(--yeni); } .r.gw { color: var(--ok); border-color: var(--ok); }
   .r.dogr { color: var(--muted); border-style: dashed; font-weight: 600; }
   .r.vipR { color: var(--yeni); border-color: var(--yeni); margin-left: 4px; }
   .vipT { width: 100%; font-size: 12.5px; } .vipT td, .vipT th { padding: 3px 6px; }
@@ -209,6 +210,7 @@
       <select id="gorulme" title="Son görülme"><option value="1">son günde görülen</option><option value="7">son 7 günde</option><option value="30" selected>son 30 günde</option><option value="0">tümü</option></select>
       <select id="kaynak"><option value="">firewall + Carbon Black</option><option value="FW">firewall'da görülen</option><option value="CB">Carbon Black'te görülen</option><option value="FW+CB">ikisinde de</option><option value="FWVAR">firewall kanıtlı (FW / FW+CB)</option><option value="CBYALNIZ">doğrulanmamış (yalnız Carbon Black)</option></select>
       <select id="vipSuz" title="VIP envanterine göre"><option value="">VIP: hepsi</option><option value="vip">VIP olanlar</option><option value="uye">VIP havuz üyesi</option><option value="yok">VIP değil</option></select>
+      <select id="erisimSuz" title="Firewall kaynak zonuna göre: internet zonu = internet; adında ipsec geçen = S2S VPN; core-l3-sw, zone_… = karşı kurum özel hattı"><option value="">Erişim: hepsi</option><option value="internet">yalnız internet</option><option value="kk">karşı kurum (VPN + özel hat)</option><option value="vpn">S2S VPN</option><option value="ozelhat">özel hat</option><option value="vpngw">VPN ağ geçidi</option></select>
       <select id="kurum" title="Segmentin domaini"><option value="">tüm domainler</option></select>
       <select id="dmz" title="DMZ kararı: EPG adında DMZ (en net) > domain'de host / acc > (core / test domaini riskli) > IP 172.16. / 172.22.; hiçbiri yoksa Nessus DMZ asset'i"><option value="">DMZ (EPG / domain / IP): hepsi</option><option value="riskli">🚨 Core / test domaini</option><option value="disi">⚠ DMZ dışı (core / test dahil)</option><option value="ic">DMZ'de</option><option value="eksik">DMZ ama Nessus asset'inde yok</option><option value="?">bilinmiyor</option></select>
       <select id="nessus" title="Nessus DMZ asset'inde mi (Zafiyet:DmzAsset) — domain'den bağımsız"><option value="">Nessus DMZ: hepsi</option><option value="disi">Nessus: ⚠ DMZ dışı</option><option value="ic">Nessus: DMZ'de</option><option value="?">Nessus: bilinmiyor</option></select>
@@ -371,7 +373,7 @@ function alarmCiz() {
   a.hidden = false;
   const servis = new Map(st.veri.servisler.map(x => [`${x.ip}:${x.port}`, x]));
   const aktif = (r.riskler ?? []).filter(k => { const x = servis.get(`${k.ip}:${k.port}`);
-    return x && !x.dislama && !yalnizCb(x) && !KAPALI.includes(st.inc?.harita?.[`${k.ip}:${k.port}`]?.durum) && !onayOf(x); });
+    return x && !x.dislama && !yalnizCb(x) && !karsiKurum(x) && !KAPALI.includes(st.inc?.harita?.[`${k.ip}:${k.port}`]?.durum) && !onayOf(x); });
   const kritik = aktif.filter(k => k.seviye === "kritik"), yuksek = aktif.filter(k => k.seviye === "yuksek");
   const goster = (st.alarmYuksek ? [...kritik, ...yuksek] : kritik).sort((p, q) => RISK_SIRA[q.seviye] - RISK_SIRA[p.seviye] || (q.puan ?? 0) - (p.puan ?? 0));
   const gruplar = [...goster.reduce((m, k) => { const x = servis.get(`${k.ip}:${k.port}`), g = segAd(x);
@@ -514,7 +516,7 @@ function ustCiz() {
        · ${v.dmzBilgi ? `Nessus DMZ asset'i: ${esc(v.dmzBilgi)}` : `<span class="err">${esc(v.dmzHata ?? "Nessus DMZ bilinmiyor")}</span>`}</span>`;
   const s = v.servisler, sg = s.filter(sonGunMu), yeni = s.filter(yeniMi);
   const kart = (t, f, n, ad, ek, uyari) => `<div class="stat ${st.tab === t && st.kart === f ? "on" : ""}${uyari ? " uyari" : ""}" data-tab="${t}" data-kart="${f}"><b>${fmt(n)}</b><span>${ad}</span>${ek ? `<div class="small muted">${ek}</div>` : ""}</div>`;
-  $("#stats").innerHTML = kart("servis", "tum", s.length, "internetten erişilen servis", `${fmt(new Set(s.map(x => x.ip)).size)} IP · tüm kayıt`)
+  $("#stats").innerHTML = kart("servis", "tum", s.length, "dışarıdan erişilen servis", `${fmt(new Set(s.map(x => x.ip)).size)} IP · tüm kayıt${s.some(karsiKurum) ? ` · ${fmt(s.filter(x => !karsiKurum(x)).length)} internet, ${fmt(s.filter(karsiKurum).length)} karşı kurum / VPN GW` : ""}`)
     + kart("servis", "son", sg.length, "son günde erişilen", `${fmt(sg.reduce((a, x) => a + (x.sonDisIp ?? 0), 0))} dış IP (servis başına toplam)`)
     + kart("servis", "yeni", yeni.length, `yeni (son ${v.yeniGun} gün)`, "ilk kez görülen servis")
     + (s.some(riskliDom) ? kart("servis", "riskli", s.filter(riskliDom).length, "🚨 Core / test domaininde", `${[...new Set(s.filter(riskliDom).map(x => x.domainSinif))].join(" · ")} · internetten erişiliyor`, true) : "")
@@ -523,13 +525,14 @@ function ustCiz() {
     + kart("servis", "ert", s.filter(x => !x.uygulama).length, "ERT'de uygulaması yok", "IP + port kaydı bulunamadı")
     + kart("servis", "vip", s.filter(x => (x.vipTur ?? "").startsWith("vip")).length, "VIP (yük dengeleyici)", "F5 sanal adresi · tıklayınca üyeleri sağ panelde")
     + kart("servis", "dogr", s.filter(yalnizCb).length, "doğrulanmamış (yalnız CB)", "firewall'da karşılığı yok · alarm / AI riske girmez")
+    + kart("servis", "kk", s.filter(x => x.erisim === "vpn" || x.erisim === "ozelhat").length, "karşı kurum (VPN / özel hat)", "internet değil · alarm / AI riske girmez")
     + kart("engel", "", v.engel.length, "yalnız engellenen", `son gün · ${fmt(v.engel.reduce((a, x) => a + x.engel, 0))} deneme`);
 }
 $("#stats").addEventListener("click", e => {
   const k = e.target.closest("[data-tab]"); if (!k) return;
   const f = k.dataset.kart;
   if (k.dataset.tab === "servis") {
-    $("#gorulme").value = f === "son" ? "1" : "0"; $("#yalnizYeni").checked = f === "yeni"; $("#ertYok").checked = f === "ert"; $("#dmz").value = f === "dmz" ? "disi" : f === "riskli" ? "riskli" : ""; $("#nessus").value = f === "nessus" ? "disi" : ""; $("#kaynak").value = f === "dogr" ? "CBYALNIZ" : ""; $("#vipSuz").value = f === "vip" ? "vip" : "";
+    $("#gorulme").value = f === "son" ? "1" : "0"; $("#yalnizYeni").checked = f === "yeni"; $("#ertYok").checked = f === "ert"; $("#dmz").value = f === "dmz" ? "disi" : f === "riskli" ? "riskli" : ""; $("#nessus").value = f === "nessus" ? "disi" : ""; $("#kaynak").value = f === "dogr" ? "CBYALNIZ" : ""; $("#vipSuz").value = f === "vip" ? "vip" : ""; $("#erisimSuz").value = f === "kk" ? "kk" : "";
   }
   st.kart = f; sekme(k.dataset.tab);
 });
@@ -545,7 +548,7 @@ function sekme(t) {
   if (t === "islem") islemYukle(); else ciz();
 }
 $("#tabs").addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) { st.kart = null; sekme(b.dataset.tab); } });
-["#q", "#gorulme", "#kaynak", "#vipSuz", "#kurum", "#dmz", "#nessus", "#riskSuz", "#aiSuz", "#yalnizYeni", "#ertYok"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", () => { st.limit = 500; ciz(); }));
+["#q", "#gorulme", "#kaynak", "#vipSuz", "#erisimSuz", "#kurum", "#dmz", "#nessus", "#riskSuz", "#aiSuz", "#yalnizYeni", "#ertYok"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", () => { st.limit = 500; ciz(); }));
 $("#more").addEventListener("click", () => { st.limit += 500; ciz(); });
 
 function spark(izin, engel) {
@@ -561,6 +564,21 @@ const kaynakR = k => (k ?? "").split("+").filter(Boolean).map(x => `<span class=
   + (k === "CB" ? `<span class="r dogr" title="Doğrulanmamış: yalnız Carbon Black'te görüldü, firewall'da dışarıdan bu servise izinli oturum yok. Zscaler yakalaması, DNS / UDP cevabı gibi yanlış 'gelen' kayıt olabilir — alarm bandına ve AI risk taramasına girmez.">doğrulanmamış</span>` : "");
 // Kullanıcı (30.11.2026): yalnız CB = doğrulanmamış (firewall kanıtı yok) — alarm bandına ve AI riske girmez, ayrı kart / süzgeç
 const yalnizCb = x => (x?.kaynak ?? "") === "CB";
+// erişim türü (firewall kaynak zonu): karşı kurum (S2S VPN / özel hat) ve VPN ağ geçidi internet erişimi sayılmaz — alarm bandına girmez
+function erisimPanel(x) {
+  const zon = x.kkZon ? ` · zon: <b>${esc(x.kkZon)}</b>` : "";
+  if (x.erisim === "vpn") return `<b>Karşı kurum · S2S VPN</b>${zon}<div class="small muted">Firewall'a adında "ipsec" geçen bir tünel zonundan giriyor: tanımlı bir kurumun VPN tüneli, internet değil. Alarm bandına ve AI risk taramasına girmez.</div>`;
+  if (x.erisim === "ozelhat") return `<b>Karşı kurum · özel hat</b>${zon}<div class="small muted">Firewall'a internet zonundan değil, çekirdek ağ / özel hat zonundan (ör. core-l3-sw, zone_…) genel IP'li kaynakla giriyor: kiralık hat ya da kurum bağlantısı. Alarm bandına ve AI risk taramasına girmez.</div>`;
+  if (x.erisim === "vpngw") return `<b>VPN ağ geçidi</b> (IKE / IPsec, UDP 500 / 4500)<div class="small muted">Tünel ucu: karşı kurumların VPN cihazlarının bağlanması için internete açık olması gerekir. Asıl risk cihazın sürümü / yamasıdır. Alarm bandına girmez.</div>`;
+  return `<b>İnternet</b>${x.erisimNot ? `<div class="small muted">${esc(x.erisimNot)}</div>` : ""}`;
+}
+const karsiKurum = x => ["vpn", "ozelhat", "vpngw"].includes(x?.erisim);
+const zonR = z => !z || /^\s*internet\s*$/i.test(z) ? "" : ` <span class="r kk" title="firewall kaynak zonu">${esc(z)}</span>`;
+const ERISIM_AD = { vpn: "S2S VPN", ozelhat: "özel hat", vpngw: "VPN ağ geçidi" };
+const erisimR = x => x.erisim && ERISIM_AD[x.erisim]
+  ? `<span class="r ${x.erisim === "vpngw" ? "gw" : "kk"}" title="${esc(x.erisim === "vpngw" ? "IKE / IPsec tünel ucu: internete açık olması gereken VPN cihazı" : "Karşı kurum erişimi, internet değil · zon: " + (x.kkZon ?? "-"))}">${ERISIM_AD[x.erisim]}</span>`
+  : x.erisimNot && x.erisim === "internet" && x.kkSon ? `<span class="r kk" title="${esc(x.erisimNot)}">+ karşı kurum</span>` : "";
+const erisimUyar = (x, e) => !e || (e === "kk" ? x.erisim === "vpn" || x.erisim === "ozelhat" : e === "internet" ? x.erisim === "internet" : x.erisim === e);
 // VIP envanterinden (vip_envanteri): hedef VIP mi, havuz üyesi mi
 const vipRozet = x => x.vipTur === "vip" ? `<span class="r vipR" title="${esc(x.vip ?? "")} — F5 sanal adresi, sunucu değil; Carbon Black'in boş olması beklenir">VIP</span>`
   : x.vipTur === "vip-port" ? `<span class="r vipR" title="${esc(x.vip ?? "")}">VIP · port envanterde yok</span>`
@@ -591,7 +609,7 @@ function servisVeri() {
   const sg = sonGun(), sinir = sg && g ? new Date(sg.getTime() - (g - 1) * 86400000) : null;
   let l = st.veri.servisler.filter(x =>
     (!sinir || (x.son && new Date(x.son) >= sinir)) && (!kay || (kay === "FW+CB" ? x.kaynak === "FW+CB" : kay === "FWVAR" ? (x.kaynak ?? "").includes("FW") : kay === "CBYALNIZ" ? yalnizCb(x) : (x.kaynak ?? "").includes(kay)))
-    && domUyar(x, kur) && (v => !v || (v === "vip" ? (x.vipTur ?? "").startsWith("vip") : v === "uye" ? x.vipTur === "uye" : !x.vipTur))($("#vipSuz").value) && dmzUyar(x) && nessusUyar(x) && (!$("#aiSuz").value || aiSinif(x) === $("#aiSuz").value) && riskUyar(x) && (!$("#yalnizYeni").checked || yeniMi(x)) && (!$("#ertYok").checked || !x.uygulama)
+    && domUyar(x, kur) && erisimUyar(x, $("#erisimSuz").value) && (v => !v || (v === "vip" ? (x.vipTur ?? "").startsWith("vip") : v === "uye" ? x.vipTur === "uye" : !x.vipTur))($("#vipSuz").value) && dmzUyar(x) && nessusUyar(x) && (!$("#aiSuz").value || aiSinif(x) === $("#aiSuz").value) && riskUyar(x) && (!$("#yalnizYeni").checked || yeniMi(x)) && (!$("#ertYok").checked || !x.uygulama)
     && (!q || [x.ip, `${x.ip}:${x.port}`, x.port, x.uygulama, x.ertSunucu, x.sunucu, x.segment, x.kurum, x.vip, x.kural, x.exe, x.disHedef, x.fwUygulama, riskliDom(x) ? x.domainSinif : dmzDisi(x) ? "dmz dışı" : dmzIc(x) ? "dmz" : "", ...aiExe(x).map(e => `${e.ne} ${e.kategori}`), ...(x.etiketler ?? [])]
       .some(v => String(v ?? "").toLocaleLowerCase("tr").includes(q))));
   const k = st.sira.k, y = st.sira.y;
@@ -616,7 +634,7 @@ function ciz() {
       <td class="small">${tarih(x.ilk)}${yeniMi(x) ? ` <span class="r yeni">yeni</span>` : ""}</td><td class="small">${tarih(x.son)}</td>
       <td class="num">${sonGunMu(x) ? fmt(x.sonOturum) : `<span class="muted">—</span>`}</td><td class="num">${sonGunMu(x) ? fmt(x.sonDisIp) : ""}</td>
       <td class="num">${x.sonEngel ? `<span class="err">${fmt(x.sonEngel)}</span>` : ""}</td>
-      <td>${spark(x.seri, x.engelSeri)}</td><td class="num">${fmt(x.toplam)}</td><td class="num">${fmt(x.gun)}</td><td>${kaynakR(x.kaynak)}</td>
+      <td>${spark(x.seri, x.engelSeri)}</td><td class="num">${fmt(x.toplam)}</td><td class="num">${fmt(x.gun)}</td><td>${kaynakR(x.kaynak)}${erisimR(x)}</td>
       <td class="small kir">${esc(x.kural ?? "")}${x.exe ? `<div class="mono muted">${esc(x.exe.split(" | ").map(e => e.split("\\").pop()).join(", "))}</div>` : ""}</td>${st.ai?.acik ? `<td class="kir">${aiHucre(x)}</td>` : ""}</tr>`);
     bos = st.veri.servisler.length ? "Süzgece uyan servis yok." : "Henüz internetten erişilen servis kaydı yok.";
   } else if (st.tab === "engel") {
@@ -733,6 +751,7 @@ async function ac(x, gun) {
       ${kv("Nessus DMZ", x.dmz === false ? `<span class="dmzd">⚠ DMZ asset'inde DEĞİL</span>${x.dmzNot ? " · " + esc(x.dmzNot) : ""}` : x.dmz ? "DMZ asset'inde" : `<span class="muted">bilinmiyor${st.veri.dmzHata ? " — " + esc(st.veri.dmzHata) : ""}</span>`)}
       ${kv("Domain", esc(x.kurum ?? ""))}${kv("Segment", esc([x.segment, x.vlan ? "VLAN " + x.vlan : ""].filter(Boolean).join(" · ")))}
       ${kv("İlk görülme", tarih(x.ilk))}${kv("Son görülme", tarih(x.son))}
+      ${x.erisim ? kv("Erişim türü", erisimPanel(x)) : ""}
       ${yalnizCb(x) ? kv("Doğrulama", `<span class="muted">⚠ <b>Doğrulanmamış</b> — yalnız Carbon Black'te görüldü; firewall'da dışarıdan bu servise izinli oturum yok. Zscaler (zsatunnel) yakalaması ya da DNS / UDP cevabı gibi yanlış "gelen" kayıt olabilir; firewall'un görmediği bir yol da olabilir. Alarm bandına ve AI risk taramasına girmez.</span>`) : ""}
       ${kv("Firewall ilk / son", x.fwIlk ? `${tarih(x.fwIlk)} → ${tarih(x.fwSon)}` : "")}${kv("Carbon Black ilk / son", x.cbIlk ? `${tarih(x.cbIlk)} → ${tarih(x.cbSon)}` : "")}
       ${kv("Toplam izinli oturum", `${fmt(x.toplam)} · ${fmt(x.gun)} günde`)}
@@ -782,10 +801,10 @@ async function ac(x, gun) {
     `<option value="${r.tarih.slice(0, 10)}" ${gun === r.tarih.slice(0, 10) ? "selected" : ""}>${gunAd(r.tarih)} · ${fmt(r.izinDisIp)} dış IP</option>`).join("")}</select>`;
   const tablo = gun && d.detay
     ? `<table><thead><tr><th>Dış IP</th><th>Kaynak</th><th>Oturum</th><th>İlk</th><th>Son</th></tr></thead><tbody>${d.detay.map(r =>
-        `<tr><td class="mono">${disLink(r.disIp, x)}</td><td>${kaynakR(r.kaynak)}</td><td class="num">${fmt(r.oturum)}</td><td class="small">${tarih(r.ilk)}</td><td class="small">${tarih(r.son)}</td></tr>`).join("")
+        `<tr><td class="mono">${disLink(r.disIp, x)}${zonR(r.zon)}</td><td>${kaynakR(r.kaynak)}</td><td class="num">${fmt(r.oturum)}</td><td class="small">${tarih(r.ilk)}</td><td class="small">${tarih(r.son)}</td></tr>`).join("")
         || `<tr><td colspan="5" class="empty">Bu gün için kaynak kaydı yok.</td></tr>`}</tbody></table>`
     : `<table><thead><tr><th>Dış IP</th><th>İlk görülme</th><th>Son görülme</th><th>Toplam oturum</th><th>Gün</th></tr></thead><tbody>${d.kaynak.map(r =>
-        `<tr><td class="mono">${disLink(r.disIp, x)}</td><td class="small">${tarih(r.ilk)}</td><td class="small">${tarih(r.son)}</td><td class="num">${fmt(r.toplam)}</td><td class="num">${fmt(r.gun)}</td></tr>`).join("")
+        `<tr><td class="mono">${disLink(r.disIp, x)}${zonR(r.zon)}</td><td class="small">${tarih(r.ilk)}</td><td class="small">${tarih(r.son)}</td><td class="num">${fmt(r.toplam)}</td><td class="num">${fmt(r.gun)}</td></tr>`).join("")
         || `<tr><td colspan="5" class="empty">Dış kaynak kaydı yok (yalnız engellenmiş ya da yalnız özet).</td></tr>`}</tbody></table>`;
   $("#dGovde").innerHTML = ust + `<div><h3>Günlük eğilim <span class="sub">mavi izinli · kırmızı engellenen (son 90 gün)</span></h3>${trend}</div>
     <div><div class="tools"><h3 style="margin:0">Dış kaynak IP'leri</h3><span class="sp"></span>${gunSec}</div>

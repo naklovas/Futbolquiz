@@ -1195,6 +1195,19 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   Etiket:YazmaSiteAdi (Yazma). Toplu ayrıca Yazma, FizikselDeger ayrıca Fiziksel ister. Auth:Enabled=false → hepsi açık. Açılışta tanımsız yetkiler WARN log'u.
   Kurulumda TÜM Yetki:* site adları (Yazma, Topoloji, Disari, Toplu, Tls, Fiziksel, FizikselDeger, Zafiyet, Erisim, Islev, Etiket, Eksik, Imza, Segment, DisErisim, Kripto,
   DisInceleme, Dislama, DisErisimKarar, WebConfig) girilmeli; IP / Uygulama sorgula yetkisiz çalışır.
+  KAYNAK ZONU / KARŞI KURUM (01.12.2026, kullanıcıyla canlı Splunk'ta: genel IP'li kaynak gelen zonlar `internet` (Internet / internet iki yazım, 8 FW),
+  `core-l3-sw` (çekirdek FW'nin varsayılan yolu core-l3 — ACCESS FW'den (kurumun internet çıkışı + karşı kurum hatları) geçen dış KURUM trafiği burada görünür; 598 IP'nin
+  yalnız 5'i internet zonunda da var), `zone_<ağ>_<maske>` (özel hatlar), `ipsec-…` (S2S VPN: ZK, Rusya, tedarikçiler); kullanıcı: "IPSEC geçenleri etiketleyelim"):
+  DisErisimServisi FW sorgusu `zad=src_zone`, `sz` = küçük harf + boşluk / tire / alt çizgi atılmış; `tur` = internet (`DisErisim:InternetZonlari` ["internet"] ya da zon boş)
+  | vpn (`VpnZonIcerir` ["ipsec"] içeriyor) | ozel (diğer). Servis başına `NetSon` / `KkSon` / `KkZon`, kaynak başına `Zon`; DF_DIS_ERISIM.NET_SON / KK_SON / KK_ZON / ZON_TARAMA,
+  _KAYNAK.ZON, _DETAY.ZON (sql/dis_erisim.sql sonundaki guarded ALTER'lar; kolonlar yoksa servis eski biçimde yazar + çalışma mesajında uyarı, `KolonSayisiAsync`).
+  DeltaFlow `ErisimHesapla`: CB-only → null; ZON_TARAMA null → internet + "zon bilgisi yok (eski kayıt)"; NET_SON → internet (KK de varsa not); yalnız KK → zonlarda ipsec
+  → "vpn" yoksa "ozelhat"; port 500 / 4500 ya da App-ID ike / ipsec* → "vpngw". `KarsiKurum(x)` (vpn / ozelhat / vpngw) → alarm bandına (`karsiKurum` JS) ve AI risk
+  adayına girmez (`DisErisim:RiskKarsiKurum`=true ile girer); kanıt kuralı 5 "Karşı kurum ≠ internet"; servis bağlamında "Erişim türü" satırı, genel bağlamda sayılar.
+  Zon kolonları ayrı SELECT (207 → sessiz). Arayüz: kaynak hücresinde rozet (S2S VPN / özel hat / VPN ağ geçidi, `.r.kk` / `.r.gw`), "Erişim" süzgeci (`#erisimSuz`: internet /
+  kk / vpn / ozelhat / vpngw), "karşı kurum" kartı, ilk kart "dışarıdan erişilen servis · N internet, M karşı kurum / VPN GW", panelde "Erişim türü" (`erisimPanel`), dış IP
+  satırlarında zon rozeti (`zonR`). Excel ERİŞİM TÜRÜ + KARŞI KURUM ZONU. Kılavuzda rozet ve yanlış alarm satırları. Sahte Splunk (internet / ipsec-zk / core-l3-sw + zone_ /
+  ipsec-esp-udp:4500) + docker DB ile uçtan uca: eski DB'de uyarı, ALTER sonrası doğru sınıflar; Playwright'ta rozet / süzgeç / panel / Excel.
   ALARM BANDI: segment grupları KAPALI açılır (kullanıcı: "alarmlarda segmentler açık geliyor, kapalı gelmeli" — en riskli ilk grup kendiliğinden açılıyordu; `alarmKapatti` kaldırıldı).
   Kullanıcı: betik "silinecek 0" verdi → sağlamlaştırıldı: @AG'deki sekme / CR / LF / bölünmez boşluk temizlenir (Excel'den yapıştırma), DIS_IP "::ffff:a.b.c.d" IPv4'e
   indirgenir; özette "listede okunan", "listedeki IP'lerden gelen _KAYNAK satırı", "görüldüğü servis" sayıları; 4) TEŞHİS: en çok sunucuya gelen ilk 60 dış IP (listede mi) —

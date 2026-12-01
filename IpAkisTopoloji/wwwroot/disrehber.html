@@ -43,7 +43,7 @@
   th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; }
   .r { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 6px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
-  .r.fw { color: var(--warn); border-color: var(--warn); } .r.cb { color: var(--in); border-color: var(--in); } .r.d { border-style: dashed; } .r.v { color: var(--yeni); border-color: var(--yeni); }
+  .r.fw { color: var(--warn); border-color: var(--warn); } .r.cb { color: var(--in); border-color: var(--in); } .r.d { border-style: dashed; } .r.v { color: var(--yeni); border-color: var(--yeni); } .r.kk { color: var(--yeni); border-color: var(--yeni); }
   .not { border-left: 3px solid var(--warn); padding: 4px 10px; background: var(--bg); }
   nav a { margin-right: 12px; font-size: 13px; }
   code { font-family: Consolas, ui-monospace, monospace; font-size: 12.5px; }
@@ -99,6 +99,11 @@
     <tr><td>DMZ / 🚨 CORE · TEST</td><td>Segmentin sınıfı (EPG adı &gt; domain &gt; IP aralığı). Core / test domaininde internetten erişim ciddi risktir.</td></tr>
     <tr><td>Nessus DMZ</td><td>Tenable'daki DMZ asset'inde olup olmadığı (bağımsız ikinci gösterge).</td></tr>
     <tr><td>KRİTİK / yüksek / orta / düşük</td><td>AI'ın risk değerlendirmesi (tahmin; gerekçesi ipucunda ve sağ panelde).</td></tr>
+    <tr><td><span class="r kk">S2S VPN</span> <span class="r kk">özel hat</span></td><td>Karşı kurum erişimi, <b>internet değil</b>. Firewall'a internet zonundan değil, bir kurumun VPN tünelinden
+      (zon adında "ipsec" geçer) ya da kiralık / özel hat zonundan (core-l3-sw, zone_…) giriyor. Listede görünür, alarm bandına ve AI risk taramasına girmez.
+      "Erişim" süzgeciyle ayrılır. Hangi zondan geldiği sağ panelde ve dış IP listesinde yazar.</td></tr>
+    <tr><td><span class="r kk">VPN ağ geçidi</span></td><td>UDP 500 / 4500 ya da IKE / IPsec: karşı kurumların VPN cihazlarının bağlandığı tünel ucu. İnternete açık olması gerekir;
+      asıl risk cihazın sürümü / yamasıdır. Alarm üretmez.</td></tr>
     <tr><td>✔ sorun yok · 🔎 inceleme durumu · <span class="r d">dışlandı</span></td><td>Bu kayıt için daha önce verilmiş karar (bkz. 5. ve 6. bölüm).</td></tr>
   </table>
 </section>
@@ -170,6 +175,8 @@
     <tr><th>Durum</th><th>İşaret</th><th>Ne yapılmalı</th></tr>
     <tr><td>Zscaler istemcisi (zsatunnel.exe)</td><td>Yalnız CB, süreç zsatunnel.exe, dış IP'ler Microsoft / Google / Akamai.</td><td>Gece servisi artık almıyor; eski kayıtlar tek seferlik betikle temizlenir.</td></tr>
     <tr><td>DNS cevabı (dns.exe)</td><td>Yalnız CB, port 53, dış IP'ler bilinen DNS sunucuları.</td><td>Doğrulanmamış; incelemede "Yanlış alarm".</td></tr>
+    <tr><td>Karşı kurum hattı (S2S VPN / kiralık hat)</td><td>Kaynak IP genel ama firewall'a internet zonundan değil, ipsec… / core-l3-sw / zone_… zonundan giriyor.</td>
+      <td>Gece servisi zonu kendiliğinden ayırır; rozetle işaretlenir, alarm üretmez. Zon bilgisi olmayan eski kayıtlar bir sonraki görüldüklerinde ayrılır.</td></tr>
     <tr><td>Genel IP'li ara cihaz (ör. Horizon UAG → VDI)</td><td>Çok sayıda sunucuya yalnız birkaç dış IP'den bağlantı.</td><td>Cihazın IP'leri gece servisinin <code>IcAglar</code> ayarına eklenir (sonraki geceler); <b>eski kayıtlar kendiliğinden gitmez</b>, <code>sql/dis_erisim_icag_temizlik.sql</code> ile bir kez silinir. Hemen gizlemek için VDI segmentlerini dışlayın (6. bölüm).</td></tr>
     <tr><td>İnternet taraması</td><td>Dış IP sayısı ≈ oturum sayısı, App-ID boş / "incomplete".</td><td>Kural açık ama servis cevap vermiyor olabilir: kuralın gerekliliği sorgulanır.</td></tr>
   </table>

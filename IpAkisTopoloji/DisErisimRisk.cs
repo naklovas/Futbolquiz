@@ -158,7 +158,9 @@ sealed partial class DisErisimService
         // Kullanıcı (30.11.2026): yalnız Carbon Black'te görülen (firewall'da izinli karşılığı olmayan) servisler DOĞRULANMAMIŞ — Zscaler (zsatunnel) yakalaması,
         // UDP / DNS cevabı gibi yanlış "gelen" kayıtları; AI risk taramasına girmez (DisErisim:RiskYalnizCb=true ile girer).
         bool yalnizCb = D.GetValue("RiskYalnizCb", false);
-        var adayX = l.Servisler.Where(x => x.Son >= sinir && x.Dislama == null && (yalnizCb || YalnizCb(x) == false)).ToList();   // dışlananlar (disdislama.html) sorulmaz
+        // karşı kurum (S2S VPN / özel hat) ve VPN ağ geçidi internet erişimi değildir → sorulmaz (DisErisim:RiskKarsiKurum=true ile sorulur)
+        bool karsiKurum = D.GetValue("RiskKarsiKurum", false);
+        var adayX = l.Servisler.Where(x => x.Son >= sinir && x.Dislama == null && (yalnizCb || YalnizCb(x) == false) && (karsiKurum || !KarsiKurum(x))).ToList();   // dışlananlar (disdislama.html) sorulmaz
         // SM talepleri (IP'nin rolüne göre özet) satıra ve imzaya girer: yeni talep açılınca satır yeniden değerlendirilir. DisErisim:SmKaniti=false ile kapanır.
         lock (_riskKilit) _riskIs.Mesaj = $"SM erişim talepleri okunuyor ({adayX.Select(x => x.Ip).Distinct().Count()} IP)";
         var sm = D.GetValue("SmKaniti", true) ? await SmTalepleriAsync(adayX.Select(x => x.Ip).ToList(), ct) : new();

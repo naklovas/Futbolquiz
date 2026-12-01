@@ -164,6 +164,10 @@ sealed partial class DisErisimService
          "'SM'de son 5 yılda talep bulunamadı' de, 'hiç talep yok / izinsiz açılmış' deme; firewall kuralının oluşturulma tarihini ve kural açıklamasını kontrol etmeyi öner."),
         ("Yalnız Carbon Black = doğrulanmamış",
          "Kaynağı yalnız Carbon Black olan (firewall'da izinli oturumu olmayan) kayıt DOĞRULANMAMIŞTIR; 'gerçek dışı' deme, 'firewall kanıtı yok, doğrulanmalı' de."),
+        ("Karşı kurum ≠ internet",
+         "Erişim türü 'karşı kurum · S2S VPN' (kaynak zonu adında ipsec geçen) ya da 'karşı kurum · özel hat' (core-l3-sw, zone_… gibi zonlar) olan erişim İNTERNETTEN DEĞİLDİR: " +
+         "tanımlı bir kurumun VPN tüneli ya da kiralık / özel hattıdır. 'İnternete açık' deme; erişimin o kuruma gerçekten gerekip gerekmediğini ve kapsamını (port, kaynak IP) sorgula. " +
+         "'VPN ağ geçidi' (UDP 500 / 4500, IKE / IPsec) internete açık olması GEREKEN tünel ucudur; risk yalnız cihazın sürümü / yamasıdır."),
     ];
     internal static string KanitKurallariMetin => "KANIT KURALLARI:\n" + string.Join("\n", KanitKurallari.Select(k => $"- {k.Ad}: {k.Metin}"));
 
@@ -212,6 +216,7 @@ sealed partial class DisErisimService
             sb.AppendLine("- HEDEF BİR VIP (F5 sanal adresi, VIP envanterinden): bir sunucu DEĞİL. Carbon Black verisinin boş olması BEKLENİR (VIP'te ajan olmaz); "
                 + "servisi çalıştıran sunucular yukarıdaki havuz üyeleridir, uygulama / sahip onların ERT kaydından ve havuz adından anlaşılır.");
         if (x.Etiketler is { Count: > 0 } et) sb.AppendLine($"- Etiketler: {string.Join(", ", et)}");
+        if (x.Erisim != null) sb.AppendLine($"- Erişim türü (firewall kaynak zonu): {ErisimMetin(x)}");
         sb.AppendLine($"- DMZ sınıfı: {SinifMetin(x.DomainSinif, x.DmzKaynak)} · EPG: {x.Epg ?? "-"} (Nessus DMZ asset'i eksik olabilir; bu sınıf esastır)");
         sb.AppendLine($"- Nessus DMZ asset'inde: {(x.Dmz == true ? "evet" : x.Dmz == false ? "HAYIR" : "bilinmiyor")}{(x.DmzNot != null ? " (" + x.DmzNot + ")" : "")}");
         foreach (var e in exeAi) sb.AppendLine($"- Exe ön yorumu ({e.Exe}): {e.Ne} · {e.Kategori} · olası yanlış alarm: {e.YanlisAlarm} · {e.Aciklama}");
@@ -282,15 +287,15 @@ sealed partial class DisErisimService
         sb.AppendLine($"Son taranan gün: {D2(l.SonGun)} · kayıt {D2(l.IlkGun)} gününden beri · Nessus DMZ asset'i: {l.DmzBilgi ?? "bilinmiyor (" + l.DmzHata + ")"}");
         sb.AppendLine($"{(secim == null ? "Tüm liste" : "Kullanıcının ekranda süzdüğü liste")}: {sv.Count} servis, {sv.Select(x => x.Ip).Distinct().Count()} IP · son günde erişilen {sv.Count(SonGun)} · " +
             $"DMZ dışı (EPG / domain / IP aralığı ve Nessus) {sv.Count(x => x.DomainSinif != "DMZ" && x.Dmz != true)} · CORE / TEST domaininde {sv.Count(RiskliDomain)} · ERT'de uygulaması yok {sv.Count(x => x.Uygulama == null)} · yalnız Carbon Black {sv.Count(x => x.Kaynak == "CB")} · " +
-            $"firewall'da izinli {sv.Count(x => (x.Kaynak ?? "").Contains("FW"))} · son gün yalnız engellenen (ayrı liste) {l.Engel.Count}");
+            $"firewall'da izinli {sv.Count(x => (x.Kaynak ?? "").Contains("FW"))} · karşı kurum (S2S VPN / özel hat, internet DEĞİL) {sv.Count(x => x.Erisim is "vpn" or "ozelhat")} · VPN ağ geçidi {sv.Count(x => x.Erisim == "vpngw")} · son gün yalnız engellenen (ayrı liste) {l.Engel.Count}");
         lock (_aiKilit)
             if (_exeAi.Count > 0)
                 sb.AppendLine("Exe ön yorumları (AI): " + string.Join(" | ", _exeAi.Values.Select(e => $"{e.Exe} = {e.Ne} ({e.YanlisAlarm switch { "evet" => "olası yanlış alarm", "hayır" => "gerçek servis", _ => "emin değil" }})")));
-        sb.AppendLine("Servisler (IP:port | kaynak | son gün izinli oturum / dış IP | son gün engellenen | toplam oturum, gün | ilk – son görülme | ERT uygulaması | segment · domain | VIP | DMZ / domain sınıfı | exe | firewall kuralı):");
+        sb.AppendLine("Servisler (IP:port | kaynak · erişim türü | son gün izinli oturum / dış IP | son gün engellenen | toplam oturum, gün | ilk – son görülme | ERT uygulaması | segment · domain | VIP | DMZ / domain sınıfı | exe | firewall kuralı):");
         int yazilan = 0;
         foreach (var x in sv.OrderByDescending(x => SonGun(x)).ThenBy(x => x.Dmz == false ? 0 : 1).ThenByDescending(x => x.SonOturum ?? 0))
         {
-            string satir = $"{x.Ip}:{x.Port} | {x.Kaynak} | {(SonGun(x) ? $"{x.SonOturum ?? 0} / {x.SonDisIp ?? 0}" : "son günde yok")} | {x.SonEngel ?? 0} | {x.Toplam}, {x.Gun} gün | " +
+            string satir = $"{x.Ip}:{x.Port} | {x.Kaynak}{(x.Erisim is { } er && er != "internet" ? " · " + ErisimMetin(x) : "")} | {(SonGun(x) ? $"{x.SonOturum ?? 0} / {x.SonDisIp ?? 0}" : "son günde yok")} | {x.SonEngel ?? 0} | {x.Toplam}, {x.Gun} gün | " +
                 $"{D2(x.Ilk)} – {D2(x.Son)} | {x.Uygulama ?? "ERT'de yok"} | {x.Segment ?? "-"} · {x.Kurum ?? "-"} | {x.Vip ?? "-"} | " +
                 $"{(x.DomainSinif == "DMZ" ? $"DMZ ({x.DmzKaynak})" : x.DomainSinif ?? (x.Dmz == true ? "DMZ (Nessus)" : "DMZ DIŞI"))} | {string.Join(", ", ExeAdlari(x.Exe)).IfBos("-")} | {(x.Kural is { Length: > 60 } k ? k[..60] + "…" : x.Kural ?? "-")}";
             // SM özeti yalnız önbellekte varsa (liste görüşmesinde her turda yüzlerce IP için SM sorgusu atılmaz; risk taraması önbelleği doldurur)
