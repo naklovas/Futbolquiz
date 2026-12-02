@@ -1230,6 +1230,11 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   "karşı kurum · özel hat" doğru etiketleniyor. ~45'i Palo Alto'da hiç yok: hepsi özel IP, giriş / çıkış rolü lan → lan, portlar 123 NTP, 514 syslog, 161/162 SNMP, 53, 88, 445, 2055 NetFlow, 8089 / 9997 Splunk → iç yönetim trafiği, karşı kurum değil. KÖR NOKTA YOK; FortiGate gece servisine eklenmedi.
   S2S VPN: `src_zone=*ipsec*` satırlarının TAMAMI ZI ACCESS FW'de (Palo Alto) — İŞTİRAK (ZI) tünelleri orada; çıkış ~%95 core-l3. BANKA (ZB) tünelleri ZB ACCESS
   (Check Point) üzerinde (kullanıcı) → Palo Alto'ya CORE FW'den core-l3-sw ile girer → raporda "S2S VPN" değil "özel hat" rozeti alır (ikisi de karşı kurum, alarm / AI aynı).
+  GİDEN (02.12.2026): banka tarafının ACCESS'i bir veri merkezinde Check Point, diğerinde Palo Alto. Check Point Internal → External, çok sayıda NAT (xlatesrc) adresiyle
+  → içeriden internete çıkış doğrulandı. `dest_zone=internet` Palo Alto'larda: ZI ACCESS (core-l3 ve segment zonları), banka ACCESS (Palo Alto olan), ZB / ZI HOSTING,
+  ZB TEST (DMZ / test sunucuları kendi firewall'larından doğrudan çıkar). DÜZELTME: Palo Alto'daki `Zone_<ağ>_<maske>` zonları çoğunlukla İÇ SUNUCU SEGMENTLERİ
+  (biri internete çok yüksek oturumla çıkıyor, büyük ihtimalle proxy) — kurum hattı değil; extranet karşılaştırmasındaki "zone_'da görünen kaynaklar" büyük ihtimalle
+  kendi sunucularımız. Servis genel IP'li kaynağı internet / ipsec dışı zonda görürse "özel hat" diyor; hangi zonlarda genel IP geldiğini gösteren doğrulama sorgusu verildi.
   AI RİSK ZAMAN AŞIMI (kullanıcı: her gece "HttpClient.Timeout of 180 seconds" ile tarama tümden HATA): `Sor` — zaman aşımı / HTTP hatası taramayı durdurmaz; paket cevapsızsa
   ikiye bölünüp yeniden sorulur (tek satıra kadar, `PaketSor`), core / test ayrıntılı isteği cevapsızsa kısa satırla bir kez daha; tek satırlık istekler art arda
   `DisErisim:RiskMaxArdisikHata`=3 kez cevapsızsa tarama durur (yazılanlar korunur). Mesajda "AI N istekte cevap vermedi, M paket bölündü". `Ai:TimeoutMinutes` artık ondalıklı.
