@@ -89,6 +89,57 @@ public class PhysicalDevicesController : Controller
                 .ToPagedResultAsync(page);
         }
 
+        // Ayri donanim bakim anlasmasi olmayan cihazlarda destek tarihleri
+        // kolonu "No contract" yaziyordu. Sahadan gelen itiraz hakliydi:
+        // kullanicinin bilmek istedigi sey, o cihaz icin GECERLI olan destek
+        // tarihleri ve onlar iliskilendirilmis lisansin uzerinde duruyor.
+        // Tarihleri lisanstan gosteriyoruz ama KAYNAGINI isaretliyoruz --
+        // isaretlemeden yazarsak kolon, olmayan bir donanim anlasmasi varmis
+        // gibi okunur.
+        //
+        // Eslesme lisans ADI uzerinden: cihazdaki License Info alani, o
+        // ulkenin lisans listesinden seciliyor. Ulke kosulu sorgunun ICINDE,
+        // baska ulkenin lisansi bu ekrana sizmasin.
+        var lisansAdlari = items.Items
+            .Where(d => d.NoSupportContract && !string.IsNullOrWhiteSpace(d.LicenceInfo))
+            .Select(d => d.LicenceInfo!)
+            .Distinct()
+            .ToList();
+
+        var lisansDestekTarihleri = new Dictionary<string, (DateTime? Baslangic, DateTime? Bitis)>(
+            StringComparer.OrdinalIgnoreCase);
+
+        if (lisansAdlari.Count > 0)
+        {
+            var lisanslar = await _db.Licenses
+                .Where(l => lisansAdlari.Contains(l.LicenseName)
+                         && (isAdmin || l.CountryId == scopedCountryId))
+                .Select(l => new { l.CountryId, l.LicenseName, l.SupportStartDate, l.SupportEndDate, l.ExpirationDate })
+                .ToListAsync();
+
+            foreach (var l in lisanslar)
+            {
+                // Destek bitisi girilmemisse lisansin kendi bitis tarihi.
+                // Suresiz lisanslarda ikisi de bos kalir; o zaman kolon
+                // "No contract" olarak kalmaya devam eder.
+                var bitis = l.SupportEndDate ?? l.ExpirationDate;
+                if (l.SupportStartDate is null && bitis is null) continue;
+
+                var anahtar = $"{l.CountryId}|{l.LicenseName}";
+
+                // Ayni ad birden fazla lisans kaydinda geciyorsa en gec bitis.
+                if (lisansDestekTarihleri.TryGetValue(anahtar, out var mevcut)
+                    && mevcut.Bitis is not null
+                    && (bitis is null || mevcut.Bitis >= bitis))
+                {
+                    continue;
+                }
+
+                lisansDestekTarihleri[anahtar] = (l.SupportStartDate, bitis);
+            }
+        }
+
+        ViewBag.LicenceSupportDates = lisansDestekTarihleri;
         ViewBag.Query = q;
         ViewBag.Countries = await _db.Countries.OrderBy(c => c.Name).ToListAsync();
         ViewBag.Categories = await _db.DeviceCategories.OrderBy(c => c.Name).ToListAsync();

@@ -10,6 +10,8 @@
     bool viewAll = ViewBag.ViewAll;
     bool requiresSelection = ViewBag.RequiresSelection;
     string? exportCountryId = viewAll ? "all" : selectedCountryId?.ToString();
+    var lisansDestekTarihleri = (Dictionary<string, (DateTime? Baslangic, DateTime? Bitis)>)
+        (ViewBag.LicenceSupportDates ?? new Dictionary<string, (DateTime? Baslangic, DateTime? Bitis)>());
 }
 
 <div class="flex items-center justify-between mb-6">
@@ -148,15 +150,42 @@ else
                         <td data-col="mgmtIp" class="px-4 py-3 text-slate-700 font-mono text-xs">@item.MgmtIp</td>
                         <td data-col="branch" class="px-4 py-3 text-slate-700">@item.Branch</td>
                         <td data-col="licenceInfo" class="px-4 py-3 text-slate-700">@item.LicenceInfo</td>
-                        <td data-col="supportStart" class="px-4 py-3 text-slate-700">@(item.StartOfSupportDate?.ToString("dd.MM.yyyy") ?? "-")</td>
-                        <td data-col="supportEnd" class="px-4 py-3 text-slate-700">
-                            @if (item.NoSupportContract)
+                        <td data-col="supportStart" class="px-4 py-3 text-slate-700">
+                            @if (!item.NoSupportContract)
                             {
-                                <span class="text-slate-500">No contract</span>
+                                @(item.StartOfSupportDate?.ToString("dd.MM.yyyy") ?? "-")
+                            }
+                            else if (!string.IsNullOrWhiteSpace(item.LicenceInfo)
+                                     && lisansDestekTarihleri.TryGetValue($"{item.CountryId}|{item.LicenceInfo}", out var lisansBas)
+                                     && lisansBas.Baslangic.HasValue)
+                            {
+                                <span>@lisansBas.Baslangic.Value.ToString("dd.MM.yyyy")</span>
+                                <span class="ml-1 inline-block bg-slate-100 text-slate-500 text-xs px-1.5 py-0.5 rounded-full"
+                                      title="No separate hardware contract -- this is the support start date of the licence &quot;@item.LicenceInfo&quot;.">(Licence)</span>
                             }
                             else
                             {
+                                <span class="text-slate-500">No contract</span>
+                            }
+                        </td>
+                        <td data-col="supportEnd" class="px-4 py-3 text-slate-700">
+                            @if (!item.NoSupportContract)
+                            {
                                 @(item.EndOfSupportDate?.ToString("dd.MM.yyyy") ?? "-")
+                            }
+                            else if (!string.IsNullOrWhiteSpace(item.LicenceInfo)
+                                     && lisansDestekTarihleri.TryGetValue($"{item.CountryId}|{item.LicenceInfo}", out var lisansBitis)
+                                     && lisansBitis.Bitis.HasValue)
+                            {
+                                @* Donanimin ayri anlasmasi yok, gecerli tarih lisansin uzerinde.
+                                   Rozet olmadan yazarsak kolon yanlis okunur. *@
+                                <span>@lisansBitis.Bitis.Value.ToString("dd.MM.yyyy")</span>
+                                <span class="ml-1 inline-block bg-slate-100 text-slate-500 text-xs px-1.5 py-0.5 rounded-full"
+                                      title="No separate hardware contract -- this is the support end date of the licence &quot;@item.LicenceInfo&quot;.">(Licence)</span>
+                            }
+                            else
+                            {
+                                <span class="text-slate-500">No contract</span>
                             }
                         </td>
                         <td data-col="endOfLife" class="px-4 py-3 text-slate-700">
