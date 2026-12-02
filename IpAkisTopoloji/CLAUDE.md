@@ -1227,7 +1227,7 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   (core-l3-sw) uğruyor mu — uğramıyorsa raporda kör nokta. Ekip için çizimli anlatım (repo dışı artifact) buna göre güncellendi.
   EXTRANET (FortiGate) SONUCU: logu `index=fw_fortinet sourcetype=fortigate_traffic` (alanlar devname, srcip, dstip, dstport, srcintf / dstintf, srcintfrole, action).
   En sık 200 extranet kaynağından ~155'i Palo Alto'da görünüyor: ~88 CORE FW'de core-l3-sw, ~67 zone_<ağ>_<maske> kurum zonlarında, internet zonunda 0 → hepsi raporda
-  "karşı kurum · özel hat" doğru etiketleniyor. ~45'i Palo Alto'da hiç yok (ya bizim sunucuların giden trafiği ya kör nokta) — FortiGate arayüz / hedef sorgusu bekleniyor.
+  "karşı kurum · özel hat" doğru etiketleniyor. ~45'i Palo Alto'da hiç yok: hepsi özel IP, giriş / çıkış rolü lan → lan, portlar 123 NTP, 514 syslog, 161/162 SNMP, 53, 88, 445, 2055 NetFlow, 8089 / 9997 Splunk → iç yönetim trafiği, karşı kurum değil. KÖR NOKTA YOK; FortiGate gece servisine eklenmedi.
   AI RİSK ZAMAN AŞIMI (kullanıcı: her gece "HttpClient.Timeout of 180 seconds" ile tarama tümden HATA): `Sor` — zaman aşımı / HTTP hatası taramayı durdurmaz; paket cevapsızsa
   ikiye bölünüp yeniden sorulur (tek satıra kadar, `PaketSor`), core / test ayrıntılı isteği cevapsızsa kısa satırla bir kez daha; tek satırlık istekler art arda
   `DisErisim:RiskMaxArdisikHata`=3 kez cevapsızsa tarama durur (yazılanlar korunur). Mesajda "AI N istekte cevap vermedi, M paket bölündü". `Ai:TimeoutMinutes` artık ondalıklı.
