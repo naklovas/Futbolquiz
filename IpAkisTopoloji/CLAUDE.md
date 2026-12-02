@@ -1225,6 +1225,9 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   genel IP; kabul ettiği kaynaklar içerideki Palo Alto'larda da görünüyor (müşteri yolu: İnternet → ZB ACCESS (Check Point) → HOSTING (Palo Alto) → DMZ) → dış erişim
   raporu Check Point'i OKUMUYOR (aynı oturum iki kez sayılırdı). EXTRANET (FortiGate, karşı kurum hatları) henüz incelenmedi: logu Splunk'ta mı, trafiği Palo Alto CORE'a
   (core-l3-sw) uğruyor mu — uğramıyorsa raporda kör nokta. Ekip için çizimli anlatım (repo dışı artifact) buna göre güncellendi.
+  EXTRANET (FortiGate) SONUCU: logu `index=fw_fortinet sourcetype=fortigate_traffic` (alanlar devname, srcip, dstip, dstport, srcintf / dstintf, srcintfrole, action).
+  En sık 200 extranet kaynağından ~155'i Palo Alto'da görünüyor: ~88 CORE FW'de core-l3-sw, ~67 zone_<ağ>_<maske> kurum zonlarında, internet zonunda 0 → hepsi raporda
+  "karşı kurum · özel hat" doğru etiketleniyor. ~45'i Palo Alto'da hiç yok (ya bizim sunucuların giden trafiği ya kör nokta) — FortiGate arayüz / hedef sorgusu bekleniyor.
   AI RİSK ZAMAN AŞIMI (kullanıcı: her gece "HttpClient.Timeout of 180 seconds" ile tarama tümden HATA): `Sor` — zaman aşımı / HTTP hatası taramayı durdurmaz; paket cevapsızsa
   ikiye bölünüp yeniden sorulur (tek satıra kadar, `PaketSor`), core / test ayrıntılı isteği cevapsızsa kısa satırla bir kez daha; tek satırlık istekler art arda
   `DisErisim:RiskMaxArdisikHata`=3 kez cevapsızsa tarama durur (yazılanlar korunur). Mesajda "AI N istekte cevap vermedi, M paket bölündü". `Ai:TimeoutMinutes` artık ondalıklı.
