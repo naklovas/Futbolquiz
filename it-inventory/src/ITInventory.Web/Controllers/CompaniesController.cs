@@ -1,4 +1,4 @@
-using ITInventory.Data;
+﻿using ITInventory.Data;
 using ITInventory.Data.Common;
 using ITInventory.Data.Entities;
 using ITInventory.Web.Common;
@@ -26,7 +26,7 @@ public class CompaniesController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? countryId, int page = 1)
+    public async Task<IActionResult> Index(string? countryId, string? q, int page = 1)
     {
         var isAdmin = User.IsAdministrator();
         var scopedCountryId = User.ScopedCountryId();
@@ -49,8 +49,23 @@ public class CompaniesController : Controller
             else if (selectedCountryId.HasValue)
                 query = query.Where(c => c.CountryId == selectedCountryId.Value);
 
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var ara = q.Trim();
+                query = query.Where(c =>
+                    EF.Functions.Like(c.Name, $"%{ara}%") ||
+                    (c.OtherTypeDescription != null && EF.Functions.Like(c.OtherTypeDescription, $"%{ara}%")) ||
+                    (c.OriginCountry != null && EF.Functions.Like(c.OriginCountry.Name, $"%{ara}%")) ||
+                    c.Contacts.Any(k =>
+                        (k.PersonName != null && EF.Functions.Like(k.PersonName, $"%{ara}%")) ||
+                        (k.Email != null && EF.Functions.Like(k.Email, $"%{ara}%")) ||
+                        (k.Phone != null && EF.Functions.Like(k.Phone, $"%{ara}%"))));
+            }
+
             items = await query.OrderBy(c => c.Country!.Name).ThenBy(c => c.Name).ToPagedResultAsync(page);
         }
+
+        ViewBag.Query = q;
 
         ViewBag.Countries = await _db.Countries.OrderBy(c => c.Name).ToListAsync();
         ViewBag.SelectedCountryId = selectedCountryId;

@@ -28,7 +28,7 @@ public class ServersController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? countryId, int page = 1)
+    public async Task<IActionResult> Index(string? countryId, string? q, int page = 1)
     {
         var isAdmin = User.IsAdministrator();
         var scopedCountryId = User.ScopedCountryId();
@@ -51,8 +51,26 @@ public class ServersController : Controller
             else if (selectedCountryId.HasValue)
                 query = query.Where(s => s.CountryId == selectedCountryId.Value);
 
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var ara = q.Trim();
+                query = query.Where(s =>
+                    (s.HostName != null && EF.Functions.Like(s.HostName, $"%{ara}%")) ||
+                    (s.OperatingSystem != null && EF.Functions.Like(s.OperatingSystem, $"%{ara}%")) ||
+                    (s.Brand != null && EF.Functions.Like(s.Brand, $"%{ara}%")) ||
+                    (s.Model != null && EF.Functions.Like(s.Model, $"%{ara}%")) ||
+                    (s.SerialNo != null && EF.Functions.Like(s.SerialNo, $"%{ara}%")) ||
+                    (s.VendorSupplier != null && EF.Functions.Like(s.VendorSupplier, $"%{ara}%")) ||
+                    (s.Branch != null && EF.Functions.Like(s.Branch, $"%{ara}%")) ||
+                    (s.Location != null && EF.Functions.Like(s.Location, $"%{ara}%")) ||
+                    (s.Notes != null && EF.Functions.Like(s.Notes, $"%{ara}%")) ||
+                    s.Endpoints.Any(e => e.IpAddress != null && EF.Functions.Like(e.IpAddress, $"%{ara}%")));
+            }
+
             items = await query.OrderBy(s => s.Country!.Name).ThenBy(s => s.HostName).ToPagedResultAsync(page);
         }
+
+        ViewBag.Query = q;
 
         ViewBag.Countries = await _db.Countries.OrderBy(c => c.Name).ToListAsync();
         ViewBag.SelectedCountryId = selectedCountryId;

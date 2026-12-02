@@ -43,12 +43,11 @@ else
                 }
             </select>
         </form>
-        @if (selectedCountry != null && Model.Any())
+        @if (selectedCountry != null && (Model.Any() || !string.IsNullOrWhiteSpace((string?)ViewBag.Query)))
         {
-            <div class="relative max-w-xs ml-auto">
-                <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
-                <input type="text" oninput="filterRows(this, 'pool-table')" placeholder="Search devices..."
-                       class="w-full pl-9 pr-3 py-2 text-sm rounded-md border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500" />
+            <div class="ml-auto">
+                @{ ViewData["SearchPlaceholder"] = "Search devices..."; }
+                @await Html.PartialAsync("_SearchBox", (string)(ViewBag.Query ?? ""))
             </div>
         }
     </div>

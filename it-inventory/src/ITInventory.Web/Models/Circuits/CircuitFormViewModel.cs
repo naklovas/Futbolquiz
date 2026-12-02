@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 
 namespace ITInventory.Web.Models.Circuits;
 
@@ -9,6 +9,10 @@ public class CircuitFormViewModel
     [Required(ErrorMessage = "Country is required.")]
     [Display(Name = "Country")]
     public int? CountryId { get; set; }
+
+    [StringLength(150)]
+    [Display(Name = "Circuit Name")]
+    public string? CircuitName { get; set; }
 
     [Required(ErrorMessage = "Circuit type is required.")]
     [StringLength(100)]
@@ -33,6 +37,10 @@ public class CircuitFormViewModel
     [StringLength(255)]
     [Display(Name = "Location")]
     public string? Location { get; set; }
+
+    [StringLength(255)]
+    [Display(Name = "Remote Site")]
+    public string? RemoteSite { get; set; }
 
     [Required(ErrorMessage = "Start date is required.")]
     [DataType(DataType.Date)]

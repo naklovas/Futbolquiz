@@ -1,4 +1,4 @@
-using ClosedXML.Excel;
+﻿using ClosedXML.Excel;
 using ITInventory.Data;
 using ITInventory.Data.Common;
 using ITInventory.Data.Entities;
@@ -28,7 +28,7 @@ public class ApplicationsController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? countryId, int page = 1)
+    public async Task<IActionResult> Index(string? countryId, string? q, int page = 1)
     {
         var isAdmin = User.IsAdministrator();
         var scopedCountryId = User.ScopedCountryId();
@@ -55,8 +55,21 @@ public class ApplicationsController : Controller
             else if (selectedCountryId.HasValue)
                 query = query.Where(a => a.CountryId == selectedCountryId.Value);
 
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var ara = q.Trim();
+                query = query.Where(a =>
+                    EF.Functions.Like(a.Name, $"%{ara}%") ||
+                    (a.Url != null && EF.Functions.Like(a.Url, $"%{ara}%")) ||
+                    (a.Notes != null && EF.Functions.Like(a.Notes, $"%{ara}%")) ||
+                    (a.Company != null && EF.Functions.Like(a.Company.Name, $"%{ara}%")) ||
+                    (a.License != null && EF.Functions.Like(a.License.LicenseName, $"%{ara}%")));
+            }
+
             items = await query.OrderBy(a => a.Country!.Name).ThenBy(a => a.Name).ToPagedResultAsync(page);
         }
+
+        ViewBag.Query = q;
 
         ViewBag.Countries = await _db.Countries.OrderBy(c => c.Name).ToListAsync();
         ViewBag.SelectedCountryId = selectedCountryId;

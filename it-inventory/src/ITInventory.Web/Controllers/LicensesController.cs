@@ -27,7 +27,7 @@ public class LicensesController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? countryId, int page = 1)
+    public async Task<IActionResult> Index(string? countryId, string? q, int page = 1)
     {
         var isAdmin = User.IsAdministrator();
         var scopedCountryId = User.ScopedCountryId();
@@ -50,8 +50,22 @@ public class LicensesController : Controller
             else if (selectedCountryId.HasValue)
                 query = query.Where(l => l.CountryId == selectedCountryId.Value);
 
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var ara = q.Trim();
+                query = query.Where(l =>
+                    EF.Functions.Like(l.LicenseName, $"%{ara}%") ||
+                    (l.VendorSupplier != null && EF.Functions.Like(l.VendorSupplier, $"%{ara}%")) ||
+                    (l.Branch != null && EF.Functions.Like(l.Branch, $"%{ara}%")) ||
+                    (l.Location != null && EF.Functions.Like(l.Location, $"%{ara}%")) ||
+                    (l.Notes != null && EF.Functions.Like(l.Notes, $"%{ara}%")) ||
+                    (l.Company != null && EF.Functions.Like(l.Company.Name, $"%{ara}%")));
+            }
+
             items = await query.OrderBy(l => l.Country!.Name).ThenBy(l => l.LicenseName).ToPagedResultAsync(page);
         }
+
+        ViewBag.Query = q;
 
         ViewBag.Countries = await _db.Countries.OrderBy(c => c.Name).ToListAsync();
         ViewBag.SelectedCountryId = selectedCountryId;

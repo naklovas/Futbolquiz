@@ -1,4 +1,4 @@
-using ITInventory.Data;
+﻿using ITInventory.Data;
 using ITInventory.Web.Common;
 using ITInventory.Web.Models;
 using ITInventory.Web.Services;
@@ -21,7 +21,7 @@ public class DevicePoolController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? country, int? categoryId, int page = 1)
+    public async Task<IActionResult> Index(string? country, int? categoryId, string? q, int page = 1)
     {
         var isAdmin = User.IsAdministrator();
         var scopedRepository = User.ScopedRepositoryName();
@@ -46,6 +46,7 @@ public class DevicePoolController : Controller
 
         ViewBag.SelectedCountry = effectiveCountry;
         ViewBag.SelectedCategoryId = categoryId;
+        ViewBag.Query = q;
         ViewBag.IsAdmin = isAdmin;
         ViewBag.CanEdit = _currentUser.CanEdit;
 
@@ -62,6 +63,22 @@ public class DevicePoolController : Controller
             .Where(c => c.Name == effectiveCountry)
             .Select(c => (int?)c.Id)
             .FirstOrDefaultAsync();
+
+        // Arama burada bellekte: havuz listesi SQL tablosundan degil, tarama
+        // satirlarindan uretilmis bir DTO listesi. Sayfalamadan ONCE suzuluyor,
+        // yoksa arama yine yalnizca acik sayfaya bakmis olurdu.
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var ara = q.Trim();
+            bool Icerir(string? deger) =>
+                deger != null && deger.Contains(ara, StringComparison.OrdinalIgnoreCase);
+
+            devices = devices
+                .Where(d => Icerir(d.IpAddress) || Icerir(d.DnsName) || Icerir(d.NetbiosName)
+                         || Icerir(d.MacAddress) || Icerir(d.OperatingSystem)
+                         || Icerir(d.DeviceProfile) || Icerir(d.CategoryName))
+                .ToList();
+        }
 
         const int pageSize = PaginationExtensions.DefaultPageSize;
         if (page < 1) page = 1;

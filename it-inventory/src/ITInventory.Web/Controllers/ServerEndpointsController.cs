@@ -1,4 +1,4 @@
-using ITInventory.Data;
+﻿using ITInventory.Data;
 using ITInventory.Data.Entities;
 using ITInventory.Web.Common;
 using ITInventory.Web.Models;
@@ -25,7 +25,7 @@ public class ServerEndpointsController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? countryId, int page = 1)
+    public async Task<IActionResult> Index(string? countryId, string? q, int page = 1)
     {
         var isAdmin = User.IsAdministrator();
         var scopedCountryId = User.ScopedCountryId();
@@ -51,8 +51,19 @@ public class ServerEndpointsController : Controller
             else if (selectedCountryId.HasValue)
                 query = query.Where(e => e.Server!.CountryId == selectedCountryId.Value);
 
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var ara = q.Trim();
+                query = query.Where(e =>
+                    (e.IpAddress != null && EF.Functions.Like(e.IpAddress, $"%{ara}%")) ||
+                    (e.Notes != null && EF.Functions.Like(e.Notes, $"%{ara}%")) ||
+                    (e.Server != null && EF.Functions.Like(e.Server.HostName, $"%{ara}%")));
+            }
+
             items = await query.OrderBy(e => e.Server!.Country!.Name).ThenBy(e => e.Server!.HostName).ToPagedResultAsync(page);
         }
+
+        ViewBag.Query = q;
 
         ViewBag.Countries = await _db.Countries.OrderBy(c => c.Name).ToListAsync();
         ViewBag.SelectedCountryId = selectedCountryId;

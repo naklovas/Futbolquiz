@@ -28,7 +28,7 @@ public class PhysicalDevicesController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? countryId, int? categoryId, int page = 1)
+    public async Task<IActionResult> Index(string? countryId, int? categoryId, string? q, int page = 1)
     {
         var isAdmin = User.IsAdministrator();
         var scopedCountryId = User.ScopedCountryId();
@@ -59,11 +59,37 @@ public class PhysicalDevicesController : Controller
             if (categoryId.HasValue)
                 query = query.Where(d => d.CategoryId == categoryId.Value);
 
+            // Arama sunucuda: kullanici 2. sayfadaki cihazi da bulabilsin.
+            // Taranan alanlar listede gorunenler; ek IP adresleri de dahil,
+            // cunku firewall'u ikinci bacagindan arayan olacaktir.
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var ara = q.Trim();
+                query = query.Where(d =>
+                    EF.Functions.Like(d.DeviceName, $"%{ara}%") ||
+                    (d.Brand != null && EF.Functions.Like(d.Brand, $"%{ara}%")) ||
+                    (d.Model != null && EF.Functions.Like(d.Model, $"%{ara}%")) ||
+                    (d.SerialNo != null && EF.Functions.Like(d.SerialNo, $"%{ara}%")) ||
+                    (d.SoftwareVersion != null && EF.Functions.Like(d.SoftwareVersion, $"%{ara}%")) ||
+                    (d.IpAddress != null && EF.Functions.Like(d.IpAddress, $"%{ara}%")) ||
+                    (d.MgmtIp != null && EF.Functions.Like(d.MgmtIp, $"%{ara}%")) ||
+                    (d.Branch != null && EF.Functions.Like(d.Branch, $"%{ara}%")) ||
+                    (d.Location != null && EF.Functions.Like(d.Location, $"%{ara}%")) ||
+                    (d.VendorSupplier != null && EF.Functions.Like(d.VendorSupplier, $"%{ara}%")) ||
+                    (d.LicenceInfo != null && EF.Functions.Like(d.LicenceInfo, $"%{ara}%")) ||
+                    (d.Notes != null && EF.Functions.Like(d.Notes, $"%{ara}%")) ||
+                    (d.Category != null && EF.Functions.Like(d.Category.Name, $"%{ara}%")) ||
+                    d.AdditionalIpAddresses.Any(a =>
+                        EF.Functions.Like(a.IpAddress, $"%{ara}%") ||
+                        (a.Label != null && EF.Functions.Like(a.Label, $"%{ara}%"))));
+            }
+
             items = await query
                 .OrderBy(d => d.Country!.Name).ThenBy(d => d.DeviceName)
                 .ToPagedResultAsync(page);
         }
 
+        ViewBag.Query = q;
         ViewBag.Countries = await _db.Countries.OrderBy(c => c.Name).ToListAsync();
         ViewBag.Categories = await _db.DeviceCategories.OrderBy(c => c.Name).ToListAsync();
         ViewBag.SelectedCountryId = selectedCountryId;

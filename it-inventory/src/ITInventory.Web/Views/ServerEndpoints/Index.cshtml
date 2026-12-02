@@ -1,4 +1,4 @@
-@model ITInventory.Web.Models.PagedResult<ITInventory.Data.Entities.ServerEndpoint>
+﻿@model ITInventory.Web.Models.PagedResult<ITInventory.Data.Entities.ServerEndpoint>
 @{
     ViewData["Title"] = "Server Endpoints";
     var countries = (List<ITInventory.Data.Entities.Country>)ViewBag.Countries;
@@ -48,11 +48,8 @@
         </form>
     }
     <div class="flex items-center gap-2 ml-auto">
-        <div class="relative max-w-xs">
-            <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
-            <input type="text" oninput="filterRows(this, 'server-endpoints-table')" placeholder="Search endpoints..."
-                   class="w-full pl-9 pr-3 py-2 text-sm rounded-md border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500" />
-        </div>
+        @{ ViewData["SearchPlaceholder"] = "Search endpoints..."; }
+        @await Html.PartialAsync("_SearchBox", (string)(ViewBag.Query ?? ""))
         @await Html.PartialAsync("_ColumnChooserButton", "server-endpoints-table")
     </div>
 </div>

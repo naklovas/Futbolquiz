@@ -21,6 +21,18 @@
         @if (Model.TotalPages > 1)
         {
             <div class="flex items-center gap-1">
+                @* Ilk/Son: 40 sayfalik bir listede son kayda ulasmak icin 39 kez
+                   ileri tiklamak gerekiyordu. *@
+                @if (Model.HasPrevious)
+                {
+                    <a href="@PageUrl(1)" onclick="showLoadingOverlay()" title="First page" class="px-3 py-1.5 rounded-md border border-slate-300 hover:bg-slate-50 text-slate-700">
+                        <i class="fa-solid fa-angles-left"></i>
+                    </a>
+                }
+                else
+                {
+                    <span class="px-3 py-1.5 rounded-md border border-slate-200 text-slate-300"><i class="fa-solid fa-angles-left"></i></span>
+                }
                 @if (Model.HasPrevious)
                 {
                     <a href="@PageUrl(Model.PageNumber - 1)" onclick="showLoadingOverlay()" class="px-3 py-1.5 rounded-md border border-slate-300 hover:bg-slate-50 text-slate-700">
@@ -41,6 +53,16 @@
                 else
                 {
                     <span class="px-3 py-1.5 rounded-md border border-slate-200 text-slate-300"><i class="fa-solid fa-chevron-right"></i></span>
+                }
+                @if (Model.HasNext)
+                {
+                    <a href="@PageUrl(Model.TotalPages)" onclick="showLoadingOverlay()" title="Last page" class="px-3 py-1.5 rounded-md border border-slate-300 hover:bg-slate-50 text-slate-700">
+                        <i class="fa-solid fa-angles-right"></i>
+                    </a>
+                }
+                else
+                {
+                    <span class="px-3 py-1.5 rounded-md border border-slate-200 text-slate-300"><i class="fa-solid fa-angles-right"></i></span>
                 }
             </div>
         }
