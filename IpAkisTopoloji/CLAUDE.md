@@ -1218,11 +1218,13 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   \"sorun yok\" dendi", "… dışlandı", "İnceleme durumu değiştirildi (Açık → …)" + "X tarafından" / "otomatik (…)"; `kimAd`: boş / "?" = "bilinmeyen kullanıcı"). Sağ panel
   "📜 Bu servisle ilgili ne yapıldı" tablo yerine cümle listesi (`.neYapildi`), yalnız servis / sunucu / segment kayıtları (hedef "tum" — Excel, AI risk taraması — gösterilmez);
   inceleme satırında "incelemeye X tarafından taşındı · tarih · son işlem: Y", sorun yok satırında "X tarafından"; İşlem geçmişi sekmesinin İşlem kolonu da cümle.
-  EXTRANET FW = CHECK POINT (02.12.2026, kullanıcıyla Splunk'ta): `index=fw_paloalto`'da yalnız Palo Alto'lar (ZB / ZI × HOSTING, ACCESS, TEST, CORE). Extranet FW
-  Check Point, logu `index=checkpoint sourcetype=cp_log` (alanlar: src, dst, service = port, s_port, proto, action Accept / Drop / Reject / Decrypt, rule_name, inzone / outzone
-  yalnız Internal / External, ifname (bond3 = dış bacak, Mgmt = yönetim), ifdir, origin = gateway IP'si (iki cihazlı küme), xlatedst / xlatedport, conn_direction). Dış bacakta
-  günde ~139 bin farklı genel IP → kurum hattı değil, internetin İLK KATMANI; kabul ettiği kaynakların tamamı içerideki Palo Alto'larda da görünüyor → dış erişim raporu
-  Check Point'i OKUMUYOR (aynı oturum iki kez sayılırdı; Palo Alto'ya uğramayan trafik görülürse eklenir). Ekip için çizimli anlatım (repo dışı artifact) buna göre güncellendi.
+  CHECK POINT = ZB ACCESS FW (02.12.2026, kullanıcıyla Splunk'ta; kullanıcı önce "Extranet" sandı, düzeltti: EXTRANET'LER FORTIGATE, ZB ACCESS CHECK POINT):
+  `index=fw_paloalto`'da yalnız Palo Alto'lar (ZB / ZI HOSTING, TEST, CORE + ZI ACCESS; EVM ZB ACCESS yok çünkü Check Point). Check Point logu `index=checkpoint
+  sourcetype=cp_log` (alanlar: src, dst, service = port, s_port, proto, action Accept / Drop / Reject / Decrypt, rule_name, inzone / outzone yalnız Internal / External,
+  ifname (bond3 = dış bacak, Mgmt = yönetim), ifdir, origin = gateway IP'si (iki cihazlı küme), xlatedst / xlatedport, conn_direction). Dış bacakta günde ~139 bin farklı
+  genel IP; kabul ettiği kaynaklar içerideki Palo Alto'larda da görünüyor (müşteri yolu: İnternet → ZB ACCESS (Check Point) → HOSTING (Palo Alto) → DMZ) → dış erişim
+  raporu Check Point'i OKUMUYOR (aynı oturum iki kez sayılırdı). EXTRANET (FortiGate, karşı kurum hatları) henüz incelenmedi: logu Splunk'ta mı, trafiği Palo Alto CORE'a
+  (core-l3-sw) uğruyor mu — uğramıyorsa raporda kör nokta. Ekip için çizimli anlatım (repo dışı artifact) buna göre güncellendi.
   AI RİSK ZAMAN AŞIMI (kullanıcı: her gece "HttpClient.Timeout of 180 seconds" ile tarama tümden HATA): `Sor` — zaman aşımı / HTTP hatası taramayı durdurmaz; paket cevapsızsa
   ikiye bölünüp yeniden sorulur (tek satıra kadar, `PaketSor`), core / test ayrıntılı isteği cevapsızsa kısa satırla bir kez daha; tek satırlık istekler art arda
   `DisErisim:RiskMaxArdisikHata`=3 kez cevapsızsa tarama durur (yazılanlar korunur). Mesajda "AI N istekte cevap vermedi, M paket bölündü". `Ai:TimeoutMinutes` artık ondalıklı.
