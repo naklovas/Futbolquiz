@@ -169,6 +169,7 @@
   .smT { margin: 4px 0 8px; } .smT td { white-space: normal !important; vertical-align: top; }
   details summary { cursor: pointer; font-size: 13px; }
   [hidden] { display: none !important; }
+  .neYapildi { margin: 6px 0; padding-left: 18px; } .neYapildi li { margin-bottom: 5px; line-height: 1.45; }
 </style>
 </head>
 <body>
@@ -276,7 +277,11 @@ function fwSecenek() {
   el.innerHTML = `<option value="">Firewall: hepsi</option>` + [...say].sort((a, b) => a[0].localeCompare(b[0], "tr")).map(([f, n]) => `<option value="${esc(f)}">${esc(f)} (${fmt(n)})</option>`).join("")
     + (bos ? `<option value="-">(firewall bilgisi yok · ${fmt(bos)})</option>` : "");
   el.value = [...el.options].some(o => o.value === once) ? once : "";
-  el.hidden = say.size === 0;   // hiçbir kayıtta cihaz yoksa (servis henüz yeni sürümle çalışmadı) kutu gizli
+  // hiçbir kayıtta cihaz yoksa (gece servisi henüz yeni sürümle çalışmadı / FW_CIHAZ kolonu yok) kutu pasif ve nedenini söyler
+  el.disabled = say.size === 0;
+  if (!say.size) el.innerHTML = `<option value="">Firewall: henüz bilgi yok</option>`;
+  el.title = say.size ? "İzinli oturumların görüldüğü firewall (Palo Alto cihaz adı). \"firewall bilgisi yok\" = eski kayıt ya da yalnız Carbon Black."
+    : "Firewall bilgisi gece servisi (DisErisimServisi) yeni sürümle çalıştıkça dolar; sql/dis_erisim.sql sonundaki FW_CIHAZ kolonu eklenmiş olmalı.";
 }
 const fwUyar = (x, v) => !v || (v === "-" ? !fwListe(x).length : fwListe(x).includes(v));
 async function yukle() {
@@ -305,13 +310,26 @@ $("#dislamaGoster").addEventListener("change", () => dislamaUygula());
 const ISLEM_AD = { "inceleme-tasi": "🔎 incelemeye taşıdı", "inceleme-durum": "🔎 inceleme durumu", "inceleme-not": "🔎 inceleme notu", "inceleme-gorusme": "🔎 AI görüşmesini kaydetti",
   "sorunyok-ekle": "✔ sorun yok dedi", "sorunyok-kaldir": "↩ sorun yok'u geri aldı", "dislama-ekle": "🚫 dışladı", "dislama-kaldir": "↩ dışlamayı geri aldı",
   "risk-baslat": "🤖 AI risk taraması başlattı", "risk-bitti": "🤖 AI risk taraması bitti", "excel": "📊 Excel indirdi", "gece": "🌙 gece taraması" };
+// "Ne yapıldı" cümlesi (kullanıcı: "servis incelemeye taşındı, şu kişi tarafından" gibi)
+const kimAd = k => !k || k === "?" ? "bilinmeyen kullanıcı" : k.replace(/ · \?$/, "");
+function islemCumle(x) {
+  const h = x.hedef ?? "", tur = h.startsWith("segment:") ? `"${h.slice(8)}" segmenti` : h.startsWith("sunucu:") ? `${h.slice(7)} sunucusu` : h.startsWith("ip:") ? `${h.slice(3)}` : "servis";
+  const c = {
+    "inceleme-tasi": "Servis incelemeye taşındı", "inceleme-durum": `İnceleme durumu değiştirildi${x.detay ? ` (${x.detay})` : ""}`, "inceleme-not": "İncelemeye not eklendi",
+    "inceleme-gorusme": "AI görüşmesi incelemeye kaydedildi", "sorunyok-ekle": `${tur[0].toLocaleUpperCase("tr") + tur.slice(1)} için "sorun yok" dendi`,
+    "sorunyok-kaldir": `"Sorun yok" kararı geri alındı`, "dislama-ekle": `${tur[0].toLocaleUpperCase("tr") + tur.slice(1)} dışlandı`, "dislama-kaldir": `${tur[0].toLocaleUpperCase("tr") + tur.slice(1)} için dışlama geri alındı`,
+    "risk-baslat": "AI risk taraması başlatıldı", "risk-bitti": "AI risk taraması bitti", "excel": "Excel indirildi", "gece": "Gece taraması yapıldı"
+  }[x.islem] ?? x.islem;
+  const oto = /^(otomatik|servis|DisErisimServisi)/i.test(x.kullanici ?? "");
+  return { cumle: c, kim: oto ? `otomatik (${x.kullanici})` : `${kimAd(x.kullanici)} tarafından` };
+}
 const hedefAd = h => !h ? "" : h === "tum" ? "tüm liste" : h.replace(/^segment:/, "segment ").replace(/^sunucu:/, "sunucu ").replace(/^ip:/, "IP ");
 function islemSatirlari(l, gece) {
   const g = gece ? (st.veri?.calismalar ?? []).map(c => ({ tarih: c.baslangic, kullanici: c.makine ? `servis (${c.makine})` : "DisErisimServisi", islem: "gece",
     hedef: "tum", detay: `${gunAd(c.aralikBas)} günü · ${esc(c.durum)}${c.bitis ? ` · ${tarih(c.baslangic)} → ${tarih(c.bitis)}` : ""}${c.servis != null ? ` · ${fmt(c.servis)} servis, ${fmt(c.yeni)} yeni` : ""}` })) : [];
   return [...l, ...g].sort((a, b) => new Date(b.tarih) - new Date(a.tarih));
 }
-const islemTr = (x, servisLink) => `<tr><td class="small">${tarih(x.tarih)}</td><td class="small">${esc(x.kullanici ?? "")}</td><td>${ISLEM_AD[x.islem] ?? esc(x.islem)}</td>
+const islemTr = (x, servisLink) => `<tr><td class="small">${tarih(x.tarih)}</td><td class="small">${esc(x.kullanici ?? "")}</td><td>${esc(islemCumle(x).cumle)}</td>
   <td class="mono small">${servisLink && /^\d+\.\d+\.\d+\.\d+:\d+$/.test(x.hedef ?? "") ? `<a href="#" data-acsrv="${esc(x.hedef)}">${esc(x.hedef)}</a>` : esc(hedefAd(x.hedef))}</td>
   <td class="small">${x.islem === "gece" ? x.detay : esc(x.detay ?? "")}</td></tr>`;
 async function islemYukle() {
@@ -734,9 +752,11 @@ $("#disipQ").addEventListener("keydown", e => { if (e.key === "Enter") disipAra(
 // Sağ panelde VIP'in havuz üyeleri (VIP satırı) ya da sunucunun üyesi olduğu VIP'ler (üye satırı); listede de olanlara tıklayınca o servis açılır
 function islemPanelHtml(d) {
   if (!d) return `<div class="sub"><span class="spinner"></span> İşlem geçmişi yükleniyor…</div>`;
-  const l = (d.satirlar ?? []).filter(s => s.islem !== "risk-baslat");
-  return `<details ${l.length ? "open" : ""}><summary><b>📜 Bu servisin geçmişi</b> <span class="sub">${d.hata ? esc(d.hata) : `${fmt(l.length)} işlem · kim ne yaptı (sunucu / segment işlemleri ve AI risk taramaları dahil)`}</span></summary>
-    ${l.length ? `<table class="vipT"><thead><tr><th>Zaman</th><th>Kim</th><th>İşlem</th><th>Hedef</th><th>Ayrıntı</th></tr></thead><tbody>${l.slice(0, 50).map(x => islemTr(x, false)).join("")}</tbody></table>` : `<div class="sub">Bu servis için kayıtlı işlem yok.</div>`}</details>`;
+  // yalnız bu servise / sunucusuna / segmentine yapılanlar (tüm listeye ait Excel ve AI risk taraması kayıtları burada gösterilmez)
+  const l = (d.satirlar ?? []).filter(s => s.hedef !== "tum");
+  return `<details ${l.length ? "open" : ""}><summary><b>📜 Bu servisle ilgili ne yapıldı</b> <span class="sub">${d.hata ? esc(d.hata) : `${fmt(l.length)} işlem · servis, sunucusu ve segmenti için kim ne yaptı`}</span></summary>
+    ${l.length ? `<ul class="neYapildi">${l.slice(0, 50).map(x => { const c = islemCumle(x);
+      return `<li><b>${esc(c.cumle)}</b> — ${esc(c.kim)} <span class="sub">· ${tarih(x.tarih)}</span>${x.islem !== "inceleme-durum" && x.detay ? `<div class="small muted">${x.islem === "gece" ? x.detay : esc(x.detay)}</div>` : ""}</li>`; }).join("")}</ul>` : `<div class="sub">Bu servis için kayıtlı işlem yok.</div>`}</details>`;
 }
 function vipTablo(x) {
   const l = x.vipUyeDetay ?? []; if (!l.length) return "";
@@ -782,11 +802,12 @@ async function ac(x, gun) {
     <div id="dSm">${smHtml(st.smOnbellek?.[`${x.ip}:${x.port}`], x.port)}</div>
     ${riskOf(x) ? `<div class="kv">${kv("AI risk", `${riskRozet(riskOf(x))} ${esc(riskOf(x).gerekce ?? "")}${riskOf(x).oneri ? `<div class="small"><b>Öneri:</b> ${esc(riskOf(x).oneri)}</div>` : ""}`)}</div>` : ""}
     <div class="tools">${incOf(x) ? `<a href="disinceleme.html?id=${incOf(x).id}" target="_blank" rel="noopener">🔎 İncelemede · ${esc(incOf(x).durum)} ↗</a>
+        <span class="sub">incelemeye ${esc(kimAd(incOf(x).ekleyen))} tarafından taşındı · ${tarih(incOf(x).ekleme)}${incOf(x).guncelleyen && incOf(x).guncelleme ? ` · son işlem: ${esc(incOf(x).guncelleyen)}, ${tarih(incOf(x).guncelleme)}` : ""}</span>
         <button type="button" data-tasi="${esc(x.ip)}:${x.port}" title="Not ve bu servisle yapılan AI görüşmesi incelemeye eklenir">+ incelemeye ekle</button>`
       : `<button type="button" class="primary" data-tasi="${esc(x.ip)}:${x.port}" title="Servis bilgileri, AI risk / exe yorumu, not ve bu servisle yapılan AI görüşmesi inceleme ekranına taşınır">🔎 İncelemeye taşı</button>`}
       <span class="sp"></span><a class="small" href="./?ip=${encodeURIComponent(x.ip)}" target="_blank" rel="noopener">IP topolojisini aç ↗</a></div>
     <div class="tools">${onayOf(x) ? `<span class="okR">✔ ${onayOf(x).tur === "segment" ? "Segmentte" : "Sunucuda"} sorun yok denmiş</span>
-        <span class="sub">${esc(onayOf(x).kullanici ?? "")} · ${tarih(onayOf(x).tarih)}${onayOf(x).not ? " · " + esc(onayOf(x).not) : ""}</span>
+        <span class="sub">${esc(kimAd(onayOf(x).kullanici))} tarafından · ${tarih(onayOf(x).tarih)}${onayOf(x).not ? " · " + esc(onayOf(x).not) : ""}</span>
         <button type="button" data-onay-kaldir="${onayOf(x).id}">geri al</button>`
       : `<button type="button" class="okBtn" data-onay="sunucu" data-anahtar="${esc(x.ip)}">✔ Bu sunucuda sorun yok</button>
         ${x.segment ? `<button type="button" class="okBtn" data-onay="segment" data-anahtar="${esc(x.segment)}">✔ Bu segmentte (${esc(x.segment)}) sorun yok</button>` : ""}

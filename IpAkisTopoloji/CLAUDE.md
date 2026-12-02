@@ -1213,6 +1213,11 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   son taramadaki; sql/dis_erisim.sql sonunda guarded ALTER; kolon yoksa yazılmaz + `CihazUyari` çalışma mesajında). DeltaFlow `DeServis.FwCihaz` ayrı SELECT (207 sessiz);
   arayüz `#fwSuz` (seçenekler veriden, servis sayısıyla, "(firewall bilgisi yok)" = "-"; hiç veri yoksa kutu gizli; `fwListe` / `fwUyar`), kaynak hücresinde altta ilk 2 cihaz,
   panelde "Firewall (cihaz)" rozetleri, aramada; Excel "FIREWALL (CİHAZ)"; AI servis bağlamında "Görüldüğü firewall". Sahte Splunk + docker DB + Playwright'ta denendi.
+  Kullanıcı: "firewall gelmedi ekrana" → veri yokken kutu gizliydi; artık pasif "Firewall: henüz bilgi yok" + ipucu (gece servisi yeni sürüm / FW_CIHAZ kolonu).
+  NE YAPILDI (kullanıcı: "servis incelemeye taşındı, şu kişi tarafından gibi bir ifade"): `islemCumle(x)` → {cumle, kim} ("Servis incelemeye taşındı", "10.1.6.6 sunucusu için
+  \"sorun yok\" dendi", "… dışlandı", "İnceleme durumu değiştirildi (Açık → …)" + "X tarafından" / "otomatik (…)"; `kimAd`: boş / "?" = "bilinmeyen kullanıcı"). Sağ panel
+  "📜 Bu servisle ilgili ne yapıldı" tablo yerine cümle listesi (`.neYapildi`), yalnız servis / sunucu / segment kayıtları (hedef "tum" — Excel, AI risk taraması — gösterilmez);
+  inceleme satırında "incelemeye X tarafından taşındı · tarih · son işlem: Y", sorun yok satırında "X tarafından"; İşlem geçmişi sekmesinin İşlem kolonu da cümle.
   AI RİSK ZAMAN AŞIMI (kullanıcı: her gece "HttpClient.Timeout of 180 seconds" ile tarama tümden HATA): `Sor` — zaman aşımı / HTTP hatası taramayı durdurmaz; paket cevapsızsa
   ikiye bölünüp yeniden sorulur (tek satıra kadar, `PaketSor`), core / test ayrıntılı isteği cevapsızsa kısa satırla bir kez daha; tek satırlık istekler art arda
   `DisErisim:RiskMaxArdisikHata`=3 kez cevapsızsa tarama durur (yazılanlar korunur). Mesajda "AI N istekte cevap vermedi, M paket bölündü". `Ai:TimeoutMinutes` artık ondalıklı.
