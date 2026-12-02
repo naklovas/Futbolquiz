@@ -14,7 +14,12 @@ var builder = WebApplication.CreateBuilder(args);
 // property names (CountryId, Branch, ...) instead of the framework's camelCase default --
 // the inline <script> blocks that read this JSON (branch/vendor comboboxes, company contacts)
 // all reference the PascalCase names.
-builder.Services.AddControllersWithViews()
+builder.Services.AddControllersWithViews(options =>
+    {
+        // Suresi dolmus bir form gonderildiginde bos bir 400 yerine giris
+        // ekranina mesajla donulur; bkz. AntiforgeryRedirectFilter.
+        options.Filters.Add<ITInventory.Web.Common.AntiforgeryRedirectFilter>();
+    })
     .AddJsonOptions(options => options.JsonSerializerOptions.PropertyNamingPolicy = null);
 
 builder.Services.AddDbContext<ITInventoryDbContext>(options =>

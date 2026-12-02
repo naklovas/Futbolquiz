@@ -54,9 +54,15 @@ public class AccountController : Controller
 
     [HttpGet]
     [AllowAnonymous]
-    public IActionResult Login(string? returnUrl = null)
+    public IActionResult Login(string? returnUrl = null, bool expired = false)
     {
         DomainSeceneklerini_Doldur();
+
+        // Suresi dolmus bir formdan geldiyse sebebini yaziyoruz: aksi halde
+        // kullanici kendini sebepsiz yere giris ekraninda buluyor ve girdigi
+        // verinin ne oldugunu bilmiyor.
+        ViewBag.SessionExpired = expired;
+
         return View(new LoginViewModel { ReturnUrl = returnUrl });
     }
 

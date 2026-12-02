@@ -21,6 +21,16 @@
 
     <form asp-controller="Account" asp-action="Login" method="post" class="space-y-4">
         <input type="hidden" asp-for="ReturnUrl" />
+
+        @if (ViewBag.SessionExpired == true)
+        {
+            <div class="bg-amber-50 border border-amber-200 text-amber-800 rounded-md px-3 py-2.5 text-sm">
+                <i class="fa-solid fa-clock-rotate-left mr-1.5"></i>
+                Your session has expired and the page you were on could not be saved.
+                Please sign in again and re-enter your changes.
+            </div>
+        }
+
         <div asp-validation-summary="ModelOnly" class="text-sm text-red-600"></div>
 
         @* Domain EN USTTE: kullanici adi ile parolanin ARASINA girerse
