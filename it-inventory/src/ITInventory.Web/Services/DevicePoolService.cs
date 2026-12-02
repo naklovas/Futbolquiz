@@ -1,4 +1,4 @@
-using ITInventory.Data;
+﻿using ITInventory.Data;
 using ITInventory.Web.Models.DevicePool;
 using Microsoft.EntityFrameworkCore;
 
@@ -30,6 +30,13 @@ public class DevicePoolService : IDevicePoolService
                 .Where(e => e.IpAddress != null)
                 .Select(e => e.IpAddress!)
                 .ToListAsync())
+            // Bir cihazin ek adresleri de envanterdedir. Olmasaydi, dort
+            // bacakli bir firewall tek cihaz olarak aktarildiktan sonra kalan
+            // uc adres havuzda "not added" gorunmeye devam eder, kullanici da
+            // ayni donanimi ikinci kez eklerdi.
+            .Concat(await _db.PhysicalDeviceIpAddresses
+                .Select(a => a.IpAddress)
+                .ToListAsync())
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         // IP matching alone misses Servers added "from pool": a Server's IP now lives on a
@@ -45,6 +52,10 @@ public class DevicePoolService : IDevicePoolService
             .Concat(await _db.Servers
                 .Where(s => s.SourceZiraatYdId != null)
                 .Select(s => s.SourceZiraatYdId!.Value)
+                .ToListAsync())
+            .Concat(await _db.PhysicalDeviceIpAddresses
+                .Where(a => a.SourceZiraatYdId != null)
+                .Select(a => a.SourceZiraatYdId!.Value)
                 .ToListAsync())
             .ToHashSet();
 

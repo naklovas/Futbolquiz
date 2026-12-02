@@ -48,6 +48,7 @@ public class PhysicalDevicesController : Controller
                 .Include(d => d.Country)
                 .Include(d => d.Category)
                 .Include(d => d.DeviceProfile)
+                .Include(d => d.AdditionalIpAddresses)
                 .AsQueryable();
 
             if (!isAdmin)
@@ -86,7 +87,7 @@ public class PhysicalDevicesController : Controller
         int? selectedCountryId = !viewAll && int.TryParse(countryId, out var parsedCountryId) ? parsedCountryId : null;
         if (!viewAll && !selectedCountryId.HasValue) return BadRequest("Please select a country (or All Countries) first.");
 
-        var query = _db.PhysicalDevices.Include(d => d.Country).Include(d => d.Category).AsQueryable();
+        var query = _db.PhysicalDevices.Include(d => d.Country).Include(d => d.Category).Include(d => d.AdditionalIpAddresses).AsQueryable();
         if (selectedCountryId.HasValue)
             query = query.Where(d => d.CountryId == selectedCountryId.Value);
         if (categoryId.HasValue)
@@ -97,7 +98,7 @@ public class PhysicalDevicesController : Controller
         var headers = new[]
         {
             "Country", "Category", "Device Name", "Brand", "Model", "Physical/Virtual",
-            "Location Category", "Site Role", "Software Version", "Serial Number", "IP Address", "Management IP", "Branch",
+            "Location Category", "Site Role", "Software Version", "Serial Number", "IP Address", "Additional IP Addresses", "Management IP", "Branch",
             "Location", "Vendor/Supplier", "License Info", "Support Start Date", "Support End Date",
             "End of Life Date", "Notes"
         };
@@ -114,6 +115,8 @@ public class PhysicalDevicesController : Controller
             d.SoftwareVersion,
             d.SerialNo,
             d.IpAddress,
+            string.Join(", ", d.AdditionalIpAddresses.OrderBy(a => a.Id).Select(a =>
+                string.IsNullOrWhiteSpace(a.Label) ? a.IpAddress : $"{a.IpAddress} ({a.Label})")),
             d.MgmtIp,
             d.Branch,
             d.Location,
@@ -142,7 +145,12 @@ public class PhysicalDevicesController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Create(bool fromPool = false, int? sourceId = null, int? countryId = null, int? categoryId = null,
+    // sourceIds: cihaz havuzunda birden fazla satir isaretlenip "tek cihaz
+    // olarak ekle" denildiginde gelir. Ayni firewall'un dort bacagi dort ayri
+    // tarama satiridir; ilki birincil IP olur, kalanlar ek adres satirlarina
+    // duser. Tek satirlik eski baglanti (sourceId) aynen calismaya devam eder.
+    public async Task<IActionResult> Create(bool fromPool = false, int? sourceId = null, int[]? sourceIds = null,
+        int? countryId = null, int? categoryId = null,
         string? deviceName = null, string? ipAddress = null, string? brand = null,
         string? model = null, string? softwareVersion = null, string? serialNo = null)
     {
@@ -187,7 +195,7 @@ public class PhysicalDevicesController : Controller
         if (!string.IsNullOrWhiteSpace(softwareVersion)) vm.SoftwareVersion = Kirp(softwareVersion, 200);
         if (!string.IsNullOrWhiteSpace(serialNo)) vm.SerialNo = Kirp(serialNo, 200);
 
-        if (fromPool && sourceId.HasValue)
+        if (fromPool && (sourceId.HasValue || sourceIds is { Length: > 0 }))
         {
             // The scope is in the query rather than in a check after it, so a pool row outside
             // the caller's country is never fetched at all, and it comes off the authenticated
@@ -196,8 +204,24 @@ public class PhysicalDevicesController : Controller
             // country's pool by design -- that branch has nothing to narrow, which is why a
             // scanner tracing sourceId to this query still reports it. See the audit note in
             // docs/fortify-access-control.md.
-            var source = await _db.ZiraatYds.FirstOrDefaultAsync(z => z.Id == sourceId.Value
-                && (isAdmin || z.RepositoryName == scopedRepository));
+            var istenenKaynaklar = (sourceIds is { Length: > 0 } ? sourceIds : new[] { sourceId!.Value })
+                .Distinct()
+                .ToList();
+
+            var kaynaklar = await _db.ZiraatYds
+                .Where(z => istenenKaynaklar.Contains(z.Id)
+                         && (isAdmin || z.RepositoryName == scopedRepository))
+                .ToListAsync();
+
+            // Ekranda isaretlenen sirayi koruyoruz: kullanicinin ilk sectigi
+            // satir birincil IP olur, kalanlar ek adres olarak listelenir.
+            var sirali = istenenKaynaklar
+                .Select(id => kaynaklar.FirstOrDefault(k => k.Id == id))
+                .Where(k => k is not null)
+                .Select(k => k!)
+                .ToList();
+
+            var source = sirali.FirstOrDefault();
             if (source is not null)
             {
                 vm.SourceZiraatYdId = source.Id;
@@ -212,6 +236,18 @@ public class PhysicalDevicesController : Controller
                     vm.DeviceProfileId = profile.Id;
                     if (vm.CategoryId == 0 && profile.CategoryId.HasValue)
                         vm.CategoryId = profile.CategoryId.Value;
+                }
+
+                // Aciklamalar bos geliyor: tarama verisi bir adresin "inside"
+                // mi "HA" mi oldugunu bilmiyor, bunu yalnizca cihazi taniyan
+                // kullanici yazabilir.
+                foreach (var ek in sirali.Skip(1))
+                {
+                    vm.AdditionalIpAddresses.Add(new DeviceIpFormViewModel
+                    {
+                        IpAddress = ek.IpAddress,
+                        SourceZiraatYdId = ek.Id
+                    });
                 }
             }
         }
@@ -329,10 +365,42 @@ public class PhysicalDevicesController : Controller
             CreatedBy = _currentUser.Username
         };
 
+        foreach (var ek in TemizEkIpler(vm))
+            entity.AdditionalIpAddresses.Add(ek);
+
         _db.PhysicalDevices.Add(entity);
         await _db.SaveChangesAsync();
         await _activityLogger.LogAsync("Create", "PhysicalDevice", entity.DeviceName);
         return RedirectToAction(nameof(Index));
+    }
+
+    /// <summary>
+    /// Formdan gelen ek IP satirlarini kaydedilebilir hale getirir: bos
+    /// satirlar atilir (kullanici bos satir birakip kaydedebiliyor),
+    /// bosluklar kirpilir, ayni adres iki kez yazilmissa bir kez alinir.
+    /// Adresin BICIMI zaten satir bazli [IpAddress] dogrulamasindan gecti.
+    /// </summary>
+    private static List<PhysicalDeviceIpAddress> TemizEkIpler(PhysicalDeviceFormViewModel vm)
+    {
+        var gorulen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var sonuc = new List<PhysicalDeviceIpAddress>();
+
+        foreach (var satir in vm.AdditionalIpAddresses)
+        {
+            if (string.IsNullOrWhiteSpace(satir.IpAddress)) continue;
+
+            var adres = satir.IpAddress.Trim();
+            if (!gorulen.Add(adres)) continue;
+
+            sonuc.Add(new PhysicalDeviceIpAddress
+            {
+                IpAddress = adres,
+                Label = string.IsNullOrWhiteSpace(satir.Label) ? null : satir.Label.Trim(),
+                SourceZiraatYdId = satir.SourceZiraatYdId
+            });
+        }
+
+        return sonuc;
     }
 
     [HttpGet]
@@ -343,7 +411,7 @@ public class PhysicalDevicesController : Controller
 
         if (!_currentUser.CanEdit) return Forbid();
 
-        var entity = await _db.PhysicalDevices.FirstOrDefaultAsync(x => x.Id == id && (isAdmin || x.CountryId == scopedCountryId));
+        var entity = await _db.PhysicalDevices.Include(x => x.AdditionalIpAddresses).FirstOrDefaultAsync(x => x.Id == id && (isAdmin || x.CountryId == scopedCountryId));
         if (entity is null) return NotFound();
 
         var vm = new PhysicalDeviceFormViewModel
@@ -353,6 +421,16 @@ public class PhysicalDevicesController : Controller
             CategoryId = entity.CategoryId,
             DeviceProfileId = entity.DeviceProfileId,
             SourceZiraatYdId = entity.SourceZiraatYdId,
+            AdditionalIpAddresses = entity.AdditionalIpAddresses
+                .OrderBy(a => a.Id)
+                .Select(a => new DeviceIpFormViewModel
+                {
+                    Id = a.Id,
+                    IpAddress = a.IpAddress,
+                    Label = a.Label,
+                    SourceZiraatYdId = a.SourceZiraatYdId
+                })
+                .ToList(),
             DeviceName = entity.DeviceName,
             Brand = entity.Brand,
             Model = entity.Model,
@@ -389,7 +467,7 @@ public class PhysicalDevicesController : Controller
         if (!_currentUser.CanEdit) return Forbid();
         if (id != vm.Id) return BadRequest();
 
-        var entity = await _db.PhysicalDevices.FirstOrDefaultAsync(x => x.Id == id && (isAdmin || x.CountryId == scopedCountryId));
+        var entity = await _db.PhysicalDevices.Include(x => x.AdditionalIpAddresses).FirstOrDefaultAsync(x => x.Id == id && (isAdmin || x.CountryId == scopedCountryId));
         if (entity is null) return NotFound();
 
         if (!isAdmin)
@@ -473,6 +551,36 @@ public class PhysicalDevicesController : Controller
         entity.Notes = vm.Notes;
         entity.UpdatedAt = DateTime.UtcNow;
         entity.UpdatedBy = _currentUser.Username;
+
+        // Ek IP'ler: formdan gelen liste kaydin tamamidir. Silinen satirlar
+        // gider, yenileri eklenir; kalanlarin aciklamasi guncellenir. Adresi
+        // ayni kalan satirin kimligini koruyoruz ki havuzdan gelen
+        // SourceZiraatYdId bagi her kaydetmede kopmasin.
+        var gelenIpler = TemizEkIpler(vm);
+        var gelenAdresler = gelenIpler.Select(a => a.IpAddress).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var fazlalik in entity.AdditionalIpAddresses
+                     .Where(a => !gelenAdresler.Contains(a.IpAddress))
+                     .ToList())
+        {
+            _db.PhysicalDeviceIpAddresses.Remove(fazlalik);
+        }
+
+        foreach (var gelen in gelenIpler)
+        {
+            var mevcut = entity.AdditionalIpAddresses
+                .FirstOrDefault(a => string.Equals(a.IpAddress, gelen.IpAddress, StringComparison.OrdinalIgnoreCase));
+
+            if (mevcut is null)
+            {
+                entity.AdditionalIpAddresses.Add(gelen);
+            }
+            else
+            {
+                mevcut.Label = gelen.Label;
+                if (gelen.SourceZiraatYdId.HasValue) mevcut.SourceZiraatYdId = gelen.SourceZiraatYdId;
+            }
+        }
 
         await _db.SaveChangesAsync();
         await _activityLogger.LogAsync("Update", "PhysicalDevice", entity.DeviceName);

@@ -1,4 +1,4 @@
-@model List<ITInventory.Web.Models.DevicePool.DiscoveredDeviceDto>
+﻿@model List<ITInventory.Web.Models.DevicePool.DiscoveredDeviceDto>
 @{
     ViewData["Title"] = "Device Pool";
     var countries = (List<string>)ViewBag.Countries;
@@ -68,11 +68,33 @@ else
     }
     else
     {
+        @if (canEdit)
+        {
+            @* Coklu bacakli cihazlar (firewall, yuk dengeleyici) havuzda her IP'si
+               icin ayri satir olarak gorunuyor. Hepsini isaretleyip TEK cihaz olarak
+               aktarmak, ayni donanimi dort kez eklemenin onundeki tek pratik yol. *@
+            <div id="pool-bulk-bar" class="hidden items-center justify-between gap-3 bg-brand-50 border border-brand-200 rounded-lg px-4 py-3 mb-3">
+                <span class="text-sm text-brand-800">
+                    <i class="fa-solid fa-circle-info mr-1"></i>
+                    <span id="pool-selected-count">0</span> address(es) selected &mdash; they will be saved as one device, the first as its primary IP.
+                </span>
+                <div class="flex items-center gap-2">
+                    <button type="button" id="pool-clear-btn" class="text-sm text-slate-600 hover:text-slate-800 px-3 py-1.5">Clear</button>
+                    <button type="button" id="pool-bulk-btn" class="bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium px-4 py-2 rounded-md whitespace-nowrap">
+                        <i class="fa-solid fa-desktop mr-1"></i>Add selected as one device
+                    </button>
+                </div>
+            </div>
+        }
         <div class="bg-white rounded-lg shadow-sm border border-slate-200">
         <div class="overflow-x-auto">
             <table id="pool-table" class="min-w-full divide-y divide-slate-200 text-sm">
                 <thead class="bg-slate-50">
                     <tr>
+                        @if (canEdit)
+                        {
+                            <th class="px-4 py-3 w-10"></th>
+                        }
                         <th class="px-4 py-3 text-left font-medium text-slate-500 uppercase tracking-wider text-xs">IP Address</th>
                         <th class="px-4 py-3 text-left font-medium text-slate-500 uppercase tracking-wider text-xs">DNS / Netbios</th>
                         <th class="px-4 py-3 text-left font-medium text-slate-500 uppercase tracking-wider text-xs">MAC</th>
@@ -90,6 +112,17 @@ else
                     @foreach (var d in Model)
                     {
                         <tr class="hover:bg-slate-50">
+                            @if (canEdit)
+                            {
+                                <td class="px-4 py-3">
+                                    @* Zaten envanterde olan satirin secilecek bir sey yok. *@
+                                    @if (!d.AlreadyInInventory)
+                                    {
+                                        <input type="checkbox" class="pool-select rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                                               value="@d.ZiraatYdId" data-category="@d.CategoryId" />
+                                    }
+                                </td>
+                            }
                             <td class="px-4 py-3 text-slate-700 font-mono text-xs">@d.IpAddress</td>
                             <td class="px-4 py-3 text-slate-700">@(d.DnsName ?? d.NetbiosName)</td>
                             <td class="px-4 py-3 text-slate-700 font-mono text-xs">@d.MacAddress</td>
@@ -136,4 +169,56 @@ else
         @await Html.PartialAsync("_Pagination", (ITInventory.Web.Models.PaginationInfo)ViewBag.Pagination)
         </div>
     }
+}
+
+@if (canEdit)
+{
+    <script>
+        (function () {
+            var bar = document.getElementById('pool-bulk-bar');
+            var sayac = document.getElementById('pool-selected-count');
+            var btn = document.getElementById('pool-bulk-btn');
+            var temizle = document.getElementById('pool-clear-btn');
+            if (!bar || !btn) return;
+
+            function secilenler() {
+                return Array.prototype.slice.call(document.querySelectorAll('.pool-select:checked'));
+            }
+
+            function tazele() {
+                var s = secilenler();
+                sayac.textContent = s.length;
+                // Tek satir secmek anlamli degil: onun icin satirin kendi
+                // "Add as Physical Device" baglantisi zaten duruyor.
+                bar.classList.toggle('hidden', s.length < 2);
+                bar.classList.toggle('flex', s.length >= 2);
+            }
+
+            document.addEventListener('change', function (e) {
+                if (e.target && e.target.classList.contains('pool-select')) tazele();
+            });
+
+            temizle.addEventListener('click', function () {
+                secilenler().forEach(function (c) { c.checked = false; });
+                tazele();
+            });
+
+            btn.addEventListener('click', function () {
+                var s = secilenler();
+                if (s.length === 0) return;
+
+                // Isaretleme sirasi degil, ekrandaki sira gecerli: kullanici
+                // listede ustteki adresi birincil kabul ediyor.
+                var parcalar = ['fromPool=true', 'countryId=@matchedCountryId'];
+                var kategori = s[0].getAttribute('data-category');
+                if (kategori) parcalar.push('categoryId=' + encodeURIComponent(kategori));
+                s.forEach(function (c) { parcalar.push('sourceIds=' + encodeURIComponent(c.value)); });
+
+                showLoadingOverlay();
+                window.location.href = '@Url.Action("Create", "PhysicalDevices")' + '?' + parcalar.join('&');
+            });
+
+            tazele();
+        })();
+    </script>
 }

@@ -131,7 +131,19 @@ else
                         <td data-col="applianceType" class="px-4 py-3 text-slate-700">@item.ApplianceType</td>
                         <td data-col="locationCategory" class="px-4 py-3 text-slate-700">@item.LocationCategory</td>
                         <td data-col="siteRole" class="px-4 py-3 text-slate-700">@(item.SiteRole == ITInventory.Data.Common.SiteRole.Primary ? "Primary Datacenter" : "Disaster Recovery")</td>
-                        <td data-col="ip" class="px-4 py-3 text-slate-700 font-mono text-xs">@item.IpAddress</td>
+                        <td data-col="ip" class="px-4 py-3 text-slate-700 font-mono text-xs">
+                            @item.IpAddress
+                            @* Coklu bacakli cihazlarda kalan adresleri saymakla yetiniyoruz:
+                               hepsini yazmak kolonu okunmaz hale getirirdi. Uzerine gelince
+                               tamami gorunur, kaydin icinde aciklamalariyla birlikte durur. *@
+                            @if (item.AdditionalIpAddresses.Any())
+                            {
+                                var hepsi = string.Join("\n", item.AdditionalIpAddresses
+                                    .OrderBy(a => a.Id)
+                                    .Select(a => string.IsNullOrWhiteSpace(a.Label) ? a.IpAddress : $"{a.IpAddress} ({a.Label})"));
+                                <span class="ml-1 inline-block bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded-full" title="@hepsi">+@item.AdditionalIpAddresses.Count</span>
+                            }
+                        </td>
                         <td data-col="location" class="px-4 py-3 text-slate-700">@item.Location</td>
                         <td data-col="vendor" class="px-4 py-3 text-slate-700">@item.VendorSupplier</td>
                         <td data-col="softwareVersion" class="px-4 py-3 text-slate-700">@item.SoftwareVersion</td>

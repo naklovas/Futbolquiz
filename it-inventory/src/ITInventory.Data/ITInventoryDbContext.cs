@@ -17,6 +17,7 @@ public class ITInventoryDbContext : DbContext
     public DbSet<YdRole> YdRoles => Set<YdRole>();
     public DbSet<YdUserRole> YdUserRoles => Set<YdUserRole>();
     public DbSet<PhysicalDevice> PhysicalDevices => Set<PhysicalDevice>();
+    public DbSet<PhysicalDeviceIpAddress> PhysicalDeviceIpAddresses => Set<PhysicalDeviceIpAddress>();
     public DbSet<Server> Servers => Set<Server>();
     public DbSet<ServerEndpoint> ServerEndpoints => Set<ServerEndpoint>();
     public DbSet<License> Licenses => Set<License>();

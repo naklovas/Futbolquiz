@@ -30,8 +30,16 @@ public class PhysicalDevice : AuditableEntity
     public SiteRole SiteRole { get; set; }
     public string? SoftwareVersion { get; set; }
     public string? SerialNo { get; set; }
+    /// <summary>Birincil IP. Cihazin ek adresleri icin <see cref="AdditionalIpAddresses"/>.</summary>
     public string? IpAddress { get; set; }
     public string? MgmtIp { get; set; }
+
+    /// <summary>
+    /// Cihazin birincil adresi disindaki IP'leri. Firewall, yuk dengeleyici
+    /// gibi coklu bacakli cihazlarda ayni donanim birden fazla adres tasir;
+    /// bunlar ayri cihaz kaydi acilmadan burada toplanir.
+    /// </summary>
+    public ICollection<PhysicalDeviceIpAddress> AdditionalIpAddresses { get; set; } = new List<PhysicalDeviceIpAddress>();
     public string? Branch { get; set; }
     public string Location { get; set; } = string.Empty;
     public string? VendorSupplier { get; set; }

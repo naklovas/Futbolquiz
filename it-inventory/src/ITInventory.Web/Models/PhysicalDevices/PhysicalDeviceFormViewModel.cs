@@ -114,6 +114,13 @@ public class PhysicalDeviceFormViewModel : IValidatableObject
     public string? Notes { get; set; }
 
     /// <summary>
+    /// Cihazin birincil adresi disindaki IP'leri. Formda ekle/sil satirlari
+    /// olarak gorunur; bos satirlar kaydedilmez.
+    /// </summary>
+    [Display(Name = "Additional IP Addresses")]
+    public List<DeviceIpFormViewModel> AdditionalIpAddresses { get; set; } = new();
+
+    /// <summary>
     /// Tarihler KOSULLU zorunlu. Donanimin ayri bakim anlasmasi yoksa ya da
     /// uretici omur sonu tarihini henuz aciklamadiysa bos kalabilirler --
     /// ama bu bilerek yapilmis bir secim olmali, unutulmus bir alan degil.
@@ -126,6 +133,26 @@ public class PhysicalDeviceFormViewModel : IValidatableObject
             yield return new ValidationResult(
                 "Branch is required.",
                 new[] { nameof(Branch) });
+
+        // Ek IP'ler: her biri gecerli bir adres olmali ve ayni adres kayitta
+        // iki kez bulunmamali -- birincil IP ile cakismasi da dahil. Tekrar
+        // eden adres, hangi satirin dogru oldugu belli olmayan bir envanter
+        // uretir ve havuz eslestirmesini de ikiye boler.
+        var dolular = AdditionalIpAddresses
+            .Where(a => !string.IsNullOrWhiteSpace(a.IpAddress))
+            .Select(a => a.IpAddress!.Trim())
+            .ToList();
+
+        var gorulen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(IpAddress)) gorulen.Add(IpAddress.Trim());
+
+        foreach (var adres in dolular)
+        {
+            if (!gorulen.Add(adres))
+                yield return new ValidationResult(
+                    $"The IP address {adres} is listed more than once on this device.",
+                    new[] { nameof(AdditionalIpAddresses) });
+        }
 
         if (!NoSupportContract && !StartOfSupportDate.HasValue)
             yield return new ValidationResult(
@@ -152,4 +179,26 @@ public class PhysicalDeviceFormViewModel : IValidatableObject
                 "Clear the end of life date, or untick the not-announced option.",
                 new[] { nameof(EndOfLifeDate) });
     }
+}
+
+/// <summary>
+/// Formdaki tek bir ek IP satiri. Aciklama istege baglidir: "inside",
+/// "outside", "HA" gibi, cihazin hangi bacagi oldugunu yazmak isteyen yazar.
+/// </summary>
+public class DeviceIpFormViewModel
+{
+    public int Id { get; set; }
+
+    [Required(ErrorMessage = "Enter the IP address or remove the row.")]
+    [StringLength(50)]
+    [IpAddress]
+    [Display(Name = "IP Address")]
+    public string? IpAddress { get; set; }
+
+    [StringLength(100)]
+    [Display(Name = "Description")]
+    public string? Label { get; set; }
+
+    /// <summary>Havuzdan geldiyse kaynak tarama satiri; formda gizli tasinir.</summary>
+    public int? SourceZiraatYdId { get; set; }
 }

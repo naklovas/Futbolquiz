@@ -132,6 +132,101 @@ function initLocationCategoryToggle(categorySelectId, branchSelectId, evmBranchV
     refresh();
 }
 
+// Repeater for a device's additional IP addresses. `rows` is the list the
+// record arrived with ({ Id, IpAddress, Label, SourceZiraatYdId }), `labels`
+// a handful of suggestions for the description box.
+//
+// Why a repeater and not a textarea of addresses: each address carries its own
+// description ("inside", "HA"), and the ones that came from the device pool
+// carry the scan row they came from, which has to survive a save so the pool
+// stops listing them as "not added".
+//
+// The description is free text with suggestions, not a fixed list: an address
+// means different things in different countries' networks, and a closed list
+// would fill up with "Other" within a month.
+function initDeviceIpRepeater(listId, templateId, addBtnId, rows, labels) {
+    var list = document.getElementById(listId);
+    var template = document.getElementById(templateId);
+    var addBtn = document.getElementById(addBtnId);
+    if (!list || !template || !addBtn) return;
+
+    var suggestions = labels || [];
+
+    function reindex() {
+        var all = list.querySelectorAll('.device-ip-row');
+        all.forEach(function (row, i) {
+            row.querySelector('.device-ip-id').name = 'AdditionalIpAddresses[' + i + '].Id';
+            row.querySelector('.device-ip-address').name = 'AdditionalIpAddresses[' + i + '].IpAddress';
+            row.querySelector('.device-ip-label').name = 'AdditionalIpAddresses[' + i + '].Label';
+            row.querySelector('.device-ip-source').name = 'AdditionalIpAddresses[' + i + '].SourceZiraatYdId';
+        });
+    }
+
+    function wireSuggestions(row) {
+        var input = row.querySelector('.device-ip-label');
+        var panel = row.querySelector('.device-ip-label-options');
+        if (!input || !panel || suggestions.length === 0) return;
+
+        function render() {
+            var typed = input.value.toLowerCase();
+            var matches = suggestions.filter(function (s) {
+                return typed === '' || s.toLowerCase().indexOf(typed) !== -1;
+            });
+            panel.innerHTML = '';
+            if (matches.length === 0) { panel.classList.add('hidden'); return; }
+            matches.forEach(function (s) {
+                var item = document.createElement('div');
+                item.className = 'px-3 py-2 text-sm text-slate-700 hover:bg-slate-100 cursor-pointer';
+                item.textContent = s;
+                // mousedown, not click: blur fires first on click and would
+                // close the panel before the selection is read.
+                item.addEventListener('mousedown', function (e) {
+                    e.preventDefault();
+                    input.value = s;
+                    panel.classList.add('hidden');
+                });
+                panel.appendChild(item);
+            });
+            panel.classList.remove('hidden');
+        }
+
+        input.addEventListener('focus', render);
+        input.addEventListener('input', render);
+        input.addEventListener('blur', function () {
+            setTimeout(function () { panel.classList.add('hidden'); }, 100);
+        });
+    }
+
+    function addRow(data) {
+        var node = template.content.cloneNode(true);
+        var row = node.querySelector('.device-ip-row');
+        if (data) {
+            row.querySelector('.device-ip-id').value = data.Id || 0;
+            row.querySelector('.device-ip-address').value = data.IpAddress || '';
+            row.querySelector('.device-ip-label').value = data.Label || '';
+            row.querySelector('.device-ip-source').value = data.SourceZiraatYdId == null ? '' : data.SourceZiraatYdId;
+        }
+        row.querySelector('.remove-device-ip-btn').addEventListener('click', function () {
+            row.remove();
+            reindex();
+        });
+        wireSuggestions(row);
+        list.appendChild(row);
+    }
+
+    // No empty starter row here, unlike the contacts repeater: most devices
+    // have one address, and an empty row invites a half-filled one.
+    (rows || []).forEach(addRow);
+    reindex();
+
+    addBtn.addEventListener('click', function () {
+        addRow(null);
+        reindex();
+        var son = list.querySelector('.device-ip-row:last-child .device-ip-address');
+        if (son) son.focus();
+    });
+}
+
 // Fills the Device Profile <select> with the profiles belonging to the
 // currently selected Category. `profiles` is an array of
 // { Id, CategoryId, Label } for every catalogue profile that has a category.
