@@ -1,13 +1,14 @@
-@model ITInventory.Web.Models.PaginationInfo
+﻿@model ITInventory.Web.Models.PaginationInfo
 @{
+    var sayfaParametresi = string.IsNullOrWhiteSpace(Model.ParameterName) ? "page" : Model.ParameterName;
     var baseParams = Context.Request.Query
-        .Where(q => !string.Equals(q.Key, "page", StringComparison.OrdinalIgnoreCase))
+        .Where(q => !string.Equals(q.Key, sayfaParametresi, StringComparison.OrdinalIgnoreCase))
         .SelectMany(q => q.Value.Select(v => $"{Uri.EscapeDataString(q.Key)}={Uri.EscapeDataString(v ?? string.Empty)}"))
         .ToList();
 
     string PageUrl(int page)
     {
-        var parts = new List<string>(baseParams) { $"page={page}" };
+        var parts = new List<string>(baseParams) { $"{sayfaParametresi}={page}" };
         return "?" + string.Join("&", parts);
     }
 

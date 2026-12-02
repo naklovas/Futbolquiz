@@ -97,17 +97,20 @@ else
                     @dc.Error
                 </div>
             }
-            else if (dc.DetailsSkipped)
-            {
-                <div class="bg-amber-50 border border-amber-200 text-amber-800 rounded-md px-4 py-3 text-sm mb-3">
-                    IP, operating system and hardware columns are empty here because this list is
-                    larger than the per-request limit. Each of those values needs its own call to
-                    Aria, so they are not fetched for very large lists. Raise
-                    <code class="bg-amber-100 px-1 rounded">Vrops:DetailLimit</code> to fetch them anyway.
-                </div>
-            }
             else
             {
+                @* VM alanlari artik gosterilen sayfa icin cekiliyor, yani liste ne
+                   kadar buyuk olursa olsun kolonlar dolu geliyor. Asagidaki uyari
+                   yalnizca host sayisi emniyet freninin ustundeyse cikar -- pratikte
+                   bir datacenter'da onlarca host olur, yani hic cikmaz. *@
+                @if (dc.DetailsSkipped)
+                {
+                    <div class="bg-amber-50 border border-amber-200 text-amber-800 rounded-md px-4 py-3 text-sm mb-3">
+                        The hardware columns of the ESXi hosts are empty: this datacenter reports more
+                        hosts than <code class="bg-amber-100 px-1 rounded">Vrops:DetailLimit</code>
+                        allows to be queried in one request. Virtual machine columns are unaffected.
+                    </div>
+                }
                 @* ---------------- ESXi hosts ---------------- *@
                 <div class="bg-white border border-slate-200 rounded-lg overflow-hidden mb-5">
                     <div class="px-4 py-2 bg-slate-50 border-b border-slate-200 text-xs font-medium text-slate-500 uppercase tracking-wider">
@@ -186,15 +189,16 @@ else
                 @* ---------------- virtual machines ---------------- *@
                 @* Zaten bir kod blogunun icindeyiz (else { ... }), burada C# dogrudan
                    yazilir; "@{" kullanmak Razor'da hata verir. *@
-                var vms = showSystemVms ? dc.Vms : dc.Vms.Where(v => !v.IsSystemVm).ToList();
-                var hiddenCount = dc.Vms.Count - vms.Count;
+                @* Suzme, siralama ve sayfalama controller'da yapildi; burada
+                   yalnizca o sayfanin satirlari var. Liste kirpilmiyor:
+                   dc.Vms vCenter'daki TUM VM'leri tutmaya devam ediyor. *@
 
                 <div class="bg-white border border-slate-200 rounded-lg overflow-hidden">
                     <div class="px-4 py-2 bg-slate-50 border-b border-slate-200 text-xs font-medium text-slate-500 uppercase tracking-wider flex items-center justify-between">
                         <span>Virtual Machines &rarr; Servers</span>
-                        @if (hiddenCount > 0)
+                        @if (dc.HiddenSystemVmCount > 0)
                         {
-                            <span class="normal-case tracking-normal text-slate-400">@hiddenCount vSphere system VM(s) hidden</span>
+                            <span class="normal-case tracking-normal text-slate-400">@dc.HiddenSystemVmCount vSphere system VM(s) hidden</span>
                         }
                     </div>
                     <div class="overflow-x-auto">
@@ -210,7 +214,7 @@ else
                                 </tr>
                             </thead>
                             <tbody>
-                            @foreach (var v in vms.OrderBy(x => x.HostName).ThenBy(x => x.Name))
+                            @foreach (var v in dc.PageVms)
                             {
                                 <tr class="border-b border-slate-100 hover:bg-slate-50">
                                     <td class="px-4 py-2 font-medium text-slate-800">
@@ -262,13 +266,17 @@ else
                                     </td>
                                 </tr>
                             }
-                            @if (vms.Count == 0)
+                            @if (dc.PageVms.Count == 0)
                             {
                                 <tr><td colspan="6" class="px-4 py-6 text-center text-slate-400 text-sm">No virtual machine to show.</td></tr>
                             }
                             </tbody>
                         </table>
                     </div>
+                    @if (dc.VmPagination is not null)
+                    {
+                        @await Html.PartialAsync("_Pagination", dc.VmPagination)
+                    }
                 </div>
             }
         </div>

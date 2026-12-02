@@ -125,9 +125,12 @@ public class VropsService : IVropsService
 
             sonuc.Hosts = hostlar;
 
-            // 4) IP / isletim sistemi / model gibi alanlar -- kaynak basina
-            //    bir istek. Sinirin uzerindeki listelerde atlaniyor.
-            await AlanlariYukleAsync(token, sonuc, ct);
+            // 4) Host alanlari (IP / model / surum) burada yukleniyor: bir
+            //    datacenter'da onlarca host olur, hepsini cekmek ucuz.
+            //    VM alanlari BURADA YUKLENMIYOR -- binlerce VM, binlerce
+            //    istek demek. Onlari ekranda gorunen sayfa icin controller
+            //    AlanlariDoldurAsync ile istiyor.
+            await HostAlanlariniYukleAsync(token, sonuc, ct);
 
             sonuc.FetchedAt = DateTime.UtcNow;
 
@@ -144,31 +147,80 @@ public class VropsService : IVropsService
     }
 
     /// <summary>
-    /// Host ve VM'lerin IP / isletim sistemi / model alanlarini yukler.
+    /// Host'larin IP / model / surum alanlarini yukler.
     ///
     /// Bu alanlar liste cagrisinda GELMIYOR, kaynak basina ayri bir
-    /// properties istegi gerekiyor. 1678 VM'lik bir vCenter'da bu 1678
-    /// istek demek, o yuzden DetailLimit'in uzerinde hic denemiyoruz ve
-    /// ekranda alanlarin neden bos oldugunu yaziyoruz -- sessizce bos
-    /// birakmak "vROps'ta bu bilgi yok" izlenimi verirdi.
-    ///
-    /// Es zamanli istek sayisini sinirliyoruz: vROps'u tek bir liste
-    /// ekrani yuzunden yormak istemiyoruz.
+    /// properties istegi gerekiyor. Host sayisi dusuk oldugu icin (bir
+    /// datacenter'da onlarca) hepsi cekiliyor. DetailLimit yalnizca akil
+    /// disi bir host sayisina karsi emniyet freni; normalde devreye girmez.
     /// </summary>
-    private async Task AlanlariYukleAsync(string token, VropsDatacenterContent sonuc, CancellationToken ct)
+    private async Task HostAlanlariniYukleAsync(string token, VropsDatacenterContent sonuc, CancellationToken ct)
     {
-        var toplam = sonuc.Hosts.Count + sonuc.Vms.Count;
-        if (toplam == 0) return;
+        if (sonuc.Hosts.Count == 0) return;
 
-        if (toplam > Math.Max(1, _settings.DetailLimit))
+        if (sonuc.Hosts.Count > Math.Max(1, _settings.DetailLimit))
         {
             sonuc.DetailsSkipped = true;
             _logger.LogInformation(
-                "{Datacenter}: {Toplam} kaynak DetailLimit ({Limit}) ustunde, alanlar cekilmedi",
-                sonuc.DatacenterName, toplam, _settings.DetailLimit);
+                "{Datacenter}: {Sayi} host DetailLimit ({Limit}) ustunde, host alanlari cekilmedi",
+                sonuc.DatacenterName, sonuc.Hosts.Count, _settings.DetailLimit);
             return;
         }
 
+        await KaynakAlanlariniCekAsync(token, sonuc.Hosts.Count,
+            sonuc.Hosts.Select<VropsHostDto, (string, Action<Dictionary<string, string>>)>(
+                h => (h.VropsId, p => HostAlanlariniDoldur(h, p))),
+            ct);
+    }
+
+    /// <summary>
+    /// Verilen VM'lerin alanlarini yukler. Ekranda GORUNEN sayfa icin
+    /// cagriliyor.
+    ///
+    /// NEDEN SAYFA BASINA:
+    /// Her VM'in IP'si / isletim sistemi icin ayri bir properties istegi
+    /// gerekiyor. 1678 VM'lik bir vCenter'da listeyi bastan sona cekmek
+    /// 1678 istek demekti; onceki surum bu yuzden buyuk listelerde alanlari
+    /// HIC cekmiyor ve ekranda "liste cok buyuk" yaziyordu -- kullanici
+    /// acisindan bu bir cozum degil, kusurun aciklamasiydi. 25 satirlik bir
+    /// sayfa icin 25 istek ise sira disi bir sey degil.
+    ///
+    /// Alani zaten dolu olan VM tekrar sorulmuyor: liste onbellekte durdugu
+    /// surece ayni sayfaya donmek yeni istek uretmiyor.
+    /// </summary>
+    public async Task AlanlariDoldurAsync(IEnumerable<VropsVmDto> vmler, CancellationToken ct = default)
+    {
+        if (!IsConfigured) return;
+
+        var eksikler = vmler.Where(v => !v.AlanlarYuklendi).ToList();
+        if (eksikler.Count == 0) return;
+
+        try
+        {
+            var token = await TokenAlAsync(ct);
+            await KaynakAlanlariniCekAsync(token, eksikler.Count,
+                eksikler.Select<VropsVmDto, (string, Action<Dictionary<string, string>>)>(
+                    v => (v.VropsId, p => { VmAlanlariniDoldur(v, p); v.AlanlarYuklendi = true; })),
+                ct);
+        }
+        catch (Exception ex)
+        {
+            // Alanlar gelmezse liste yine gosterilmeli; kolonlar bos kalir.
+            _logger.LogWarning(ex, "vROps VM alanlari alinamadi ({Sayi} kaynak)", eksikler.Count);
+        }
+    }
+
+    /// <summary>
+    /// Verilen kaynaklarin property'lerini ceker ve her birine kendi
+    /// doldurucusunu uygular. Es zamanli istek sayisi sinirli: vROps'u tek
+    /// bir liste ekrani yuzunden yormak istemiyoruz.
+    /// </summary>
+    private async Task KaynakAlanlariniCekAsync(
+        string token,
+        int kapasite,
+        IEnumerable<(string KaynakId, Action<Dictionary<string, string>> Uygula)> isler,
+        CancellationToken ct)
+    {
         using var kapi = new SemaphoreSlim(6);
 
         async Task Yukle(string kaynakId, Action<Dictionary<string, string>> uygula)
@@ -196,11 +248,11 @@ public class VropsService : IVropsService
             }
         }
 
-        var isler = new List<Task>(toplam);
-        foreach (var h in sonuc.Hosts) isler.Add(Yukle(h.VropsId, p => HostAlanlariniDoldur(h, p)));
-        foreach (var v in sonuc.Vms) isler.Add(Yukle(v.VropsId, p => VmAlanlariniDoldur(v, p)));
+        var gorevler = new List<Task>(kapasite);
+        foreach (var (kaynakId, uygula) in isler)
+            gorevler.Add(Yukle(kaynakId, uygula));
 
-        await Task.WhenAll(isler);
+        await Task.WhenAll(gorevler);
     }
 
     // ------------------------------------------------------- alan okuma

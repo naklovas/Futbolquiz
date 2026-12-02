@@ -18,6 +18,16 @@ public interface IVropsService
         CancellationToken ct = default);
 
     /// <summary>
+    /// Verilen VM'lerin IP / isletim sistemi alanlarini doldurur.
+    ///
+    /// Bu alanlar kaynak basina ayri bir istek gerektiriyor, o yuzden liste
+    /// cagrisinda gelmiyor: ekranda GORUNEN sayfa icin cagrilir. Alani zaten
+    /// dolu olan VM tekrar sorulmaz. vROps'a ulasilamazsa istisna firlatmaz,
+    /// alanlar bos kalir.
+    /// </summary>
+    Task AlanlariDoldurAsync(IEnumerable<VropsVmDto> vmler, CancellationToken ct = default);
+
+    /// <summary>
     /// Ornek VM ve host'larin HAM vROps alanlarini getirir.
     ///
     /// Amac teshis: "envantere ekle" formunu hangi property'den dolduracagimiza

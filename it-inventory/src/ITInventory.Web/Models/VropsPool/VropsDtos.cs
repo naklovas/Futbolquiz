@@ -1,4 +1,6 @@
-﻿namespace ITInventory.Web.Models.VropsPool;
+﻿using ITInventory.Web.Models;
+
+namespace ITInventory.Web.Models.VropsPool;
 
 /// <summary>vROps'tan gelen bir ESXi host. Envanterde PhysicalDevice karsiligi var.</summary>
 public class VropsHostDto
@@ -51,6 +53,13 @@ public class VropsVmDto
 
     public string? PowerState { get; set; }
 
+    /// <summary>
+    /// Bu VM'in alanlari vROps'tan cekildi mi. Alanlar sayfa basina
+    /// cekildigi icin gerekli: onbellekteki listede ayni VM'e ikinci kez
+    /// gelindiginde tekrar sorulmasin.
+    /// </summary>
+    public bool AlanlarYuklendi { get; set; }
+
     /// <summary>Ayni adla bir Server zaten varsa onun Id'si.</summary>
     public int? ExistingServerId { get; set; }
 
@@ -75,6 +84,22 @@ public class VropsDatacenterContent
     public bool DetailsSkipped { get; set; }
 
     public DateTime FetchedAt { get; set; } = DateTime.UtcNow;
+
+    // --- Ekranda gosterilen sayfa. Liste KIRPILMIYOR: Vms her zaman
+    //     vCenter'daki tum VM'leri tutuyor, asagidakiler yalnizca o anda
+    //     gosterilen dilim. Alanlar da bu dilim icin cekiliyor.
+
+    /// <summary>Sistem VM'leri suzuldukten sonra gosterilecek toplam VM sayisi.</summary>
+    public int VisibleVmCount { get; set; }
+
+    /// <summary>O anda gosterilen sayfadaki VM'ler.</summary>
+    public List<VropsVmDto> PageVms { get; set; } = new();
+
+    /// <summary>VM tablosunun sayfalama bilgisi. Tek sayfaya siginiyorsa null.</summary>
+    public PaginationInfo? VmPagination { get; set; }
+
+    /// <summary>Gizlenen sistem VM'i (vCLS-...) sayisi.</summary>
+    public int HiddenSystemVmCount { get; set; }
 }
 
 /// <summary>

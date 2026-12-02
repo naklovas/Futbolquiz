@@ -1,6 +1,7 @@
 ﻿using ITInventory.Data;
 using ITInventory.Data.Entities;
 using ITInventory.Web.Common;
+using ITInventory.Web.Models;
 using ITInventory.Web.Models.VropsPool;
 using ITInventory.Web.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -29,7 +30,7 @@ public class VropsPoolController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Index(int? countryId, bool showSystemVms = false)
+    public async Task<IActionResult> Index(int? countryId, bool showSystemVms = false, int vmPage = 1)
     {
         var isAdmin = User.IsAdministrator();
         var scopedCountryId = User.ScopedCountryId();
@@ -129,6 +130,50 @@ public class VropsPoolController : Controller
                          && sunucuSozluk.TryGetValue(v.GuestHostName, out var konukId))
                     v.ExistingServerId = konukId;
             }
+        }
+
+        // Liste KIRPILMIYOR: her vCenter'in tum host'lari ve tum VM'leri
+        // yukarida duruyor. Burada yalnizca VM tablosunun gosterilecek dilimi
+        // seciliyor ve IP / isletim sistemi alanlari O DILIM icin cekiliyor.
+        //
+        // Onceki surum alanlari liste buyukse hic cekmiyor, ekranda da
+        // "liste cok buyuk" yaziyordu; kullanici acisindan bu bir cozum
+        // degil, kusurun aciklamasiydi. 25 satir icin 25 istek ise normal.
+        const int sayfaBoyutu = PaginationExtensions.DefaultPageSize;
+        if (vmPage < 1) vmPage = 1;
+
+        foreach (var icerik in icerikler)
+        {
+            var gorunenler = showSystemVms
+                ? icerik.Vms
+                : icerik.Vms.Where(v => !v.IsSystemVm).ToList();
+
+            icerik.HiddenSystemVmCount = icerik.Vms.Count - gorunenler.Count;
+            icerik.VisibleVmCount = gorunenler.Count;
+
+            var sirali = gorunenler
+                .OrderBy(v => v.HostName)
+                .ThenBy(v => v.Name)
+                .ToList();
+
+            var toplamSayfa = (int)Math.Ceiling(sirali.Count / (double)sayfaBoyutu);
+            var buSayfa = toplamSayfa == 0 ? 1 : Math.Min(vmPage, toplamSayfa);
+
+            icerik.PageVms = sirali
+                .Skip((buSayfa - 1) * sayfaBoyutu)
+                .Take(sayfaBoyutu)
+                .ToList();
+
+            icerik.VmPagination = new PaginationInfo
+            {
+                PageNumber = buSayfa,
+                PageSize = sayfaBoyutu,
+                TotalCount = sirali.Count,
+                TotalPages = toplamSayfa,
+                ParameterName = "vmPage"
+            };
+
+            await _vrops.AlanlariDoldurAsync(icerik.PageVms, HttpContext.RequestAborted);
         }
 
         ViewBag.SelectedCountryName = ulkeler.FirstOrDefault(c => c.Id == seciliUlkeId.Value)?.DisplayName
