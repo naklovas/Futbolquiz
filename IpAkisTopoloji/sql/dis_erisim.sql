@@ -118,3 +118,10 @@ IF COL_LENGTH('dbo.DF_DIS_ERISIM', 'ZON_TARAMA') IS NULL ALTER TABLE dbo.DF_DIS_
 IF COL_LENGTH('dbo.DF_DIS_ERISIM_KAYNAK', 'ZON') IS NULL ALTER TABLE dbo.DF_DIS_ERISIM_KAYNAK ADD ZON NVARCHAR(200) NULL;
 IF COL_LENGTH('dbo.DF_DIS_ERISIM_DETAY', 'ZON') IS NULL ALTER TABLE dbo.DF_DIS_ERISIM_DETAY ADD ZON NVARCHAR(200) NULL;
 GO
+
+-- ---------------------------------------------------------------------------
+-- FIREWALL CİHAZI (02.12.2026; yeniden çalıştırmak zararsız): servisin izinli oturumlarının görüldüğü firewall(lar) — Palo Alto dvc_name
+-- (gece servisi Firewall:Alanlar:Device). Birden çok cihaz " | " ile ayrılır; son taramada görülenler yazılır. NULL = eski kayıt / yalnız Carbon Black.
+-- ---------------------------------------------------------------------------
+IF COL_LENGTH('dbo.DF_DIS_ERISIM', 'FW_CIHAZ') IS NULL ALTER TABLE dbo.DF_DIS_ERISIM ADD FW_CIHAZ NVARCHAR(400) NULL;
+GO

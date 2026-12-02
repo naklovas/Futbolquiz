@@ -170,39 +170,69 @@ sealed partial class DisErisimService
             .Take(D.GetValue("RiskMaxSatir", 2000)).ToList();
         lock (_riskKilit) { _riskIs.Toplam = sor.Count; _riskIs.Biten = 0; _riskIs.Mesaj = $"{aday.Count} satırdan {sor.Count} tanesi soruluyor (diğerleri değişmedi)"; }
         if (sor.Count == 0) return $"{aday.Count} satır değişmemiş; AI'a sorulacak satır yok.";
-        int paket = Math.Clamp(D.GetValue("RiskPaket", 15), 1, 60), yazilan = 0, cevapsiz = 0, arastirilan = 0;
+        int paket = Math.Clamp(D.GetValue("RiskPaket", 15), 1, 60), yazilan = 0, cevapsiz = 0, arastirilan = 0, asim = 0, bolunen = 0, ardisik = 0;
+        int maxArdisik = Math.Max(1, D.GetValue("RiskMaxArdisikHata", 3));
+        string? sonHata = null;
+        // AI çağrısı: zaman aşımı / HTTP hatası taramayı DURDURMAZ (kullanıcı: "HttpClient.Timeout of 180 seconds" ile her gece tarama tümden HATA bitiyordu).
+        // null = cevap yok. Tek satırlık istekler art arda maxArdisik kez cevapsız kalırsa AI servisi çalışmıyor sayılır, tarama durur (yazılanlar korunur).
+        async Task<string?> Sor(string prompt, bool tek)
+        {
+            try { var c = await islev.ChatAsync(prompt, ct); if (tek) ardisik = 0; return c; }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is TaskCanceledException or HttpRequestException or TimeoutException)
+            {
+                asim++; sonHata = ex is TaskCanceledException ? "zaman aşımı (Ai:TimeoutMinutes)" : ex.Message;
+                log.LogWarning("Dış erişim AI risk: AI cevap vermedi ({H})", sonHata);
+                if (tek && ++ardisik >= maxArdisik)
+                    throw new InvalidOperationException($"AI servisi art arda {ardisik} istekte cevap vermedi (son: {sonHata}); tarama durduruldu. " +
+                        $"O ana kadar {yazilan} sonuç yazıldı, kalan satırlar sonraki taramada sorulur.");
+                return null;
+            }
+        }
         // CORE / TEST domainindekiler toplu listede geçiştirilmez: tek tek, servisin tüm bilgisi + dış IP örnekleriyle ARAŞTIRILIR (kullanıcı: "AI bunları araştırmalıdır")
         foreach (var a in sor.Where(a => RiskliDomain(a.X)).ToList())
         {
             ct.ThrowIfCancellationRequested();
             string prompt = RiskYonerge.Replace("Yalnız JSON dizisi döndür", "Bu tek servisi AYRINTILI ARAŞTIR (kaynak, süreç, dış IP örnekleri, kural, ERT) ve yalnız JSON dizisi döndür")
                 + "\n- " + a.Satir + "\n\nBU SERVİSİN AYRINTISI (CORE / TEST domaininde — araştır):\n" + await ServisBaglamAsync(a.X, ct);
-            var j = IslevService.ExtractJson(await islev.ChatAsync(prompt, ct));
+            bool ayrinti = true;
+            string? c = await Sor(prompt, false);
+            // ayrıntılı istek zaman aşımına uğrarsa yalnız satırla (kısa) bir kez daha sorulur
+            if (c == null) { ayrinti = false; c = await Sor(RiskYonerge + "\n- " + a.Satir, true); }
+            var j = c == null ? null : IslevService.ExtractJson(c);
             JsonElement? e = j switch { { ValueKind: JsonValueKind.Array } d when d.GetArrayLength() > 0 => d[0], { ValueKind: JsonValueKind.Object } o => o, _ => null };
-            if (e is { } ee) { await RiskYazAsync(a.X, a.Satir, ee, true, ct); yazilan++; arastirilan++; } else cevapsiz++;
+            if (e is { } ee) { await RiskYazAsync(a.X, a.Satir, ee, ayrinti, ct); yazilan++; if (ayrinti) arastirilan++; } else cevapsiz++;
             lock (_riskKilit) _riskIs.Biten++;
         }
         int sorulan = sor.Count;
         sor = sor.Where(a => !RiskliDomain(a.X)).ToList();
-        foreach (var grup in sor.Chunk(paket))
+        // paket cevapsız kalırsa ikiye bölünüp yeniden sorulur (uzun istek / uzun cevap zaman aşımı); tek satıra kadar
+        async Task PaketSor(IReadOnlyList<(DeServis X, string Satir)> grup)
         {
             ct.ThrowIfCancellationRequested();
             var sb = new StringBuilder(RiskYonerge).AppendLine();   // ham dize satır sonuyla bitmez: ilk satır yönergeye yapışmasın
             foreach (var a in grup) sb.AppendLine("- " + a.Satir);
-            var j = IslevService.ExtractJson(await islev.ChatAsync(sb.ToString(), ct));
+            string? c = await Sor(sb.ToString(), grup.Count == 1);
+            if (c == null && grup.Count > 1)
+            {
+                bolunen++;
+                int y = grup.Count / 2;
+                await PaketSor(grup.Take(y).ToList()); await PaketSor(grup.Skip(y).ToList());
+                return;
+            }
             var cevap = new Dictionary<string, JsonElement>();
-            if (j is { ValueKind: JsonValueKind.Array } d)
+            if (c != null && IslevService.ExtractJson(c) is { ValueKind: JsonValueKind.Array } d)
                 foreach (var e in d.EnumerateArray())
-                    if (IslevService.Str(e, "servis") is { } s) cevap[s.Trim()] = e;
+                    if (IslevService.Str(e, "servis") is { } sv) cevap[sv.Trim()] = e;
             foreach (var a in grup)
             {
                 if (!cevap.TryGetValue($"{a.X.Ip}:{a.X.Port}", out var e)) { cevapsiz++; continue; }
                 await RiskYazAsync(a.X, a.Satir, e, false, ct);
                 yazilan++;
             }
-            lock (_riskKilit) _riskIs.Biten += grup.Length;
+            lock (_riskKilit) _riskIs.Biten += grup.Count;
         }
-        return $"{sorulan} satır soruldu ({arastirilan} core / test tek tek araştırıldı), {yazilan} sonuç yazıldı{(cevapsiz > 0 ? $", {cevapsiz} satıra AI cevap vermedi (sonraki taramada yeniden sorulur)" : "")}; {aday.Count - sorulan} satır değişmediği için sorulmadı.";
+        foreach (var grup in sor.Chunk(paket)) await PaketSor(grup);
+        return $"{sorulan} satır soruldu ({arastirilan} core / test tek tek araştırıldı), {yazilan} sonuç yazıldı{(cevapsiz > 0 ? $", {cevapsiz} satıra AI cevap vermedi (sonraki taramada yeniden sorulur)" : "")}{(asim > 0 ? $" · AI {asim} istekte cevap vermedi ({sonHata}){(bolunen > 0 ? $", {bolunen} paket bölünerek yeniden soruldu" : "")}" : "")}; {aday.Count - sorulan} satır değişmediği için sorulmadı.";
     }
 
     // AI cevabını yazar; CORE / TEST domaininde seviye en az "yuksek" (kullanıcı: "core / test olanlara dışarıdan erişim varsa risklidir")

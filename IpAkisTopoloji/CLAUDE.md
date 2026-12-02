@@ -1208,6 +1208,14 @@ katalogdisi` (katalogdisi = durum AI + Yeni + "Altyapı:" değil); CSV "SUNUCUYA
   kk / vpn / ozelhat / vpngw), "karşı kurum" kartı, ilk kart "dışarıdan erişilen servis · N internet, M karşı kurum / VPN GW", panelde "Erişim türü" (`erisimPanel`), dış IP
   satırlarında zon rozeti (`zonR`). Excel ERİŞİM TÜRÜ + KARŞI KURUM ZONU. Kılavuzda (disrehber.html) rozet ve yanlış alarm satırları, 1. bölümde "Kaynak zonu", 2. bölümde kart / "erişim türü" süzgeci, 6. bölümde "karşı kurum → hiçbir şey, dışlamayın" satırı, SSS'de karşı kurum / core-l3-sw / eski kayıt; disdislama.html "Otomatik süzgeçler"de zon satırı. Ekip için ayrı çizimli anlatım (repo dışı artifact, kullanıcı istedi). Sahte Splunk (internet / ipsec-zk / core-l3-sw + zone_ /
   ipsec-esp-udp:4500) + docker DB ile uçtan uca: eski DB'de uyarı, ALTER sonrası doğru sınıflar; Playwright'ta rozet / süzgeç / panel / Excel.
+  FİREWALL CİHAZI (02.12.2026, kullanıcı: "hangi firewall'dan geldiğini görüp süzebilir miyiz"): gece servisi FW sorgusunda `fwc` = `Firewall:Alanlar:Device`
+  (varsayılan dvc_name, DeltaFlow topolojisiyle aynı), servis stats'ında `values(izinli fwc) as fw_cihaz` → `Servis.Cihaz` → DF_DIS_ERISIM.FW_CIHAZ NVARCHAR(400) (" | " ile,
+  son taramadaki; sql/dis_erisim.sql sonunda guarded ALTER; kolon yoksa yazılmaz + `CihazUyari` çalışma mesajında). DeltaFlow `DeServis.FwCihaz` ayrı SELECT (207 sessiz);
+  arayüz `#fwSuz` (seçenekler veriden, servis sayısıyla, "(firewall bilgisi yok)" = "-"; hiç veri yoksa kutu gizli; `fwListe` / `fwUyar`), kaynak hücresinde altta ilk 2 cihaz,
+  panelde "Firewall (cihaz)" rozetleri, aramada; Excel "FIREWALL (CİHAZ)"; AI servis bağlamında "Görüldüğü firewall". Sahte Splunk + docker DB + Playwright'ta denendi.
+  AI RİSK ZAMAN AŞIMI (kullanıcı: her gece "HttpClient.Timeout of 180 seconds" ile tarama tümden HATA): `Sor` — zaman aşımı / HTTP hatası taramayı durdurmaz; paket cevapsızsa
+  ikiye bölünüp yeniden sorulur (tek satıra kadar, `PaketSor`), core / test ayrıntılı isteği cevapsızsa kısa satırla bir kez daha; tek satırlık istekler art arda
+  `DisErisim:RiskMaxArdisikHata`=3 kez cevapsızsa tarama durur (yazılanlar korunur). Mesajda "AI N istekte cevap vermedi, M paket bölündü". `Ai:TimeoutMinutes` artık ondalıklı.
   ALARM BANDI: segment grupları KAPALI açılır (kullanıcı: "alarmlarda segmentler açık geliyor, kapalı gelmeli" — en riskli ilk grup kendiliğinden açılıyordu; `alarmKapatti` kaldırıldı).
   Kullanıcı: betik "silinecek 0" verdi → sağlamlaştırıldı: @AG'deki sekme / CR / LF / bölünmez boşluk temizlenir (Excel'den yapıştırma), DIS_IP "::ffff:a.b.c.d" IPv4'e
   indirgenir; özette "listede okunan", "listedeki IP'lerden gelen _KAYNAK satırı", "görüldüğü servis" sayıları; 4) TEŞHİS: en çok sunucuya gelen ilk 60 dış IP (listede mi) —

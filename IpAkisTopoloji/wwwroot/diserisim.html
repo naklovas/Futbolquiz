@@ -211,6 +211,7 @@
       <select id="kaynak"><option value="">firewall + Carbon Black</option><option value="FW">firewall'da görülen</option><option value="CB">Carbon Black'te görülen</option><option value="FW+CB">ikisinde de</option><option value="FWVAR">firewall kanıtlı (FW / FW+CB)</option><option value="CBYALNIZ">doğrulanmamış (yalnız Carbon Black)</option></select>
       <select id="vipSuz" title="VIP envanterine göre"><option value="">VIP: hepsi</option><option value="vip">VIP olanlar</option><option value="uye">VIP havuz üyesi</option><option value="yok">VIP değil</option></select>
       <select id="erisimSuz" title="Firewall kaynak zonuna göre: internet zonu = internet; adında ipsec geçen = S2S VPN; core-l3-sw, zone_… = karşı kurum özel hattı"><option value="">Erişim: hepsi</option><option value="internet">yalnız internet</option><option value="kk">karşı kurum (VPN + özel hat)</option><option value="vpn">S2S VPN</option><option value="ozelhat">özel hat</option><option value="vpngw">VPN ağ geçidi</option></select>
+      <select id="fwSuz" title="İzinli oturumların görüldüğü firewall (Palo Alto cihaz adı, gece servisi). Eski kayıtlarda boş: servis yeniden görüldükçe dolar."><option value="">Firewall: hepsi</option></select>
       <select id="kurum" title="Segmentin domaini"><option value="">tüm domainler</option></select>
       <select id="dmz" title="DMZ kararı: EPG adında DMZ (en net) > domain'de host / acc > (core / test domaini riskli) > IP 172.16. / 172.22.; hiçbiri yoksa Nessus DMZ asset'i"><option value="">DMZ (EPG / domain / IP): hepsi</option><option value="riskli">🚨 Core / test domaini</option><option value="disi">⚠ DMZ dışı (core / test dahil)</option><option value="ic">DMZ'de</option><option value="eksik">DMZ ama Nessus asset'inde yok</option><option value="?">bilinmiyor</option></select>
       <select id="nessus" title="Nessus DMZ asset'inde mi (Zafiyet:DmzAsset) — domain'den bağımsız"><option value="">Nessus DMZ: hepsi</option><option value="disi">Nessus: ⚠ DMZ dışı</option><option value="ic">Nessus: DMZ'de</option><option value="?">Nessus: bilinmiyor</option></select>
@@ -266,12 +267,25 @@ async function getJson(url) {
   return b;
 }
 
+// firewall cihazları (FW_CIHAZ, " | " ile birden çok): seçenekler veriden, servis sayısıyla; seçim yeniden yüklemede korunur
+const fwListe = x => (x.fwCihaz ?? "").split("|").map(v => v.trim()).filter(Boolean);
+function fwSecenek() {
+  const el = $("#fwSuz"), once = el.value, say = new Map();
+  for (const x of st.ham?.servisler ?? st.veri.servisler) for (const f of fwListe(x)) say.set(f, (say.get(f) ?? 0) + 1);
+  const bos = (st.ham?.servisler ?? st.veri.servisler).filter(x => !fwListe(x).length).length;
+  el.innerHTML = `<option value="">Firewall: hepsi</option>` + [...say].sort((a, b) => a[0].localeCompare(b[0], "tr")).map(([f, n]) => `<option value="${esc(f)}">${esc(f)} (${fmt(n)})</option>`).join("")
+    + (bos ? `<option value="-">(firewall bilgisi yok · ${fmt(bos)})</option>` : "");
+  el.value = [...el.options].some(o => o.value === once) ? once : "";
+  el.hidden = say.size === 0;   // hiçbir kayıtta cihaz yoksa (servis henüz yeni sürümle çalışmadı) kutu gizli
+}
+const fwUyar = (x, v) => !v || (v === "-" ? !fwListe(x).length : fwListe(x).includes(v));
 async function yukle() {
   try { st.veri = await getJson("api/diserisim?seri=14"); st.ham = { servisler: st.veri.servisler, engel: st.veri.engel }; dislamaUygula(false); }
   catch (e) { $("#run").className = "run hata"; $("#run").innerHTML = `<span class="err">${esc(e.message)}</span>`; $("#body").innerHTML = ""; return; }
   const kurumlar = [...new Set([...st.veri.servisler, ...st.veri.engel].map(x => x.kurum).filter(Boolean))].sort();
   $("#kurum").innerHTML = `<option value="">tüm domainler</option>` + kurumlar.map(k => `<option>${esc(k)}</option>`).join("")
     + (st.veri.servisler.some(x => !x.kurum) ? `<option value="-">(domain yok)</option>` : "");
+  fwSecenek();
   ciz();
   aiYukle(); riskYukle(); incYukle(); onayYukle();
 }
@@ -548,7 +562,7 @@ function sekme(t) {
   if (t === "islem") islemYukle(); else ciz();
 }
 $("#tabs").addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) { st.kart = null; sekme(b.dataset.tab); } });
-["#q", "#gorulme", "#kaynak", "#vipSuz", "#erisimSuz", "#kurum", "#dmz", "#nessus", "#riskSuz", "#aiSuz", "#yalnizYeni", "#ertYok"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", () => { st.limit = 500; ciz(); }));
+["#q", "#gorulme", "#kaynak", "#vipSuz", "#erisimSuz", "#fwSuz", "#kurum", "#dmz", "#nessus", "#riskSuz", "#aiSuz", "#yalnizYeni", "#ertYok"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", () => { st.limit = 500; ciz(); }));
 $("#more").addEventListener("click", () => { st.limit += 500; ciz(); });
 
 function spark(izin, engel) {
@@ -609,8 +623,8 @@ function servisVeri() {
   const sg = sonGun(), sinir = sg && g ? new Date(sg.getTime() - (g - 1) * 86400000) : null;
   let l = st.veri.servisler.filter(x =>
     (!sinir || (x.son && new Date(x.son) >= sinir)) && (!kay || (kay === "FW+CB" ? x.kaynak === "FW+CB" : kay === "FWVAR" ? (x.kaynak ?? "").includes("FW") : kay === "CBYALNIZ" ? yalnizCb(x) : (x.kaynak ?? "").includes(kay)))
-    && domUyar(x, kur) && erisimUyar(x, $("#erisimSuz").value) && (v => !v || (v === "vip" ? (x.vipTur ?? "").startsWith("vip") : v === "uye" ? x.vipTur === "uye" : !x.vipTur))($("#vipSuz").value) && dmzUyar(x) && nessusUyar(x) && (!$("#aiSuz").value || aiSinif(x) === $("#aiSuz").value) && riskUyar(x) && (!$("#yalnizYeni").checked || yeniMi(x)) && (!$("#ertYok").checked || !x.uygulama)
-    && (!q || [x.ip, `${x.ip}:${x.port}`, x.port, x.uygulama, x.ertSunucu, x.sunucu, x.segment, x.kurum, x.vip, x.kural, x.exe, x.disHedef, x.fwUygulama, riskliDom(x) ? x.domainSinif : dmzDisi(x) ? "dmz dışı" : dmzIc(x) ? "dmz" : "", ...aiExe(x).map(e => `${e.ne} ${e.kategori}`), ...(x.etiketler ?? [])]
+    && domUyar(x, kur) && erisimUyar(x, $("#erisimSuz").value) && fwUyar(x, $("#fwSuz").value) && (v => !v || (v === "vip" ? (x.vipTur ?? "").startsWith("vip") : v === "uye" ? x.vipTur === "uye" : !x.vipTur))($("#vipSuz").value) && dmzUyar(x) && nessusUyar(x) && (!$("#aiSuz").value || aiSinif(x) === $("#aiSuz").value) && riskUyar(x) && (!$("#yalnizYeni").checked || yeniMi(x)) && (!$("#ertYok").checked || !x.uygulama)
+    && (!q || [x.ip, `${x.ip}:${x.port}`, x.port, x.uygulama, x.ertSunucu, x.sunucu, x.segment, x.kurum, x.vip, x.kural, x.exe, x.disHedef, x.fwUygulama, x.fwCihaz, riskliDom(x) ? x.domainSinif : dmzDisi(x) ? "dmz dışı" : dmzIc(x) ? "dmz" : "", ...aiExe(x).map(e => `${e.ne} ${e.kategori}`), ...(x.etiketler ?? [])]
       .some(v => String(v ?? "").toLocaleLowerCase("tr").includes(q))));
   const k = st.sira.k, y = st.sira.y;
   const deger = x => ({ servis: x.ip.split(".").map(n => n.padStart(3, "0")).join(".") + ":" + String(x.port).padStart(5, "0"), uyg: x.uygulama ?? "", seg: x.segment ?? "", dom: x.kurum ?? "", dmz: riskliDom(x) ? 0 : dmzDisi(x) ? 1 : dmzIc(x) ? 3 : 2, nessus: x.dmz === false ? 0 : x.dmz ? 2 : 1, ai: { "hayır": 0, belki: 1, evet: 2, yok: 3 }[aiSinif(x)], risk: -(riskOf(x)?.puan ?? -1) - RISK_SIRA[riskOf(x)?.seviye] * 1000,
@@ -634,7 +648,7 @@ function ciz() {
       <td class="small">${tarih(x.ilk)}${yeniMi(x) ? ` <span class="r yeni">yeni</span>` : ""}</td><td class="small">${tarih(x.son)}</td>
       <td class="num">${sonGunMu(x) ? fmt(x.sonOturum) : `<span class="muted">—</span>`}</td><td class="num">${sonGunMu(x) ? fmt(x.sonDisIp) : ""}</td>
       <td class="num">${x.sonEngel ? `<span class="err">${fmt(x.sonEngel)}</span>` : ""}</td>
-      <td>${spark(x.seri, x.engelSeri)}</td><td class="num">${fmt(x.toplam)}</td><td class="num">${fmt(x.gun)}</td><td>${kaynakR(x.kaynak)}${erisimR(x)}</td>
+      <td>${spark(x.seri, x.engelSeri)}</td><td class="num">${fmt(x.toplam)}</td><td class="num">${fmt(x.gun)}</td><td>${kaynakR(x.kaynak)}${erisimR(x)}${fwListe(x).length ? `<div class="small muted" title="Görüldüğü firewall: ${esc(fwListe(x).join(", "))}">${esc(fwListe(x).slice(0, 2).join(", "))}${fwListe(x).length > 2 ? ` +${fwListe(x).length - 2}` : ""}</div>` : ""}</td>
       <td class="small kir">${esc(x.kural ?? "")}${x.exe ? `<div class="mono muted">${esc(x.exe.split(" | ").map(e => e.split("\\").pop()).join(", "))}</div>` : ""}</td>${st.ai?.acik ? `<td class="kir">${aiHucre(x)}</td>` : ""}</tr>`);
     bos = st.veri.servisler.length ? "Süzgece uyan servis yok." : "Henüz internetten erişilen servis kaydı yok.";
   } else if (st.tab === "engel") {
@@ -756,6 +770,7 @@ async function ac(x, gun) {
       ${kv("Firewall ilk / son", x.fwIlk ? `${tarih(x.fwIlk)} → ${tarih(x.fwSon)}` : "")}${kv("Carbon Black ilk / son", x.cbIlk ? `${tarih(x.cbIlk)} → ${tarih(x.cbSon)}` : "")}
       ${kv("Toplam izinli oturum", `${fmt(x.toplam)} · ${fmt(x.gun)} günde`)}
       ${kv("Public hedef (NAT öncesi)", `<span class="mono">${esc(x.disHedef ?? "")}</span>`)}
+      ${kv("Firewall (cihaz)", fwListe(x).map(f => `<span class="r">${esc(f)}</span>`).join(" "))}
       ${kv("Firewall kuralı", esc(x.kural ?? ""))}${kv("App-ID", esc(x.fwUygulama ?? ""))}
       ${kv("Karşılayan süreç (CB)", x.exe ? `<span class="mono small kir">${esc(x.exe)}</span>` : "")}${kv("Sunucu (CB)", esc(x.sunucu ?? ""))}
       ${kv("VIP", (x.vipTur ?? "").startsWith("vip") ? `<b>Hedef bir VIP</b> (F5 sanal adresi, sunucu değil) — ${esc(x.vip ?? "")}<div class="small muted">Carbon Black'in boş olması beklenir; servisi çalıştıran sunucular aşağıdaki havuz üyeleri.</div>` : esc(x.vip ?? ""))}

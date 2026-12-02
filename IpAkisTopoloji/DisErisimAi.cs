@@ -217,6 +217,7 @@ sealed partial class DisErisimService
                 + "servisi çalıştıran sunucular yukarıdaki havuz üyeleridir, uygulama / sahip onların ERT kaydından ve havuz adından anlaşılır.");
         if (x.Etiketler is { Count: > 0 } et) sb.AppendLine($"- Etiketler: {string.Join(", ", et)}");
         if (x.Erisim != null) sb.AppendLine($"- Erişim türü (firewall kaynak zonu): {ErisimMetin(x)}");
+        if (x.FwCihaz != null) sb.AppendLine($"- Görüldüğü firewall: {x.FwCihaz}");
         sb.AppendLine($"- DMZ sınıfı: {SinifMetin(x.DomainSinif, x.DmzKaynak)} · EPG: {x.Epg ?? "-"} (Nessus DMZ asset'i eksik olabilir; bu sınıf esastır)");
         sb.AppendLine($"- Nessus DMZ asset'inde: {(x.Dmz == true ? "evet" : x.Dmz == false ? "HAYIR" : "bilinmiyor")}{(x.DmzNot != null ? " (" + x.DmzNot + ")" : "")}");
         foreach (var e in exeAi) sb.AppendLine($"- Exe ön yorumu ({e.Exe}): {e.Ne} · {e.Kategori} · olası yanlış alarm: {e.YanlisAlarm} · {e.Aciklama}");

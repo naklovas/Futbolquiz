@@ -34,7 +34,7 @@ builder.Services.AddHttpClient("opinnate", c => c.Timeout = TimeSpan.FromMinutes
 builder.Services.AddHttpClient("nessus", c => c.Timeout = TimeSpan.FromMinutes(builder.Configuration.GetValue("Nessus:TimeoutMinutes", 2)))
     .ConfigurePrimaryHttpMessageHandler(() => CreateHandler(builder.Configuration.GetValue("Nessus:IgnoreSslErrors", false)));
 
-builder.Services.AddHttpClient("ai", c => c.Timeout = TimeSpan.FromMinutes(builder.Configuration.GetValue("Ai:TimeoutMinutes", 3)))
+builder.Services.AddHttpClient("ai", c => c.Timeout = TimeSpan.FromMinutes(builder.Configuration.GetValue("Ai:TimeoutMinutes", 3.0)))
     .ConfigurePrimaryHttpMessageHandler(() => CreateHandler(builder.Configuration.GetValue("Ai:IgnoreSslErrors", true)));
 
 builder.Services.AddSingleton<EnvanterService>();
