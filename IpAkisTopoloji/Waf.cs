@@ -20,13 +20,21 @@ record WafVip(string Ip, string? Port, string? Vs, string Kip, long? Engellenen,
     string? HavuzKaynak, List<WafUye> Uyeler, string? Not, string? Uygulama, string? Segment, string? Domain)
 {
     public bool Uyusmaz => Uyeler.Any(u => u.Kaynak != "F5 logu + Entropi");
+    public bool InternetAcik { get; init; }   // internetten erişilen servisler raporunda (internet zonu) var mı
 }
+// İnternetten erişilen (Palo Alto, internet zonu) VIP ama WAF listesinde yok
+record WafsizVip(string Ip, string Port, string Durum, bool Web, List<string> Havuzlar, List<WafUye> Uyeler, string? Uygulama, string? Segment, string? Domain,
+    string? DomainSinif, DateTime? Son, int? SonDisIp, long Toplam, int Gun, string? Dislama, string? FwUygulama);
 record WafF5Durum(bool Calisiyor, string? Mesaj, string? Hata, DateTime? SonGuncelleme, int Havuz, int Uye, bool Bellekte);
-record WafRapor(List<WafVip> Vipler, WafF5Durum F5, List<string> Uyarilar, string WafTablo, Dictionary<string, string> Kolonlar, bool DokumVar);
+record WafRapor(List<WafVip> Vipler, WafF5Durum F5, List<string> Uyarilar, string WafTablo, Dictionary<string, string> Kolonlar, bool DokumVar)
+{
+    public List<WafsizVip> Wafsiz { get; init; } = [];
+}
 record WafF5Istek(bool Bastan);
 
-sealed class WafService(IConfiguration cfg, EnvanterService envanter, IHttpClientFactory factory, ILogger<WafService> log)
+sealed class WafService(IConfiguration cfg, EnvanterService envanter, IHttpClientFactory factory, DisErisimService disErisim, ILogger<WafService> log)
 {
+    static readonly HashSet<int> WebPortlari = [80, 443, 8080, 8443, 8000, 8008, 8081, 8088, 8888, 9443, 4443, 7443, 10443];
     IConfigurationSection W => cfg.GetSection("Waf");
     static readonly Regex AdRx = new(@"^[A-Za-z0-9_.\[\]]+$");
     string Tablo(string anahtar, string vars) => W[anahtar] is { Length: > 0 } t && AdRx.IsMatch(t) ? t : vars;
@@ -262,6 +270,44 @@ sealed class WafService(IConfiguration cfg, EnvanterService envanter, IHttpClien
             }
             catch (SqlException ex) when (ex.Number is 208 or 207) { uyari.Add($"F5 dökümü tablosu ({dt}) okunamadı: {ex.Message}"); }
 
+        // üyeler: F5 logu ↔ Entropi
+        List<WafUye> UyeListesi(List<string> havuzlar, List<VipMember> entUye)
+        {
+            var uyeler = new Dictionary<string, (string Ip, string? Port, bool F5, bool Ent, string? Durum, DateTime? Son)>();
+            foreach (var h in havuzlar)
+                foreach (var u in f5Havuz.GetValueOrDefault(h) ?? [])
+                {
+                    string uip = u.Ip ?? UnixIp(env, u.UyeHam) ?? u.UyeHam;
+                    string key = uip + ":" + u.Port;
+                    uyeler[key] = (uip, u.Port, true, uyeler.GetValueOrDefault(key).Ent, u.Durum, u.Son);
+                }
+            foreach (var m in entUye)
+            {
+                string key = m.Ip + ":" + m.Port;
+                var e = uyeler.GetValueOrDefault(key);
+                uyeler[key] = (m.Ip, m.Port, e.F5, true, e.Durum, e.Son);
+            }
+            return uyeler.Values.Select(u =>
+            {
+                var apps = env.AppsOnIp(u.Ip);
+                var ipUyg = apps.Select(a => a.AppName).Where(a => !string.IsNullOrWhiteSpace(a)).Distinct().Take(2).ToList();
+                string? uyg = apps.Where(a => a.Port == u.Port).Select(a => a.AppName).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a))
+                    ?? (ipUyg.Count > 0 ? string.Join(" | ", ipUyg) + " (IP)" : null);
+                var seg = Ip4(u.Ip) is { } i4 ? env.FindSegment(i4) : null;
+                return new WafUye(u.Ip, u.Port, u.F5 && u.Ent ? "F5 logu + Entropi" : u.F5 ? "yalnız F5 logu" : "yalnız Entropi", u.Durum, u.Son,
+                    apps.Select(a => a.UnixName).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)), uyg, seg?.Label, seg?.Vlan, seg?.Domain);
+            }).OrderBy(u => u.Kaynak).ThenBy(u => u.Ip).ToList();
+        }
+
+        // İnternetten erişilen servisler (DisErisimServisi / Palo Alto): hangi VIP'ler internete açık
+        Dictionary<(string, string), DeServis> dis = new();
+        try
+        {
+            var dl = await disErisim.ListeAsync(1, ct);
+            foreach (var x in dl.Servisler.Where(x => x.Erisim == "internet")) dis.TryAdd((x.Ip, x.Port.ToString(CultureInfo.InvariantCulture)), x);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { uyari.Add("İnternetten erişilen servisler okunamadı (WAF'sız VIP listesi boş): " + ex.Message); }
+
         var vipler = new List<WafVip>();
         foreach (var r in waf)
         {
@@ -289,32 +335,8 @@ sealed class WafService(IConfiguration cfg, EnvanterService envanter, IHttpClien
                 if (yakin.Count is > 0 and <= 3) { havuzlar = yakin; kaynak = "ad benzerliği (içerme — kontrol edin)"; }
             }
 
-            // üyeler: F5 logu ↔ Entropi
-            var uyeler = new Dictionary<string, (string Ip, string? Port, bool F5, bool Ent, string? Durum, DateTime? Son)>();
-            foreach (var h in havuzlar)
-                foreach (var u in f5Havuz.GetValueOrDefault(h) ?? [])
-                {
-                    string uip = u.Ip ?? UnixIp(env, u.UyeHam) ?? u.UyeHam;
-                    string key = uip + ":" + u.Port;
-                    uyeler[key] = (uip, u.Port, true, uyeler.GetValueOrDefault(key).Ent, u.Durum, u.Son);
-                }
-            var entUye = (entPort.Count > 0 ? entPort : entIp).Where(m => havuzlar.Count == 0 || m.Pool == null || havuzlar.Contains(HavuzAd(m.Pool), StringComparer.OrdinalIgnoreCase));
-            foreach (var m in entUye)
-            {
-                string key = m.Ip + ":" + m.Port;
-                var e = uyeler.GetValueOrDefault(key);
-                uyeler[key] = (m.Ip, m.Port, e.F5, true, e.Durum, e.Son);
-            }
-            var liste = uyeler.Values.Select(u =>
-            {
-                var apps = env.AppsOnIp(u.Ip);
-                var ipUyg = apps.Select(a => a.AppName).Where(a => !string.IsNullOrWhiteSpace(a)).Distinct().Take(2).ToList();
-                string? uyg = apps.Where(a => a.Port == u.Port).Select(a => a.AppName).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a))
-                    ?? (ipUyg.Count > 0 ? string.Join(" | ", ipUyg) + " (IP)" : null);
-                var seg = Ip4(u.Ip) is { } i4 ? env.FindSegment(i4) : null;
-                return new WafUye(u.Ip, u.Port, u.F5 && u.Ent ? "F5 logu + Entropi" : u.F5 ? "yalnız F5 logu" : "yalnız Entropi", u.Durum, u.Son,
-                    apps.Select(a => a.UnixName).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)), uyg, seg?.Label, seg?.Vlan, seg?.Domain);
-            }).OrderBy(u => u.Kaynak).ThenBy(u => u.Ip).ToList();
+            var entUye = (entPort.Count > 0 ? entPort : entIp).Where(m => havuzlar.Count == 0 || m.Pool == null || havuzlar.Contains(HavuzAd(m.Pool), StringComparer.OrdinalIgnoreCase)).ToList();
+            var liste = UyeListesi(havuzlar, entUye);
 
             string? not = havuzlar.Count == 0 ? "havuz bulunamadı (F5 dökümü / Entropi / ad benzerliği ile bağlanamadı)"
                 : liste.Count == 0 ? "havuz bulundu ama üyesi bilinmiyor (F5 logunda bu havuzun üye değişimi yok, Entropi'de de üye yok)"
@@ -322,10 +344,36 @@ sealed class WafService(IConfiguration cfg, EnvanterService envanter, IHttpClien
             var vapps = env.AppsOnIp(ip).Where(a => a.Port == port || port == null).Select(a => a.AppName).Where(a => !string.IsNullOrWhiteSpace(a)).Distinct().ToList();
             var vseg = env.FindSegment(ip);
             vipler.Add(new WafVip(ip, port, vs, kip, engel, ihlal, Al(r, "son"), havuzlar, kaynak, liste, not,
-                vapps.Count > 0 ? string.Join(" | ", vapps.Take(3)) : liste.Select(u => u.Uygulama).FirstOrDefault(u => u != null), vseg?.Label, vseg?.Domain));
+                vapps.Count > 0 ? string.Join(" | ", vapps.Take(3)) : liste.Select(u => u.Uygulama).FirstOrDefault(u => u != null), vseg?.Label, vseg?.Domain)
+                { InternetAcik = port != null && dis.ContainsKey((ip, port)) });
         }
-        if (DokumTablo == null) uyari.Add("F5 dökümü tanımlı değil (Waf:VipHavuzTablosu): VIP → havuz bağı Entropi ve ad benzerliğiyle kuruluyor.");
-        return new WafRapor(vipler, Durum(sonG, f5Havuz.Count, f5.Count, bellekte), uyari, WafTablo, kolonlar, DokumTablo != null);
+        // WAF'SIZ: internetten erişilen (karşı kurum değil) ve VIP olan (Entropi VIP listesi ya da ERT VIP_IP) ama WAF listesinde olmayan IP:port
+        var wafKey = vipler.Where(v => v.Port != null).Select(v => (v.Ip, v.Port!)).ToHashSet();
+        var wafIp = vipler.Select(v => v.Ip).ToHashSet();
+        var ertVip = env.HostIps.SelectMany(h => env.AppsOnIp(h)).Where(a => !string.IsNullOrWhiteSpace(a.VipIp))
+            .GroupBy(a => a.VipIp!.Trim()).ToDictionary(g => g.Key, g => g.ToList());
+        var wafsiz = new List<WafsizVip>();
+        foreach (var ((ip, port), x) in dis)
+        {
+            if (wafKey.Contains((ip, port))) continue;
+            var entPort = env.VipMembers(ip).Where(m => m.LbPort == port).ToList();
+            var entIp = env.VipMembers(ip);
+            bool ertte = ertVip.ContainsKey(ip);
+            if (entIp.Count == 0 && !ertte && (x.VipTur ?? "") is not ("vip" or "vip-port")) continue;   // VIP değil
+            var havuzlar = (entPort.Count > 0 ? entPort : entIp).Select(m => m.Pool).OfType<string>().Where(p => p.Length > 0).Select(HavuzAd).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var uyeler = UyeListesi(havuzlar, entPort.Count > 0 ? entPort : entIp);
+            if (uyeler.Count == 0 && ertte)   // Entropi VIP listesinde yoksa ERT VIP_IP kayıtlarından (son çare)
+                uyeler = ertVip[ip].Where(a => a.VipPort == null || a.VipPort == port).Select(a => a.Ip).OfType<string>().Distinct()
+                    .Select(u => { var seg = env.FindSegment(u); var ap = env.AppsOnIp(u);
+                        return new WafUye(u, ertVip[ip].FirstOrDefault(a => a.Ip == u)?.Port, "yalnız ERT (VIP_IP)", null, null, ap.Select(a => a.UnixName).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)),
+                            ap.Select(a => a.AppName).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)), seg?.Label, seg?.Vlan, seg?.Domain); }).ToList();
+            bool web = int.TryParse(port, out int pn) && WebPortlari.Contains(pn) || Regex.IsMatch(x.FwUygulama ?? "", "web-browsing|ssl|http", RegexOptions.IgnoreCase);
+            string durum = wafIp.Contains(ip) ? "WAF bu VIP'in başka portunda" : web ? "WAF yok" : "WAF yok · HTTP dışı port (WAF uygulanamaz)";
+            wafsiz.Add(new WafsizVip(ip, port, durum, web, havuzlar, uyeler, x.Uygulama, x.Segment, x.Kurum, x.DomainSinif, x.Son, x.SonDisIp, x.Toplam, x.Gun, x.Dislama, x.FwUygulama));
+        }
+        wafsiz = [.. wafsiz.OrderBy(w => w.Web ? 0 : 1).ThenByDescending(w => w.SonDisIp ?? 0).ThenBy(w => w.Ip)];
+        if (DokumTablo == null) uyari.Add("Bilgi: F5'ten alınmış \"VIP → havuz\" listesi tanımlı değil (isteğe bağlı, Waf:VipHavuzTablosu). VIP'in hangi havuzu kullandığı şimdilik Entropi VIP listesinden ve ad benzerliğinden bulunuyor; F5 ekibinden liste alınıp doku'da bir tabloya konursa en kesin kaynak o olur.");
+        return new WafRapor(vipler, Durum(sonG, f5Havuz.Count, f5.Count, bellekte), uyari, WafTablo, kolonlar, DokumTablo != null) { Wafsiz = wafsiz };
     }
 
     // F5 üyesi IP değil ad ise (node adı): ERT sunucu adıyla IP
@@ -342,9 +390,9 @@ sealed class WafService(IConfiguration cfg, EnvanterService envanter, IHttpClien
     {
         static string T(DateTime? d) => d?.ToString("dd.MM.yyyy HH:mm") ?? "";
         var s1 = new List<object?[]> { new object?[] { "VIP IP", "PORT", "VIP ADI", "WAF KİPİ", "ENGELLENEN", "İHLAL", "SON", "HAVUZ", "HAVUZ BAĞI KAYNAĞI",
-            "ÜYE SAYISI", "ENTROPİ İLE UYUŞMAZ", "UYGULAMA (ERT)", "SEGMENT", "DOMAIN", "NOT" } };
+            "ÜYE SAYISI", "ENTROPİ İLE UYUŞMAZ", "İNTERNETE AÇIK", "UYGULAMA (ERT)", "SEGMENT", "DOMAIN", "NOT" } };
         s1.AddRange(r.Vipler.Select(v => new object?[] { v.Ip, v.Port, v.Vs, v.Kip, v.Engellenen, v.Ihlal, v.Son, string.Join(" | ", v.Havuzlar), v.HavuzKaynak,
-            v.Uyeler.Count, v.Uyusmaz ? "evet" : "", v.Uygulama, v.Segment, v.Domain, v.Not }));
+            v.Uyeler.Count, v.Uyusmaz ? "evet" : "", v.InternetAcik ? "evet" : "", v.Uygulama, v.Segment, v.Domain, v.Not }));
         var s2 = new List<object?[]> { new object?[] { "VIP IP", "PORT", "VIP ADI", "WAF KİPİ", "HAVUZ", "ÜYE IP", "ÜYE PORT", "ÜYE KAYNAĞI", "F5 SON DURUM",
             "F5 SON DEĞİŞİM", "SUNUCU (ERT)", "UYGULAMA (ERT)", "SEGMENT", "VLAN", "DOMAIN" } };
         foreach (var v in r.Vipler)
@@ -357,6 +405,10 @@ sealed class WafService(IConfiguration cfg, EnvanterService envanter, IHttpClien
             new object?[] { "\"yalnız Entropi\" üyesi yanlış demek değildir: durum değiştirmeyen üye F5 logunda görünmez." },
             new object?[] { "\"yalnız F5 logu\" üyesi Entropi'nin VIP listesinde yoktur (envanter eksiği olabilir)." } };
         s3.AddRange(r.Uyarilar.Select(u => new object?[] { u }));
-        return Xlsx.Yaz([("WAF VIP'leri", s1), ("Üye sunucular", s2), ("Bilgi", s3)]);
+        var s4 = new List<object?[]> { new object?[] { "VIP IP", "PORT", "DURUM", "HAVUZ (ENTROPİ)", "ÜYE SAYISI", "ÜYELER", "UYGULAMA (ERT)", "SEGMENT", "DOMAIN",
+            "DMZ SINIFI", "SON GÖRÜLME", "SON GÜN DIŞ IP", "TOPLAM OTURUM", "GÖRÜLDÜĞÜ GÜN", "APP-ID", "DIŞLANDI" } };
+        s4.AddRange(r.Wafsiz.Select(w => new object?[] { w.Ip, w.Port, w.Durum, string.Join(" | ", w.Havuzlar), w.Uyeler.Count,
+            string.Join(", ", w.Uyeler.Select(u => u.Ip + (u.Port != null ? ":" + u.Port : ""))), w.Uygulama, w.Segment, w.Domain, w.DomainSinif, T(w.Son), w.SonDisIp, w.Toplam, w.Gun, w.FwUygulama, w.Dislama }));
+        return Xlsx.Yaz([("WAF VIP'leri", s1), ("Üye sunucular", s2), ("WAF'sız internete açık VIP", s4), ("Bilgi", s3)]);
     }
 }

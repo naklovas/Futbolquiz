@@ -1746,3 +1746,10 @@ atılır) > Entropi yalnız IP > ad içerme (≤3 aday). Üyeler F5 logundan (no
 Entropi" (yanlış demek değil: F5 değişmeyeni loglamaz); ERT sunucu / uygulama, segment / VLAN / domain. Uçlar GET `/api/waf`, POST `/api/waf/f5 {bastan}`,
 GET `/api/waf/excel` (Disari; 3 sayfa). Yetki `Waf` ya da `DisErisim`. Sayfa: durum bandı, kartlar (süzgeç), kip / bağ / uyuşmaz süzgeçleri, VIP satırı açılınca
 üye tablosu. Bağlantılar: topoloji sekme çubuğu "WAF raporu ↗", diserisim başlığı. Sahte Splunk + docker DB + Playwright ile denendi.
+Canlı: wafs içe aktarılırken dest_ip float'a dönmüştü ("1.72222e+009") → tablo varchar(50) ile yeniden kuruldu, Entropi IP eşleşmesi 109 / 140.
+İNTERNETE AÇIK, WAF'SIZ VIP (kullanıcı: "dışarıya bağlantısı olup da WAF'ın hiç olmadığı VIP'ler, bunları da bulmamız şart"): WafService'e DisErisimService;
+`DisErisimService.ListeAsync(1)` servislerinden Erisim == "internet" (VPN / özel hat / VPN GW hariç) olup WAF (ip, port) kümesinde OLMAYAN ve VIP olan (Entropi
+VipMembers, ERT VIP_IP ya da VipTur vip / vip-port) servisler → `WafRapor.Wafsiz` (`WafsizVip`: durum "WAF yok" / "WAF bu VIP'in başka portunda" / "… HTTP dışı port
+(WAF uygulanamaz)", `Web` = port `WebPortlari` ya da App-ID web-browsing / ssl / http; üyeler UyeListesi, yoksa ERT VIP_IP'den "yalnız ERT (VIP_IP)"; sıra web önce, son dış
+IP). WAF'lı VIP'lerde `InternetAcik`. Sayfada sekmeler "🛡 WAF'lı VIP'ler | ⚠ İnternete açık, WAF'sız VIP'ler", kırmızı kart, 🌐 rozeti; Excel "WAF'sız internete açık VIP" sayfası.
+F5 dökümü uyarısı "Bilgi: … isteğe bağlı" diye yumuşatıldı (sayfa onsuz çalışır). DF_F5_HAVUZ_UYE anahtar kolonları NVARCHAR(200) (900 bayt sınırı).
