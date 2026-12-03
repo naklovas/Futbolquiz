@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeltaFlow · WAF raporu</title>
+<link rel="icon" href="deltaflow.svg">
+<!--
+  WAF raporu (Waf.cs): F5 WAF (ASM) arkasındaki VIP'ler ve havuz üyesi sunucular.
+  WAF VIP listesi: kullanıcının doku tablosu (Waf:Tablo). Havuz → üye: F5'in kendi sağlık kontrolü logu (Splunk, DF_F5_HAVUZ_UYE'de birikir).
+  VIP → havuz: F5 dökümü (varsa) > Entropi VIP IP:port > ad benzerliği > Entropi yalnız IP. Üyeler F5 logu ile Entropi arasında karşılaştırılır.
+-->
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --text: #1d2330; --muted: #677084; --line: #dde1e8;
+    --in: #2f6fd6; --in-soft: #e5eefc; --ok: #2e8b57; --err: #c8353a; --warn: #b7791f; --pq: #6b3fa0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14171d; --panel: #1c2028; --text: #e4e7ec; --muted: #9098a8; --line: #2d333e;
+      --in: #6ea0f0; --in-soft: #1f2d45; --ok: #5cc28a; --err: #ef6b6f; --warn: #e0b050; --pq: #b48ce6;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14171d; --panel: #1c2028; --text: #e4e7ec; --muted: #9098a8; --line: #2d333e;
+    --in: #6ea0f0; --in-soft: #1f2d45; --ok: #5cc28a; --err: #ef6b6f; --warn: #e0b050; --pq: #b48ce6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { padding: 14px 20px; background: var(--panel); border-bottom: 1px solid var(--line); display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  header img { width: 30px; height: 30px; }
+  header h1 { margin: 0; font-size: 19px; }
+  header a { color: var(--muted); text-decoration: none; font-size: 13px; }
+  header a:hover { color: var(--in); }
+  header .sp { flex: 1; }
+  #me { font-size: 12.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; }
+  main { padding: 18px 20px 40px; max-width: 1900px; margin: 0 auto; display: grid; gap: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .sub { color: var(--muted); font-size: 12.5px; }
+  input, select, button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  button { cursor: pointer; } button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--in); border-color: var(--in); color: #fff; font-weight: 600; }
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; } .tools .sp { flex: 1; }
+  .run { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; background: var(--bg); display: grid; gap: 6px; font-size: 13px; }
+  .run.hata { border-color: var(--err); }
+  .err { color: var(--err); } .uyari { font-size: 12.5px; color: var(--warn); }
+  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--in); border-radius: 50%; animation: sp .8s linear infinite; vertical-align: -2px; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .stats { display: flex; gap: 8px; flex-wrap: wrap; }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; min-width: 140px; background: var(--bg); cursor: pointer; }
+  .stat b { display: block; font-size: 20px; } .stat span { font-size: 12px; color: var(--muted); }
+  .stat.on { border-color: var(--in); background: var(--in-soft); }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .03em; position: sticky; top: 0; background: var(--panel); }
+  tr.vip { cursor: pointer; } tr.vip:hover td { background: var(--bg); } tr.vip.acik td { background: var(--in-soft); }
+  .mono { font-family: Consolas, ui-monospace, monospace; font-size: 12.5px; }
+  .r { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 6px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .r.ok { color: var(--ok); border-color: var(--ok); } .r.warn { color: var(--warn); border-color: var(--warn); } .r.err { color: var(--err); border-color: var(--err); } .r.pq { color: var(--pq); border-color: var(--pq); }
+  .detay td { background: var(--bg); padding: 10px 14px 14px 34px; }
+  .detay table { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  .scroll { overflow: auto; max-height: calc(100vh - 230px); }
+  a { color: var(--in); }
+</style>
+</head>
+<body>
+<header>
+  <img src="deltaflow.svg" alt="">
+  <div><h1>WAF raporu</h1>
+    <div class="sub">F5 WAF arkasındaki VIP'ler ve havuz üyesi sunucular · havuz üyeleri F5'in kendi sağlık kontrolü logundan, Entropi ile karşılaştırmalı</div></div>
+  <span class="sp"></span>
+  <a href="diserisim.html" target="_blank" rel="noopener">İnternetten erişilen servisler ↗</a>
+  <a href="./">← DeltaFlow</a>
+  <span id="me">…</span>
+</header>
+<main>
+  <section class="panel" style="display:grid;gap:12px">
+    <div class="run" id="run"><span><span class="spinner"></span> Yükleniyor…</span></div>
+    <div class="tools">
+      <button type="button" id="f5" title="F5 sağlık kontrolü logunu son güncellemeden bu yana Splunk'tan okur">↻ F5 logunu güncelle</button>
+      <button type="button" id="f5bas" title="Kayıtlı havuz üyelerini siler, son 90 günü baştan okur (uzun sürer)">Baştan oku (90 gün)</button>
+      <span class="sp"></span>
+      <button type="button" id="excel">📊 Excel</button>
+    </div>
+    <div id="uyari"></div>
+    <div class="stats" id="stats"></div>
+  </section>
+  <section class="panel" style="display:grid;gap:10px">
+    <div class="tools">
+      <input id="q" placeholder="ara: IP, VIP adı, havuz, sunucu, uygulama…" style="min-width:300px">
+      <select id="kip"><option value="">WAF kipi: hepsi</option><option value="engelliyor">engelliyor</option><option value="izliyor">yalnız izliyor</option></select>
+      <select id="bag"><option value="">Havuz bağı: hepsi</option><option value="dokum">F5 dökümü</option><option value="entropi">Entropi</option><option value="ad">ad benzerliği</option><option value="yok">bulunamadı</option></select>
+      <label class="sub"><input type="checkbox" id="uyusmaz"> yalnız Entropi ile uyuşmayanlar</label>
+      <span class="sp"></span><span class="sub" id="say"></span>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th>VIP</th><th>WAF kipi</th><th>Engellenen / ihlal</th><th>Havuz</th><th>Üye sunucular</th><th>Uygulama (ERT)</th><th>Segment · domain</th><th>Not</th></tr></thead>
+      <tbody id="body"></tbody>
+    </table></div>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = n => n == null ? "" : Number(n).toLocaleString("tr-TR");
+const tarih = d => d ? new Date(d).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) : "—";
+const st = { veri: null, acik: new Set(), kart: "", zam: null, yetki: true };
+
+async function getJson(u, o) {
+  const r = await fetch(u, o); const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j;
+}
+async function yukle() {
+  try { st.veri = await getJson("api/waf"); }
+  catch (e) { $("#run").className = "run hata"; $("#run").innerHTML = `<span class="err">${esc(e.message)}</span>`; $("#body").innerHTML = ""; return; }
+  ciz();
+  clearTimeout(st.zam);
+  if (st.veri.f5.calisiyor) st.zam = setTimeout(yukle, 5000);
+}
+function kipR(k) { return k === "engelliyor" ? `<span class="r ok">engelliyor</span>` : k.startsWith("yalnız") ? `<span class="r warn" title="Politika öğrenme / transparent kipinde: saldırıyı loglar ama engellemez">yalnız izliyor</span>` : `<span class="r">${esc(k)}</span>`; }
+function bagTur(v) { const k = v.havuzKaynak || ""; return !k ? "yok" : k.startsWith("F5") ? "dokum" : k.startsWith("Entropi") ? "entropi" : "ad"; }
+function bagR(v) {
+  const t = bagTur(v);
+  return t === "yok" ? `<span class="r err">havuz bulunamadı</span>` : `<span class="r ${t === "dokum" ? "ok" : t === "entropi" ? "pq" : "warn"}" title="VIP → havuz bağı nereden kuruldu">${esc(v.havuzKaynak)}</span>`;
+}
+const UYE_SINIF = { "F5 logu + Entropi": "ok", "yalnız F5 logu": "warn", "yalnız Entropi": "pq" };
+const UYE_IPUCU = { "F5 logu + Entropi": "F5'in sağlık logunda da Entropi'nin VIP listesinde de var", "yalnız F5 logu": "F5 bu sunucuyu havuz üyesi olarak yokluyor ama Entropi'nin VIP listesinde yok (envanter eksiği olabilir)",
+  "yalnız Entropi": "Entropi'de havuz üyesi; F5 logunda görünmüyor — durumu hiç değişmemiş olabilir (F5 yalnız değişimi loglar) ya da havuzdan çıkarılmış olabilir" };
+function uyeOzet(v) {
+  if (!v.uyeler.length) return `<span class="sub">—</span>`;
+  const say = {}; v.uyeler.forEach(u => say[u.kaynak] = (say[u.kaynak] || 0) + 1);
+  return `<b>${fmt(v.uyeler.length)}</b> ` + Object.entries(say).map(([k, n]) => `<span class="r ${UYE_SINIF[k] || ""}" title="${esc(UYE_IPUCU[k] || "")}">${fmt(n)} ${esc(k)}</span>`).join(" ");
+}
+function uyeTablo(v) {
+  if (!v.uyeler.length) return `<span class="sub">${esc(v.not || "Üye bulunamadı.")}</span>`;
+  return `<table><thead><tr><th>Üye</th><th>Kaynak</th><th>F5 son durum</th><th>F5 son değişim</th><th>Sunucu (ERT)</th><th>Uygulama (ERT)</th><th>Segment · VLAN</th><th>Domain</th></tr></thead><tbody>${v.uyeler.map(u => `<tr>
+      <td class="mono"><a href="./?ip=${encodeURIComponent(u.ip)}" target="_blank" rel="noopener" title="IP topolojisini aç">${esc(u.ip)}</a>${u.port ? ":" + esc(u.port) : ""}</td>
+      <td><span class="r ${UYE_SINIF[u.kaynak] || ""}" title="${esc(UYE_IPUCU[u.kaynak] || "")}">${esc(u.kaynak)}</span></td>
+      <td>${u.sonDurum ? `<span class="r ${/up|enabled|available/i.test(u.sonDurum) ? "ok" : "err"}">${esc(u.sonDurum)}</span>` : ""}</td>
+      <td class="sub">${u.sonGorulme ? tarih(u.sonGorulme) : ""}</td><td>${esc(u.sunucu)}</td><td>${u.uygulama ? esc(u.uygulama) : `<span class="err sub">ERT'de yok</span>`}</td>
+      <td class="sub">${esc([u.segment, u.vlan ? "VLAN " + u.vlan : ""].filter(Boolean).join(" · "))}</td><td class="sub">${esc(u.domain)}</td></tr>`).join("")}</tbody></table>`;
+}
+function suz() {
+  const v = st.veri; if (!v) return [];
+  const q = $("#q").value.trim().toLocaleLowerCase("tr"), kip = $("#kip").value, bag = $("#bag").value, uy = $("#uyusmaz").checked, k = st.kart;
+  return v.vipler.filter(x => (!kip || (kip === "engelliyor" ? x.kip === "engelliyor" : x.kip.startsWith("yalnız")))
+    && (!bag || bagTur(x) === bag) && (!uy || x.uyusmaz)
+    && (!k || (k === "eng" ? x.kip === "engelliyor" : k === "izl" ? x.kip.startsWith("yalnız") : k === "yok" ? !x.havuzlar.length : k === "uy" ? x.uyusmaz : k === "uyesiz" ? !x.uyeler.length : true))
+    && (!q || [x.ip, `${x.ip}:${x.port}`, x.vs, x.havuzlar.join(" "), x.uygulama, x.segment, x.domain, ...x.uyeler.flatMap(u => [u.ip, u.sunucu, u.uygulama])]
+      .some(s => String(s ?? "").toLocaleLowerCase("tr").includes(q))));
+}
+function ciz() {
+  const v = st.veri, f = v.f5;
+  $("#run").className = "run" + (f.hata ? " hata" : "");
+  $("#run").innerHTML = `<span><b>WAF VIP listesi:</b> ${esc(v.wafTablo)} · ${fmt(v.vipler.length)} VIP <span class="sub">(kolonlar: ${esc(Object.entries(v.kolonlar).map(([a, b]) => `${a}=${b}`).join(", "))})</span></span>
+    <span><b>F5 sağlık logu:</b> ${fmt(f.havuz)} havuz, ${fmt(f.uye)} üye kaydı · son güncelleme ${tarih(f.sonGuncelleme)}${f.bellekte ? ` <span class="uyari">(DF_F5_HAVUZ_UYE tablosu yok — yalnız bellekte; sql/waf.sql)</span>` : ""}</span>
+    ${f.calisiyor ? `<span><span class="spinner"></span> ${esc(f.mesaj || "F5 logu okunuyor")}</span>` : f.hata ? `<span class="err">F5 logu okunamadı: ${esc(f.hata)}</span>` : f.mesaj ? `<span class="sub">Son okuma: ${esc(f.mesaj)}</span>` : ""}`;
+  $("#f5").disabled = $("#f5bas").disabled = f.calisiyor;
+  $("#uyari").innerHTML = v.uyarilar.map(u => `<div class="uyari">⚠ ${esc(u)}</div>`).join("");
+  const L = v.vipler, uyeIp = new Set(L.flatMap(x => x.uyeler.map(u => u.ip)));
+  const kart = (k, n, ad, ek) => `<div class="stat ${st.kart === k ? "on" : ""}" data-kart="${k}"><b>${fmt(n)}</b><span>${ad}</span>${ek ? `<div class="sub">${ek}</div>` : ""}</div>`;
+  $("#stats").innerHTML = kart("", L.length, "WAF VIP'i", `${fmt(uyeIp.size)} farklı üye sunucu`)
+    + kart("eng", L.filter(x => x.kip === "engelliyor").length, "engelliyor", "WAF saldırıyı durduruyor")
+    + kart("izl", L.filter(x => x.kip.startsWith("yalnız")).length, "yalnız izliyor", "öğrenme / transparent: engellemiyor")
+    + kart("yok", L.filter(x => !x.havuzlar.length).length, "havuzu bulunamayan", "VIP → havuz bağı kurulamadı")
+    + kart("uyesiz", L.filter(x => !x.uyeler.length).length, "üyesi bilinmeyen")
+    + kart("uy", L.filter(x => x.uyusmaz).length, "Entropi ile uyuşmayan", "yalnız F5 logunda ya da yalnız Entropi'de üye");
+  const l = suz();
+  $("#say").textContent = `${fmt(l.length)} / ${fmt(L.length)} VIP`;
+  $("#body").innerHTML = l.map(x => { const key = `${x.ip}:${x.port}`, acik = st.acik.has(key);
+    return `<tr class="vip ${acik ? "acik" : ""}" data-k="${esc(key)}"><td><span class="mono"><b>${esc(x.ip)}</b>${x.port ? ":" + esc(x.port) : ""}</span><div class="sub">${esc(x.vs)}</div></td>
+      <td>${kipR(x.kip)}</td><td>${x.engellenen != null ? fmt(x.engellenen) : "—"} / ${x.ihlal != null ? fmt(x.ihlal) : "—"}<div class="sub">${esc(x.son)}</div></td>
+      <td>${x.havuzlar.map(h => `<div class="mono">${esc(h)}</div>`).join("")}${bagR(x)}</td>
+      <td>${uyeOzet(x)}</td><td>${esc(x.uygulama)}</td><td class="sub">${esc([x.segment, x.domain].filter(Boolean).join(" · "))}</td><td class="sub">${esc(x.not)}</td></tr>`
+      + (acik ? `<tr class="detay"><td colspan="8">${uyeTablo(x)}</td></tr>` : ""); }).join("")
+    || `<tr><td colspan="8" class="sub">Gösterilecek VIP yok.</td></tr>`;
+}
+$("#body").addEventListener("click", e => { const tr = e.target.closest("tr.vip"); if (!tr || e.target.closest("a")) return;
+  const k = tr.dataset.k; st.acik.has(k) ? st.acik.delete(k) : st.acik.add(k); ciz(); });
+$("#stats").addEventListener("click", e => { const s = e.target.closest(".stat"); if (!s) return; st.kart = st.kart === s.dataset.kart ? "" : s.dataset.kart; ciz(); });
+["#q", "#kip", "#bag", "#uyusmaz"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", () => st.veri && ciz()));
+async function f5(bastan) {
+  if (bastan && !confirm("Kayıtlı havuz üyeleri silinip son 90 gün baştan okunacak. Uzun sürebilir. Devam?")) return;
+  try { await getJson("api/waf/f5", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bastan }) }); }
+  catch (e) { alert(e.message); }
+  setTimeout(yukle, 800);
+}
+$("#f5").addEventListener("click", () => f5(false));
+$("#f5bas").addEventListener("click", () => f5(true));
+$("#excel").addEventListener("click", () => { location.href = "api/waf/excel"; });
+(async () => {
+  const me = await fetch("api/me").then(r => r.ok ? r.json() : null).catch(() => null);
+  $("#me").textContent = me?.name || "—";
+  if (me?.yetki && !me.yetki.waf && !me.yetki.diserisim) {
+    $("#run").className = "run hata"; $("#run").innerHTML = `<span class="err">🔒 WAF raporu yetkiniz yok. Yetki DokuPanel'den verilir (Yetki:Waf ya da dış erişim yetkisi).</span>`;
+    document.querySelectorAll("button").forEach(b => b.disabled = true); return;
+  }
+  if (me?.yetki && !me.yetki.disari) $("#excel").disabled = true;
+  yukle();
+})();
+</script>
+</body>
+</html>

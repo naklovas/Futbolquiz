@@ -60,6 +60,7 @@ topoloji çizer ve şirket içi AI'a etki analizi yaptırır. Canlıda IIS'te, W
 | `DisErisimAi.cs` | İnternetten erişilenler · AI yorumu: exe'leri toplu (olası yanlış alarm mı) ve tek servis değerlendirmesi, mevcut `Ai:Url` bağlantısıyla |
 | `../DisErisimServisi/` | AYRI Windows servisi (repo kökünde): her gece önceki günün firewall + Carbon Black verisinden internetten erişilen iç servisleri DF_DIS_ERISIM*'e yazar |
 | `Kripto.cs` | Kripto envanteri (`wwwroot/kripto.html`): Nessus sertifika (10863) / şifre takımı (21643) / SSH (70657) / TLS sürümü sonuçlarından sunucu × port anahtar, imza, ileri gizlilik, PQC önceliği (DF_KRIPTO_ENVANTER) |
+| `Waf.cs` | WAF raporu (`wwwroot/waf.html`): kullanıcının WAF VIP tablosu (Waf:Tablo) → havuz (F5 dökümü / Entropi IP:port / ad benzerliği) → üyeler (F5 sağlık logu, DF_F5_HAVUZ_UYE) + Entropi karşılaştırması |
 | `Yetki.cs` | İşlem + sayfa yetkileri (yazma, topoloji, dışa aktarma, toplu tahmin, TLS, fiziksel, açıklık taraması, erişim, işlev, etiket, eksik, imza, segment, dış erişim, kripto, dış erişim inceleme / dışlamalar / karar, config taraması) — DokuPanel site kayıtları |
 | `AuthHelper.cs` | Kullanıcının verdiği DokuPanel yetki helper'ı (namespace `AppRel`), anahtar config'den |
 
@@ -1728,3 +1729,20 @@ KESİLME (canlı: tüm repo 121 → 34.634 satır, 9.280 sunucu, "MaxSayfa sın�
 SÜZÜLMÜŞ EXCEL (kullanıcı: "Excel filtrelediğim şekli ile gitmiyor" — GET /api/kripto/excel tüm sonucu veriyordu): süzgeç / kart / sıralama varsa `POST /api/kripto/excel
 {kayit, anahtarlar: ["ip|port|protokol"] (ekrandaki sırayla, `suz()`), suzgec}` (`KriptoExcelIstek`), blob indirme; Özet'te "Süzgeç (ekranda)" + "Tüm sonuçtaki satır", dosya adı
 "_suzulmus"; Envanter ve "Acil ve yüksek" sayfaları süzülmüş satırlardan. Süzgeç yoksa eski GET. Kaydedilemeyen (bellekteki, id 0) sonuçta kayit null gönderilir. Playwright'la denendi.
+
+## WAF raporu (03.12.2026)
+Kullanıcı: "WAF arkasındaki sunucuları görebilir miyiz" → F5 VIP'i olmak WAF demek değil (LTM ≠ ASM); WAF'lı VIP = F5 güvenlik logunda (index=f5) olayı olan VIP;
+engelleme kipi = `enforcement_action=block` / `request_status=blocked` görülen, yalnız `illegal` / `alarm` = öğrenme / transparent (engellemiyor). Splunk'ta vs_name alan
+çıkarma hatası ("/", "/C", "/Co"… baş parçaları) → `mvindex(mvsort(vs_name), -1)`; uzun aramada süzgeç base search'te olmalı. Kullanıcı sonucu doku'da `dbo.wafs`'a
+koydu (140 VIP). "Entropi VIP listesi öncelikli olmasın, son çare / karşılaştırma". F5 sağlık logu ("Pool X member ip:port monitor status") 90 günde ~150 sayfa
+havuz → üye; yalnız durumu değişen üyeleri yazar. VIP adı ↔ havuz adı kökü eşleşmesi az tuttu; kullanıcının SQL'inde wafs IP:port ↔ vip_envanteri
+loadbalancer_ip:port 140 / 0 (sebep araştırılıyor).
+`Waf.cs` WafService: wafs `SELECT *`, kolonlar esnek (`Adaylar`: ip / port / vs / kip / engellenen / ihlal / son; `Waf:Kolonlar:<alan>` ile verilir), vs değerleri
+satır / | ile bölünür, baş parçaları atılır (`VsTemiz`). F5 logu: `F5Baslat(bastan)` arka plan → Splunk `"monitor status"` rex havuz / uye / durum, stats by havuz uye →
+DF_F5_HAVUZ_UYE MERGE (sql/waf.sql; PK HAVUZ + UYE_HAM; '~guncelleme~' işaret satırı = son okuma; ilk `Waf:IlkGun`=90, sonra son okumadan − 30 dk; `SureSaniye`=900;
+tablo yoksa bellekte). Rapor açılınca hiç / `OtomatikSaat`=24 saattir okunmadıysa kendiliğinden (son denemeden 1 saat geçmeden tekrar denemez). VIP → havuz sırası:
+`Waf:VipHavuzTablosu` (F5 dökümü, isteğe bağlı; kolonlar esnek) > Entropi VipMembers(ip) port eşit > `Kok` ad eşitliği (/Common/, _VIP/_VS/_GRP/_POOL/port ekleri
+atılır) > Entropi yalnız IP > ad içerme (≤3 aday). Üyeler F5 logundan (node adıysa ERT UNIXNAME → IP) + Entropi → "F5 logu + Entropi" / "yalnız F5 logu" / "yalnız
+Entropi" (yanlış demek değil: F5 değişmeyeni loglamaz); ERT sunucu / uygulama, segment / VLAN / domain. Uçlar GET `/api/waf`, POST `/api/waf/f5 {bastan}`,
+GET `/api/waf/excel` (Disari; 3 sayfa). Yetki `Waf` ya da `DisErisim`. Sayfa: durum bandı, kartlar (süzgeç), kip / bağ / uyuşmaz süzgeçleri, VIP satırı açılınca
+üye tablosu. Bağlantılar: topoloji sekme çubuğu "WAF raporu ↗", diserisim başlığı. Sahte Splunk + docker DB + Playwright ile denendi.

@@ -47,6 +47,7 @@ builder.Services.AddSingleton<NessusService>();
 builder.Services.AddSingleton<UcmdbService>();
 builder.Services.AddSingleton<DisErisimService>();
 builder.Services.AddSingleton<KriptoService>();
+builder.Services.AddSingleton<WafService>();
 builder.Services.AddHostedService<DisErisimRiskZamanlayici>();   // yeni gece taraması → AI risk taraması (DisErisim:RiskOtomatik)
 builder.Services.AddSingleton<FizikselService>();
 builder.Services.AddSingleton<ZafiyetService>();
@@ -1413,6 +1414,19 @@ app.MapGet("/api/kripto/segmentler", async (SegmentTaramaService seg, IConfigura
 {
     try { return Results.Ok(new { segmentler = (await seg.ListeAsync(ct)).Select(x => new { ad = x.Ad, cidrler = x.Cidrler, sunucu = x.ErtSunucu }), dmzAsset = cfg["Zafiyet:DmzAsset"] }); }
     catch (Exception ex) when (ex is not OperationCanceledException) { return Results.Ok(new { segmentler = Array.Empty<object>(), dmzAsset = cfg["Zafiyet:DmzAsset"], hata = ex.Message }); }
+});
+// WAF raporu (Waf.cs, wwwroot/waf.html): WAF VIP'leri (Waf:Tablo) → havuz → üye sunucular (F5 sağlık logu + Entropi karşılaştırması)
+app.MapGet("/api/waf", async (WafService w, CancellationToken ct) =>
+{
+    try { return Results.Ok(await w.RaporAsync(ct)); }
+    catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message }); }
+});
+app.MapPost("/api/waf/f5", (WafF5Istek? r, WafService w) => Results.Ok(new { basladi = w.F5Baslat(r?.Bastan == true) }));
+app.MapGet("/api/waf/excel", async (HttpContext ctx, IConfiguration cfg, WafService w, CancellationToken ct) =>
+{
+    if (!Yetki.Var(cfg, ctx, Yetki.Disari)) return Yetki.Red(ctx, "Dışa aktarma");
+    try { return Results.File(WafService.Excel(await w.RaporAsync(ct)), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"waf_raporu_{DateTime.Now:yyyyMMdd_HHmm}.xlsx"); }
+    catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message }); }
 });
 app.MapGet("/api/kripto/excel", async (int? kayit, HttpContext ctx, IConfiguration cfg, KriptoService k, CancellationToken ct) =>
 {
