@@ -12,6 +12,19 @@
     bool noDatacenterMapped = ViewBag.NoDatacenterMapped ?? false;
 }
 
+@if (TempData["Info"] is string bilgi)
+{
+    <div class="bg-brand-50 border border-brand-200 text-brand-800 rounded-md px-4 py-3 text-sm mb-4">
+        <i class="fa-solid fa-circle-check mr-1.5"></i>@bilgi
+    </div>
+}
+@if (TempData["Error"] is string hata)
+{
+    <div class="bg-amber-50 border border-amber-200 text-amber-800 rounded-md px-4 py-3 text-sm mb-4">
+        <i class="fa-solid fa-triangle-exclamation mr-1.5"></i>@hata
+    </div>
+}
+
 <div class="flex items-baseline justify-between flex-wrap gap-3 mb-1">
     <h2 class="text-xl font-semibold text-slate-900">Aria Pool</h2>
     @if (isAdmin)
@@ -193,6 +206,13 @@ else
                    yalnizca o sayfanin satirlari var. Liste kirpilmiyor:
                    dc.Vms vCenter'daki TUM VM'leri tutmaya devam ediyor. *@
 
+                @* Toplu aktarim: VM icin envantere girilecek her sey (ad, IP,
+                   isletim sistemi, host) zaten Aria'da. Tek tek form acmak,
+                   var olan veriyi ikinci kez yazmak demekti. *@
+                <form method="post" asp-action="SunuculariEkle" class="vm-bulk-form" onsubmit="showLoadingOverlay()">
+                <input type="hidden" name="countryId" value="@selectedCountryId" />
+                <input type="hidden" name="showSystemVms" value="@showSystemVms.ToString().ToLowerInvariant()" />
+                <input type="hidden" name="vmPage" value="@(dc.VmPagination?.PageNumber ?? 1)" />
                 <div class="bg-white border border-slate-200 rounded-lg overflow-hidden">
                     <div class="px-4 py-2 bg-slate-50 border-b border-slate-200 text-xs font-medium text-slate-500 uppercase tracking-wider flex items-center justify-between">
                         <span>Virtual Machines &rarr; Servers</span>
@@ -201,10 +221,30 @@ else
                             <span class="normal-case tracking-normal text-slate-400">@dc.HiddenSystemVmCount vSphere system VM(s) hidden</span>
                         }
                     </div>
+                    @if (canEdit)
+                    {
+                        <div class="vm-bulk-bar hidden items-center justify-between gap-3 bg-brand-50 border-b border-brand-200 px-4 py-3">
+                            <span class="text-sm text-brand-800">
+                                <i class="fa-solid fa-circle-info mr-1"></i>
+                                <span class="vm-bulk-count">0</span> virtual machine(s) selected &mdash;
+                                name, IP, operating system and ESXi host are taken from Aria, no form to fill.
+                            </span>
+                            <div class="flex items-center gap-2">
+                                <button type="button" class="vm-bulk-clear text-sm text-slate-600 hover:text-slate-800 px-3 py-1.5">Clear</button>
+                                <button type="submit" class="bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium px-4 py-2 rounded-md whitespace-nowrap">
+                                    <i class="fa-solid fa-server mr-1"></i>Add selected as servers
+                                </button>
+                            </div>
+                        </div>
+                    }
                     <div class="overflow-x-auto">
                         <table class="min-w-full text-sm">
                             <thead>
                                 <tr class="border-b border-slate-200">
+                                    @if (canEdit)
+                                    {
+                                        <th class="px-4 py-2 w-10"></th>
+                                    }
                                     <th class="px-4 py-2 text-left font-medium text-slate-500 text-xs uppercase tracking-wider">Virtual Machine</th>
                                     <th class="px-4 py-2 text-left font-medium text-slate-500 text-xs uppercase tracking-wider">IP</th>
                                     <th class="px-4 py-2 text-left font-medium text-slate-500 text-xs uppercase tracking-wider">Operating System</th>
@@ -217,6 +257,17 @@ else
                             @foreach (var v in dc.PageVms)
                             {
                                 <tr class="border-b border-slate-100 hover:bg-slate-50">
+                                    @if (canEdit)
+                                    {
+                                        <td class="px-4 py-2">
+                                            @* Zaten envanterde olan satirin secilecek bir sey yok. *@
+                                            @if (!v.AlreadyInInventory)
+                                            {
+                                                <input type="checkbox" name="vmIds" value="@v.VropsId"
+                                                       class="vm-select rounded border-slate-300 text-brand-600 focus:ring-brand-500" />
+                                            }
+                                        </td>
+                                    }
                                     <td class="px-4 py-2 font-medium text-slate-800">
                                         @v.Name
                                         @if (v.IsSystemVm)
@@ -268,7 +319,7 @@ else
                             }
                             @if (dc.PageVms.Count == 0)
                             {
-                                <tr><td colspan="6" class="px-4 py-6 text-center text-slate-400 text-sm">No virtual machine to show.</td></tr>
+                                <tr><td colspan="@(canEdit ? 7 : 6)" class="px-4 py-6 text-center text-slate-400 text-sm">No virtual machine to show.</td></tr>
                             }
                             </tbody>
                         </table>
@@ -278,7 +329,45 @@ else
                         @await Html.PartialAsync("_Pagination", dc.VmPagination)
                     }
                 </div>
+                </form>
             }
         </div>
     }
+}
+
+@if (canEdit)
+{
+    <script>
+        (function () {
+            // Her vCenter kendi formuna sahip: secim ve sayac form basina.
+            document.querySelectorAll('.vm-bulk-form').forEach(function (form) {
+                var bar = form.querySelector('.vm-bulk-bar');
+                var sayac = form.querySelector('.vm-bulk-count');
+                var temizle = form.querySelector('.vm-bulk-clear');
+                if (!bar) return;
+
+                function secilenler() {
+                    return Array.prototype.slice.call(form.querySelectorAll('.vm-select:checked'));
+                }
+
+                function tazele() {
+                    var n = secilenler().length;
+                    sayac.textContent = n;
+                    bar.classList.toggle('hidden', n === 0);
+                    bar.classList.toggle('flex', n > 0);
+                }
+
+                form.addEventListener('change', function (e) {
+                    if (e.target && e.target.classList.contains('vm-select')) tazele();
+                });
+
+                temizle.addEventListener('click', function () {
+                    secilenler().forEach(function (c) { c.checked = false; });
+                    tazele();
+                });
+
+                tazele();
+            });
+        })();
+    </script>
 }
