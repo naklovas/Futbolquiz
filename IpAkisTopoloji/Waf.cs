@@ -4,8 +4,8 @@
 // varsayılan dbo.wafs; kolon adları esnek okunur). "Entropi'den gelen VIP listesi öncelikli kaynak olmasın, son çare / karşılaştırma için".
 //  - HAVUZ → ÜYE: F5'in kendi sağlık kontrolü logu (Splunk "Pool /Common/X member /Common/ip:port monitor status up|down"). F5 bu logu yalnız
 //    üyenin durumu değişince yazar; DeltaFlow sonucu DF_F5_HAVUZ_UYE'ye biriktirir (ilk seferde Waf:IlkGun=90 gün, sonra son güncellemeden bu yana).
-//  - VIP → HAVUZ (logda yok): 1) F5 dökümü tablosu (Waf:VipHavuzTablosu, isteğe bağlı: VIP IP:port → havuz), 2) Entropi vip_envanteri IP:port →
-//    havuz adı (yalnız bağ için; üyeler F5 logundan), 3) ad benzerliği (VIP adı kökü = havuz adı kökü), 4) Entropi yalnız IP, 5) ad içerme.
+//  - VIP → HAVUZ (logda yok): HAVUZ ADI ENTROPİ'DEN (kullanıcı kararı; F5 adları güvenilmez çıktı): 1) Entropi vip_envanteri IP:port, 2) Entropi
+//    yalnız IP, 3) F5 dökümü tablosu (Waf:VipHavuzTablosu, yalnız tanımlıysa). Ad benzerliği KALDIRILDI. F5 logu üyeleri yalnız aynı adlı havuzda eklenir.
 //  - Üye karşılaştırması: F5 logu ↔ Entropi (ikisinde / yalnız F5 logu / yalnız Entropi). "yalnız Entropi" yanlış demek değildir: F5 logu durum
 //    değişmeyen üyeyi hiç yazmaz.
 // DeltaFlow yalnız okur; yazdığı tek tablo DF_F5_HAVUZ_UYE (sql/waf.sql). Tablo yoksa sonuç bellekte tutulur.
@@ -248,7 +248,6 @@ sealed class WafService(IConfiguration cfg, EnvanterService envanter, IHttpClien
         bool deneyebilir; lock (_kilit) deneyebilir = _sonDeneme < DateTime.Now.AddHours(-1);
         if (W.GetValue("OtomatikGuncelle", true) && deneyebilir && (sonG == null || sonG < DateTime.Now.AddHours(-Math.Max(1, W.GetValue("OtomatikSaat", 24))))) F5Baslat(false);
         var f5Havuz = f5.GroupBy(x => x.Havuz, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
-        var f5Kok = f5Havuz.Keys.GroupBy(Kok).Where(g => g.Key.Length >= 3).ToDictionary(g => g.Key, g => g.ToList());
         if (f5.Count == 0) uyari.Add("F5 sağlık logundan henüz havuz üyesi okunmadı: üyeler yalnız Entropi'den gelir (\"F5 logunu güncelle\").");
 
         // F5 dökümü (isteğe bağlı): VIP IP:port → havuz
@@ -323,22 +322,16 @@ sealed class WafService(IConfiguration cfg, EnvanterService envanter, IHttpClien
             var entPort = port == null ? [] : env.VipMembers(ip).Where(m => m.LbPort == port).ToList();
             var entIp = env.VipMembers(ip);
             List<string> EntHavuz(List<VipMember> l) => l.Select(m => m.Pool).OfType<string>().Where(p => p.Length > 0).Select(HavuzAd).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (dokum.TryGetValue((ip, port), out var dh) || dokum.TryGetValue((ip, null), out dh)) { havuzlar = dh.Distinct(StringComparer.OrdinalIgnoreCase).ToList(); kaynak = "F5 dökümü"; }
-            else if (EntHavuz(entPort) is { Count: > 0 } ep) { havuzlar = ep; kaynak = "Entropi (VIP IP:port)"; }
-            else if (vs != null && vs.Split(" | ").Select(Kok).Where(x => x.Length >= 3).SelectMany(x => f5Kok.GetValueOrDefault(x) ?? []).Distinct().ToList() is { Count: > 0 } ah)
-            { havuzlar = ah; kaynak = "ad benzerliği (VIP adı = havuz adı)"; }
+            // havuz adı Entropi'den (kullanıcı: "havuz adı Entropi'den gelsin, F5'ten saçma geldi"); ad benzerliği kaldırıldı;
+            // F5 dökümü yalnız tanımlıysa ve Entropi'de yoksa
+            if (EntHavuz(entPort) is { Count: > 0 } ep) { havuzlar = ep; kaynak = "Entropi (VIP IP:port)"; }
             else if (EntHavuz(entIp) is { Count: > 0 } ei) { havuzlar = ei; kaynak = "Entropi (yalnız VIP IP, port farklı)"; }
-            else if (vs != null)
-            {
-                var kokler = vs.Split(" | ").Select(Kok).Where(x => x.Length >= 5).ToList();
-                var yakin = f5Kok.Where(kv => kokler.Any(v => kv.Key.Contains(v) || (kv.Key.Length >= 5 && v.Contains(kv.Key)))).SelectMany(kv => kv.Value).Distinct().ToList();
-                if (yakin.Count is > 0 and <= 3) { havuzlar = yakin; kaynak = "ad benzerliği (içerme — kontrol edin)"; }
-            }
+            else if (dokum.TryGetValue((ip, port), out var dh) || dokum.TryGetValue((ip, null), out dh)) { havuzlar = dh.Distinct(StringComparer.OrdinalIgnoreCase).ToList(); kaynak = "F5 dökümü"; }
 
             var entUye = (entPort.Count > 0 ? entPort : entIp).Where(m => havuzlar.Count == 0 || m.Pool == null || havuzlar.Contains(HavuzAd(m.Pool), StringComparer.OrdinalIgnoreCase)).ToList();
             var liste = UyeListesi(havuzlar, entUye);
 
-            string? not = havuzlar.Count == 0 ? "havuz bulunamadı (F5 dökümü / Entropi / ad benzerliği ile bağlanamadı)"
+            string? not = havuzlar.Count == 0 ? "havuz bulunamadı (VIP Entropi VIP listesinde yok)"
                 : liste.Count == 0 ? "havuz bulundu ama üyesi bilinmiyor (F5 logunda bu havuzun üye değişimi yok, Entropi'de de üye yok)"
                 : havuzlar.All(h => !f5Havuz.ContainsKey(h)) ? "F5 logunda bu havuz yok (üyeleri durum değiştirmemiş): üyeler Entropi'den" : null;
             var vapps = env.AppsOnIp(ip).Where(a => a.Port == port || port == null).Select(a => a.AppName).Where(a => !string.IsNullOrWhiteSpace(a)).Distinct().ToList();
@@ -372,7 +365,6 @@ sealed class WafService(IConfiguration cfg, EnvanterService envanter, IHttpClien
             wafsiz.Add(new WafsizVip(ip, port, durum, web, havuzlar, uyeler, x.Uygulama, x.Segment, x.Kurum, x.DomainSinif, x.Son, x.SonDisIp, x.Toplam, x.Gun, x.Dislama, x.FwUygulama));
         }
         wafsiz = [.. wafsiz.OrderBy(w => w.Web ? 0 : 1).ThenByDescending(w => w.SonDisIp ?? 0).ThenBy(w => w.Ip)];
-        if (DokumTablo == null) uyari.Add("Bilgi: F5'ten alınmış \"VIP → havuz\" listesi tanımlı değil (isteğe bağlı, Waf:VipHavuzTablosu). VIP'in hangi havuzu kullandığı şimdilik Entropi VIP listesinden ve ad benzerliğinden bulunuyor; F5 ekibinden liste alınıp doku'da bir tabloya konursa en kesin kaynak o olur.");
         return new WafRapor(vipler, Durum(sonG, f5Havuz.Count, f5.Count, bellekte), uyari, WafTablo, kolonlar, DokumTablo != null) { Wafsiz = wafsiz };
     }
 

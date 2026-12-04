@@ -8,7 +8,7 @@
 <!--
   WAF raporu (Waf.cs): F5 WAF (ASM) arkasındaki VIP'ler ve havuz üyesi sunucular.
   WAF VIP listesi: kullanıcının doku tablosu (Waf:Tablo). Havuz → üye: F5'in kendi sağlık kontrolü logu (Splunk, DF_F5_HAVUZ_UYE'de birikir).
-  VIP → havuz: F5 dökümü (varsa) > Entropi VIP IP:port > ad benzerliği > Entropi yalnız IP. Üyeler F5 logu ile Entropi arasında karşılaştırılır.
+  VIP → havuz: Entropi VIP IP:port > Entropi yalnız IP (F5 dökümü yalnız tanımlıysa, Entropi'de olmayanlara). Üyeler F5 logu ile Entropi arasında karşılaştırılır.
 -->
 <style>
   :root {
@@ -94,7 +94,7 @@
     <div class="tools">
       <input id="q" placeholder="ara: IP, VIP adı, havuz, sunucu, uygulama…" style="min-width:300px">
       <select id="kip"><option value="">WAF kipi: hepsi</option><option value="engelliyor">engelliyor</option><option value="izliyor">yalnız izliyor</option></select>
-      <select id="bag"><option value="">Havuz bağı: hepsi</option><option value="dokum">F5 dökümü</option><option value="entropi">Entropi</option><option value="ad">ad benzerliği</option><option value="yok">bulunamadı</option></select>
+      <select id="bag"><option value="">Havuz bağı: hepsi</option><option value="dokum">F5 dökümü</option><option value="entropi">Entropi</option><option value="yok">bulunamadı</option></select>
       <label class="sub"><input type="checkbox" id="uyusmaz"> yalnız Entropi ile uyuşmayanlar</label>
       <span class="sp"></span><span class="sub" id="say"></span>
     </div>

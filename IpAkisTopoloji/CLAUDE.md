@@ -60,7 +60,7 @@ topoloji çizer ve şirket içi AI'a etki analizi yaptırır. Canlıda IIS'te, W
 | `DisErisimAi.cs` | İnternetten erişilenler · AI yorumu: exe'leri toplu (olası yanlış alarm mı) ve tek servis değerlendirmesi, mevcut `Ai:Url` bağlantısıyla |
 | `../DisErisimServisi/` | AYRI Windows servisi (repo kökünde): her gece önceki günün firewall + Carbon Black verisinden internetten erişilen iç servisleri DF_DIS_ERISIM*'e yazar |
 | `Kripto.cs` | Kripto envanteri (`wwwroot/kripto.html`): Nessus sertifika (10863) / şifre takımı (21643) / SSH (70657) / TLS sürümü sonuçlarından sunucu × port anahtar, imza, ileri gizlilik, PQC önceliği (DF_KRIPTO_ENVANTER) |
-| `Waf.cs` | WAF raporu (`wwwroot/waf.html`): kullanıcının WAF VIP tablosu (Waf:Tablo) → havuz (F5 dökümü / Entropi IP:port / ad benzerliği) → üyeler (F5 sağlık logu, DF_F5_HAVUZ_UYE) + Entropi karşılaştırması |
+| `Waf.cs` | WAF raporu (`wwwroot/waf.html`): kullanıcının WAF VIP tablosu (Waf:Tablo) → havuz (Entropi IP:port / IP; F5 dökümü yalnız tanımlıysa) → üyeler (F5 sağlık logu, DF_F5_HAVUZ_UYE) + Entropi karşılaştırması |
 | `Yetki.cs` | İşlem + sayfa yetkileri (yazma, topoloji, dışa aktarma, toplu tahmin, TLS, fiziksel, açıklık taraması, erişim, işlev, etiket, eksik, imza, segment, dış erişim, kripto, dış erişim inceleme / dışlamalar / karar, config taraması) — DokuPanel site kayıtları |
 | `AuthHelper.cs` | Kullanıcının verdiği DokuPanel yetki helper'ı (namespace `AppRel`), anahtar config'den |
 
@@ -1753,3 +1753,6 @@ VipMembers, ERT VIP_IP ya da VipTur vip / vip-port) servisler → `WafRapor.Wafs
 (WAF uygulanamaz)", `Web` = port `WebPortlari` ya da App-ID web-browsing / ssl / http; üyeler UyeListesi, yoksa ERT VIP_IP'den "yalnız ERT (VIP_IP)"; sıra web önce, son dış
 IP). WAF'lı VIP'lerde `InternetAcik`. Sayfada sekmeler "🛡 WAF'lı VIP'ler | ⚠ İnternete açık, WAF'sız VIP'ler", kırmızı kart, 🌐 rozeti; Excel "WAF'sız internete açık VIP" sayfası.
 F5 dökümü uyarısı "Bilgi: … isteğe bağlı" diye yumuşatıldı (sayfa onsuz çalışır). DF_F5_HAVUZ_UYE anahtar kolonları NVARCHAR(200) (900 bayt sınırı).
+HAVUZ ADI ENTROPİ'DEN (kullanıcı: "havuz adı Entropi'den gelsin, F5'ten saçma sapan gelmiş"; "F5'ten aldığımız listede IP port var, neden eşleştiremiyoruz"):
+sıra Entropi IP:port > Entropi yalnız IP > F5 dökümü (yalnız tanımlıysa); ad benzerliği (`Kok`) eşleşmesi kaldırıldı, "F5 dökümü tanımlı değil" uyarısı kaldırıldı;
+havuzu olmayan VIP notu "VIP Entropi VIP listesinde yok". F5 sağlık logu üyeleri yalnız Entropi'deki havuz adıyla aynı adlı havuzdan eklenir. Sayfada "ad benzerliği" süzgeci yok.
