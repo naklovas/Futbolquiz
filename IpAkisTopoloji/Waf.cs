@@ -24,11 +24,29 @@ record WafVip(string Ip, string? Port, string? Vs, string Kip, long? Engellenen,
 }
 // İnternetten erişilen (Palo Alto, internet zonu) VIP ama WAF listesinde yok
 record WafsizVip(string Ip, string Port, string Durum, bool Web, List<string> Havuzlar, List<WafUye> Uyeler, string? Uygulama, string? Segment, string? Domain,
-    string? DomainSinif, DateTime? Son, int? SonDisIp, long Toplam, int Gun, string? Dislama, string? FwUygulama);
+    string? DomainSinif, DateTime? Son, int? SonDisIp, long Toplam, int Gun, string? Dislama, string? FwUygulama)
+{
+    // Ekibin kuralıyla listeden düşenler (silinmez, ayrı gösterilir): HTTP dışı port, Waf:WafsizHaricPortlar (80 = HTTPS'e yönlendirme), domain'de Waf:WafsizHaricDomain (odm)
+    public string? Haric { get; init; }
+}
 record WafF5Durum(bool Calisiyor, string? Mesaj, string? Hata, DateTime? SonGuncelleme, int Havuz, int Uye, bool Bellekte);
 record WafRapor(List<WafVip> Vipler, WafF5Durum F5, List<string> Uyarilar, string WafTablo, Dictionary<string, string> Kolonlar, bool DokumVar)
 {
     public List<WafsizVip> Wafsiz { get; init; } = [];
+    public WafsizSuzgec WafsizVarsayilan { get; init; } = WafsizSuzgec.Bos;
+}
+// WAF'sız listesinden düşenler (ekip kuralı; varsayılan Waf:WafsizHttpDisiHaric / WafsizHaricPortlar / WafsizHaricDomain, ekrandan değişir)
+record WafsizSuzgec(bool HttpDisi, List<string> Portlar, List<string> Domainler)
+{
+    public static readonly WafsizSuzgec Bos = new(false, [], []);
+    public static List<string> Bol(string? s) => (s ?? "").Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+    public string? Neden(WafsizVip w)
+    {
+        if (HttpDisi && !w.Web) return "HTTP dışı port (WAF uygulanamaz)";
+        if (Portlar.Contains(w.Port)) return $"port {w.Port}" + (w.Port == "80" ? " (HTTPS'e yönlendirme trafiği)" : "");
+        string? dom = w.Domain ?? w.Uyeler.Select(u => u.Domain).FirstOrDefault(d => !string.IsNullOrWhiteSpace(d));
+        return dom != null && Domainler.FirstOrDefault(h => h.Length > 0 && dom.Contains(h, StringComparison.OrdinalIgnoreCase)) is { } hk ? $"domain '{dom}' ({hk})" : null;
+    }
 }
 record WafF5Istek(bool Bastan);
 
@@ -36,6 +54,9 @@ sealed class WafService(IConfiguration cfg, EnvanterService envanter, IHttpClien
 {
     static readonly HashSet<int> WebPortlari = [80, 443, 8080, 8443, 8000, 8008, 8081, 8088, 8888, 9443, 4443, 7443, 10443];
     IConfigurationSection W => cfg.GetSection("Waf");
+    public WafsizSuzgec Varsayilan() => new(W.GetValue("WafsizHttpDisiHaric", true),
+        W.GetSection("WafsizHaricPortlar").Get<string[]>() is { } hp ? hp.Select(x => x.Trim()).Where(x => x.Length > 0).ToList() : ["80"],
+        W.GetSection("WafsizHaricDomain").Get<string[]>() is { } hd ? hd.Select(x => x.Trim()).Where(x => x.Length > 0).ToList() : ["odm"]);
     static readonly Regex AdRx = new(@"^[A-Za-z0-9_.\[\]]+$");
     string Tablo(string anahtar, string vars) => W[anahtar] is { Length: > 0 } t && AdRx.IsMatch(t) ? t : vars;
     string WafTablo => Tablo("Tablo", "dbo.wafs");
@@ -346,6 +367,8 @@ sealed class WafService(IConfiguration cfg, EnvanterService envanter, IHttpClien
         var ertVip = env.HostIps.SelectMany(h => env.AppsOnIp(h)).Where(a => !string.IsNullOrWhiteSpace(a.VipIp))
             .GroupBy(a => a.VipIp!.Trim()).ToDictionary(g => g.Key, g => g.ToList());
         var wafsiz = new List<WafsizVip>();
+        // Ekip kuralı (kullanıcı): WAF uygulanamaz (HTTP dışı) olanlar, 80 (HTTPS'e yönlendirme trafiği) ve domain'inde "odm" geçenler listeye girmez
+        var suz = Varsayilan();
         foreach (var ((ip, port), x) in dis)
         {
             if (wafKey.Contains((ip, port))) continue;
@@ -362,10 +385,11 @@ sealed class WafService(IConfiguration cfg, EnvanterService envanter, IHttpClien
                             ap.Select(a => a.AppName).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)), seg?.Label, seg?.Vlan, seg?.Domain); }).ToList();
             bool web = int.TryParse(port, out int pn) && WebPortlari.Contains(pn) || Regex.IsMatch(x.FwUygulama ?? "", "web-browsing|ssl|http", RegexOptions.IgnoreCase);
             string durum = wafIp.Contains(ip) ? "WAF bu VIP'in başka portunda" : web ? "WAF yok" : "WAF yok · HTTP dışı port (WAF uygulanamaz)";
-            wafsiz.Add(new WafsizVip(ip, port, durum, web, havuzlar, uyeler, x.Uygulama, x.Segment, x.Kurum, x.DomainSinif, x.Son, x.SonDisIp, x.Toplam, x.Gun, x.Dislama, x.FwUygulama));
+            var w = new WafsizVip(ip, port, durum, web, havuzlar, uyeler, x.Uygulama, x.Segment, x.Kurum, x.DomainSinif, x.Son, x.SonDisIp, x.Toplam, x.Gun, x.Dislama, x.FwUygulama);
+            wafsiz.Add(w with { Haric = suz.Neden(w) });
         }
-        wafsiz = [.. wafsiz.OrderBy(w => w.Web ? 0 : 1).ThenByDescending(w => w.SonDisIp ?? 0).ThenBy(w => w.Ip)];
-        return new WafRapor(vipler, Durum(sonG, f5Havuz.Count, f5.Count, bellekte), uyari, WafTablo, kolonlar, DokumTablo != null) { Wafsiz = wafsiz };
+        wafsiz = [.. wafsiz.OrderBy(w => w.Haric == null ? 0 : 1).ThenBy(w => w.Web ? 0 : 1).ThenByDescending(w => w.SonDisIp ?? 0).ThenBy(w => w.Ip)];
+        return new WafRapor(vipler, Durum(sonG, f5Havuz.Count, f5.Count, bellekte), uyari, WafTablo, kolonlar, DokumTablo != null) { Wafsiz = wafsiz, WafsizVarsayilan = suz };
     }
 
     // F5 üyesi IP değil ad ise (node adı): ERT sunucu adıyla IP
@@ -399,8 +423,14 @@ sealed class WafService(IConfiguration cfg, EnvanterService envanter, IHttpClien
         s3.AddRange(r.Uyarilar.Select(u => new object?[] { u }));
         var s4 = new List<object?[]> { new object?[] { "VIP IP", "PORT", "DURUM", "HAVUZ (ENTROPİ)", "ÜYE SAYISI", "ÜYELER", "UYGULAMA (ERT)", "SEGMENT", "DOMAIN",
             "DMZ SINIFI", "SON GÖRÜLME", "SON GÜN DIŞ IP", "TOPLAM OTURUM", "GÖRÜLDÜĞÜ GÜN", "APP-ID", "DIŞLANDI" } };
-        s4.AddRange(r.Wafsiz.Select(w => new object?[] { w.Ip, w.Port, w.Durum, string.Join(" | ", w.Havuzlar), w.Uyeler.Count,
-            string.Join(", ", w.Uyeler.Select(u => u.Ip + (u.Port != null ? ":" + u.Port : ""))), w.Uygulama, w.Segment, w.Domain, w.DomainSinif, T(w.Son), w.SonDisIp, w.Toplam, w.Gun, w.FwUygulama, w.Dislama }));
-        return Xlsx.Yaz([("WAF VIP'leri", s1), ("Üye sunucular", s2), ("WAF'sız internete açık VIP", s4), ("Bilgi", s3)]);
+        object?[] S4(WafsizVip w) => [ w.Ip, w.Port, w.Durum, string.Join(" | ", w.Havuzlar), w.Uyeler.Count,
+            string.Join(", ", w.Uyeler.Select(u => u.Ip + (u.Port != null ? ":" + u.Port : ""))), w.Uygulama, w.Segment, w.Domain, w.DomainSinif, T(w.Son), w.SonDisIp, w.Toplam, w.Gun, w.FwUygulama, w.Dislama, w.Haric ];
+        var s5 = new List<object?[]> { s4[0].Append("ELENME NEDENİ").ToArray() };
+        s4[0] = s4[0].Append("ELENME NEDENİ").ToArray();
+        s4.AddRange(r.Wafsiz.Where(w => w.Haric == null).Select(S4));
+        s5.AddRange(r.Wafsiz.Where(w => w.Haric != null).Select(S4));
+        s3.Add(["WAF'sız listesi süzgeci: " + (r.WafsizVarsayilan.HttpDisi ? "HTTP dışı portlar elendi · " : "") + "elenen portlar: " + (r.WafsizVarsayilan.Portlar.Count > 0 ? string.Join(", ", r.WafsizVarsayilan.Portlar) : "yok")
+            + " · elenen domain ifadeleri: " + (r.WafsizVarsayilan.Domainler.Count > 0 ? string.Join(", ", r.WafsizVarsayilan.Domainler) : "yok")]);
+        return Xlsx.Yaz([("WAF VIP'leri", s1), ("Üye sunucular", s2), ("WAF'sız internete açık VIP", s4), ("WAF'sız · listeden elenen", s5), ("Bilgi", s3)]);
     }
 }

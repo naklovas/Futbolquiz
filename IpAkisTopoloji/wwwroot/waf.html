@@ -65,6 +65,7 @@
   .tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; padding: 8px 12px; font-weight: 600; color: var(--muted); }
   .tabs button.on { color: var(--text); border-bottom-color: var(--in); }
   .wafsizKip { display: none; }
+  #suzWafsiz label { margin-right: 12px; } #suzWafsiz input[size] { margin-left: 4px; }
 </style>
 </head>
 <body>
@@ -96,6 +97,13 @@
       <select id="kip"><option value="">WAF kipi: hepsi</option><option value="engelliyor">engelliyor</option><option value="izliyor">yalnız izliyor</option></select>
       <select id="bag"><option value="">Havuz bağı: hepsi</option><option value="dokum">F5 dökümü</option><option value="entropi">Entropi</option><option value="yok">bulunamadı</option></select>
       <label class="sub"><input type="checkbox" id="uyusmaz"> yalnız Entropi ile uyuşmayanlar</label>
+      <span id="suzWafsiz" style="display:none">
+        <label class="sub" title="WAF yalnız HTTP / HTTPS'e uygulanır; HTTP dışı portlar listeden düşer"><input type="checkbox" id="sHttp"> HTTP dışı portları ele</label>
+        <label class="sub" title="Virgülle birden çok; 80 = HTTPS'e yönlendirme trafiği">Elenen portlar <input id="sPort" size="8" placeholder="80"></label>
+        <label class="sub" title="Domain'inde bu ifadelerden biri geçen VIP'ler düşer; virgülle birden çok">Elenen domain <input id="sDom" size="10" placeholder="odm"></label>
+        <a href="#" id="sVars" class="sub" title="Ayardaki varsayılan süzgece dön">varsayılan</a>
+        <label class="sub"><input type="checkbox" id="elen"> <span id="elenAd">elenenleri de göster</span></label>
+      </span>
       <span class="sp"></span><span class="sub" id="say"></span>
     </div>
     <div class="scroll"><table>
@@ -115,8 +123,21 @@ async function getJson(u, o) {
   const r = await fetch(u, o); const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j;
 }
+// WAF'sız süzgeci: varsayılan sunucu ayarından (Waf:WafsizHttpDisiHaric / WafsizHaricPortlar / WafsizHaricDomain), ekranda değişen localStorage'da
+const bol = s => String(s || "").split(/[,; ]+/).map(x => x.trim()).filter(Boolean);
+function suzOku() { let k = null; try { k = JSON.parse(localStorage.getItem("df.wafSuz") || "null"); } catch {} return k || st.veri?.wafsizVarsayilan || { httpDisi: true, portlar: ["80"], domainler: ["odm"] }; }
+function suzYaz(s) { $("#sHttp").checked = !!s.httpDisi; $("#sPort").value = (s.portlar || []).join(", "); $("#sDom").value = (s.domainler || []).join(", "); }
+function suzAl() { return { httpDisi: $("#sHttp").checked, portlar: bol($("#sPort").value), domainler: bol($("#sDom").value) }; }
+function neden(w, s) {
+  if (s.httpDisi && !w.web) return "HTTP dışı port (WAF uygulanamaz)";
+  if (s.portlar.includes(String(w.port))) return `port ${w.port}` + (String(w.port) === "80" ? " (HTTPS'e yönlendirme trafiği)" : "");
+  const dom = w.domain || (w.uyeler.find(u => u.domain) || {}).domain;
+  const h = dom && s.domainler.find(x => dom.toLocaleLowerCase("tr").includes(x.toLocaleLowerCase("tr")));
+  return h ? `domain '${dom}' (${h})` : null;
+}
+function elemeUygula() { const s = suzAl(); (st.veri?.wafsiz || []).forEach(w => w.haric = neden(w, s)); }
 async function yukle() {
-  try { st.veri = await getJson("api/waf"); }
+  try { st.veri = await getJson("api/waf"); suzYaz(suzOku()); elemeUygula(); }
   catch (e) { $("#run").className = "run hata"; $("#run").innerHTML = `<span class="err">${esc(e.message)}</span>`; $("#body").innerHTML = ""; return; }
   ciz();
   clearTimeout(st.zam);
@@ -171,9 +192,11 @@ function ciz() {
     + kart("uyesiz", L.filter(x => !x.uyeler.length).length, "üyesi bilinmeyen")
     + kart("uy", L.filter(x => x.uyusmaz).length, "Entropi ile uyuşmayan", "yalnız F5 logunda ya da yalnız Entropi'de üye")
     + kart("net", L.filter(x => x.internetAcik).length, "internete açık (WAF'lı)", "internetten erişilen servisler raporunda")
-    + `<div class="stat ${st.tab === "wafsiz" ? "on" : ""}" data-tab="wafsiz" style="border-color:var(--err)"><b style="color:var(--err)">${fmt(v.wafsiz.filter(w => w.web).length)}</b><span>internete açık, WAF'sız VIP</span><div class="sub">${v.wafsiz.some(w => !w.web) ? "+ " + fmt(v.wafsiz.filter(w => !w.web).length) + " HTTP dışı port (WAF uygulanamaz)" : "web portu · WAF arkasına alınmalı"}</div></div>`;
+    + `<div class="stat ${st.tab === "wafsiz" ? "on" : ""}" data-tab="wafsiz" style="border-color:var(--err)"><b style="color:var(--err)">${fmt(v.wafsiz.filter(w => !w.haric).length)}</b><span>internete açık, WAF'sız VIP</span><div class="sub">${v.wafsiz.some(w => w.haric) ? fmt(v.wafsiz.filter(w => w.haric).length) + " satır süzgeçle elendi" : "web portu · WAF arkasına alınmalı"}</div></div>`;
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === st.tab));
-  document.querySelectorAll("#tabs button")[1].textContent = `⚠ İnternete açık, WAF'sız VIP'ler (${fmt(v.wafsiz.length)})`;
+  document.querySelectorAll("#tabs button")[1].textContent = `⚠ İnternete açık, WAF'sız VIP'ler (${fmt(v.wafsiz.filter(w => !w.haric).length)})`;
+  $("#suzWafsiz").style.display = st.tab === "wafsiz" ? "" : "none";
+  $("#elenAd").textContent = `elenenleri de göster (${fmt(v.wafsiz.filter(w => w.haric).length)})`;
   ["#kip", "#bag", "#uyusmaz"].forEach(s => $(s).closest("label, select").style.display = st.tab === "waf" ? "" : "none");
   if (st.tab === "wafsiz") return cizWafsiz();
   const l = suz();
@@ -189,12 +212,13 @@ function ciz() {
 const THEAD_WAF = $("#thead").innerHTML;
 function cizWafsiz() {
   const v = st.veri, q = $("#q").value.trim().toLocaleLowerCase("tr");
-  const l = v.wafsiz.filter(x => !q || [x.ip, `${x.ip}:${x.port}`, x.durum, x.havuzlar.join(" "), x.uygulama, x.segment, x.domain, ...x.uyeler.flatMap(u => [u.ip, u.sunucu, u.uygulama])]
+  const hepsi = $("#elen").checked, taban = v.wafsiz.filter(x => hepsi || !x.haric);
+  const l = taban.filter(x => !q || [x.ip, `${x.ip}:${x.port}`, x.durum, x.havuzlar.join(" "), x.uygulama, x.segment, x.domain, ...x.uyeler.flatMap(u => [u.ip, u.sunucu, u.uygulama])]
     .some(s => String(s ?? "").toLocaleLowerCase("tr").includes(q)));
-  $("#say").textContent = `${fmt(l.length)} / ${fmt(v.wafsiz.length)} VIP`;
+  $("#say").textContent = `${fmt(l.length)} / ${fmt(taban.length)} VIP`;
   $("#thead").innerHTML = `<tr><th>VIP</th><th>Durum</th><th>Havuz (Entropi)</th><th>Üye sunucular</th><th>Uygulama (ERT)</th><th>Segment · domain</th><th>Son görülme</th><th>Son gün dış IP / toplam oturum</th></tr>`;
   $("#body").innerHTML = l.map(x => { const key = `w|${x.ip}:${x.port}`, acik = st.acik.has(key);
-    return `<tr class="vip ${acik ? "acik" : ""}" data-k="${esc(key)}"><td><span class="mono"><b>${esc(x.ip)}</b>:${esc(x.port)}</span>${x.dislama ? ` <span class="r" title="${esc(x.dislama)}">dışlandı</span>` : ""}<div class="sub">${esc(x.fwUygulama)}</div></td>
+    return `<tr class="vip ${acik ? "acik" : ""}" data-k="${esc(key)}"${x.haric ? ' style="opacity:.55"' : ""}><td><span class="mono"><b>${esc(x.ip)}</b>:${esc(x.port)}</span>${x.haric ? ` <span class="r" title="Ekip kuralıyla listeden elendi">elendi: ${esc(x.haric)}</span>` : ""}${x.dislama ? ` <span class="r" title="${esc(x.dislama)}">dışlandı</span>` : ""}<div class="sub">${esc(x.fwUygulama)}</div></td>
       <td><span class="r ${x.web ? "err" : "warn"}">${esc(x.durum)}</span>${x.domainSinif && x.domainSinif !== "DMZ" ? ` <span class="r err">🚨 ${esc(x.domainSinif)}</span>` : ""}</td>
       <td>${x.havuzlar.map(h => `<div class="mono">${esc(h)}</div>`).join("") || `<span class="sub">—</span>`}</td><td>${uyeOzet(x)}</td><td>${esc(x.uygulama)}</td>
       <td class="sub">${esc([x.segment, x.domain].filter(Boolean).join(" · "))}</td><td class="sub">${tarih(x.son)}</td><td>${fmt(x.sonDisIp)} / ${fmt(x.toplam)}<div class="sub">${fmt(x.gun)} günde</div></td></tr>`
@@ -208,7 +232,12 @@ $("#stats").addEventListener("click", e => { const s = e.target.closest(".stat")
   if (s.dataset.tab) { st.tab = s.dataset.tab; st.kart = ""; ciz(); return; }
   if (st.tab !== "waf") { st.tab = "waf"; $("#thead").innerHTML = THEAD_WAF; }
   st.kart = st.kart === s.dataset.kart ? "" : s.dataset.kart; ciz(); });
-["#q", "#kip", "#bag", "#uyusmaz"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", () => st.veri && ciz()));
+["#q", "#kip", "#bag", "#uyusmaz", "#elen"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", () => st.veri && ciz()));
+["#sHttp", "#sPort", "#sDom"].forEach(s => $(s).addEventListener(s === "#sHttp" ? "change" : "input", () => {
+  try { localStorage.setItem("df.wafSuz", JSON.stringify(suzAl())); } catch {}
+  if (st.veri) { elemeUygula(); ciz(); } }));
+$("#sVars").addEventListener("click", e => { e.preventDefault(); try { localStorage.removeItem("df.wafSuz"); } catch {}
+  suzYaz(st.veri?.wafsizVarsayilan || { httpDisi: true, portlar: ["80"], domainler: ["odm"] }); if (st.veri) { elemeUygula(); ciz(); } });
 async function f5(bastan) {
   if (bastan && !confirm("Kayıtlı havuz üyeleri silinip son 90 gün baştan okunacak. Uzun sürebilir. Devam?")) return;
   try { await getJson("api/waf/f5", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bastan }) }); }
@@ -217,7 +246,8 @@ async function f5(bastan) {
 }
 $("#f5").addEventListener("click", () => f5(false));
 $("#f5bas").addEventListener("click", () => f5(true));
-$("#excel").addEventListener("click", () => { location.href = "api/waf/excel"; });
+$("#excel").addEventListener("click", () => { const s = suzAl();
+  location.href = `api/waf/excel?httpdisi=${s.httpDisi ? 1 : 0}&port=${encodeURIComponent(s.portlar.join(","))}&domain=${encodeURIComponent(s.domainler.join(","))}`; });
 (async () => {
   const me = await fetch("api/me").then(r => r.ok ? r.json() : null).catch(() => null);
   $("#me").textContent = me?.name || "—";

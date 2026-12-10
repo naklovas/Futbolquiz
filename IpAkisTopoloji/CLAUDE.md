@@ -1756,3 +1756,9 @@ F5 dökümü uyarısı "Bilgi: … isteğe bağlı" diye yumuşatıldı (sayfa o
 HAVUZ ADI ENTROPİ'DEN (kullanıcı: "havuz adı Entropi'den gelsin, F5'ten saçma sapan gelmiş"; "F5'ten aldığımız listede IP port var, neden eşleştiremiyoruz"):
 sıra Entropi IP:port > Entropi yalnız IP > F5 dökümü (yalnız tanımlıysa); ad benzerliği (`Kok`) eşleşmesi kaldırıldı, "F5 dökümü tanımlı değil" uyarısı kaldırıldı;
 havuzu olmayan VIP notu "VIP Entropi VIP listesinde yok". F5 sağlık logu üyeleri yalnız Entropi'deki havuz adıyla aynı adlı havuzdan eklenir. Sayfada "ad benzerliği" süzgeci yok.
+WAF'SIZ LİSTESİ SÜZGECİ (ekiple konuşuldu; kullanıcı: "WAF uygulanamaz dediklerimizi listeye koymana gerek yok, 80'ler HTTPS'e yönlendirme trafiği, domain'inde odm geçenlere gerek yok";
+"default filtrelerimiz böyle olsun ama ekrandan değiştirebileyim"): `WafsizSuzgec(HttpDisi, Portlar, Domainler)` — varsayılan `Waf:WafsizHttpDisiHaric`=true, `Waf:WafsizHaricPortlar`=["80"],
+`Waf:WafsizHaricDomain`=["odm"] (`WafService.Varsayilan`, rapor `wafsizVarsayilan`); `Neden(w)` → `WafsizVip.Haric` (domain = VIP segment Domain'i, yoksa ilk üyenin). Satırlar SİLİNMEZ:
+sayfada WAF'sız sekmesinde "HTTP dışı portları ele" / "Elenen portlar" / "Elenen domain" (virgüllü) / "varsayılan" / "elenenleri de göster (N)"; eleme tarayıcıda aynı kuralla
+(`neden`, `elemeUygula`), seçim localStorage `df.wafSuz`; kart ve sekme sayısı elenmeyenler; elenen satır soluk + "elendi: neden" rozeti. Excel `/api/waf/excel?httpdisi=&port=&domain=`
+(ekrandaki süzgeç; verilmeyen varsayılanda) → "WAF'sız internete açık VIP" yalnız kalanlar, yeni sayfa "WAF'sız · listeden elenen" (ELENME NEDENİ), Bilgi'de kullanılan süzgeç.

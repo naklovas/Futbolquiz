@@ -1425,7 +1425,19 @@ app.MapPost("/api/waf/f5", (WafF5Istek? r, WafService w) => Results.Ok(new { bas
 app.MapGet("/api/waf/excel", async (HttpContext ctx, IConfiguration cfg, WafService w, CancellationToken ct) =>
 {
     if (!Yetki.Var(cfg, ctx, Yetki.Disari)) return Yetki.Red(ctx, "Dışa aktarma");
-    try { return Results.File(WafService.Excel(await w.RaporAsync(ct)), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"waf_raporu_{DateTime.Now:yyyyMMdd_HHmm}.xlsx"); }
+    try
+    {
+        var r = await w.RaporAsync(ct);
+        // WAF'sız süzgeci ekrandan gelir (httpdisi, port, domain); verilmeyen değer varsayılanda kalır
+        var q = ctx.Request.Query; var v = r.WafsizVarsayilan;
+        if (q.ContainsKey("httpdisi") || q.ContainsKey("port") || q.ContainsKey("domain"))
+        {
+            var s = new WafsizSuzgec(q.ContainsKey("httpdisi") ? q["httpdisi"] == "1" : v.HttpDisi,
+                q.ContainsKey("port") ? WafsizSuzgec.Bol(q["port"]) : v.Portlar, q.ContainsKey("domain") ? WafsizSuzgec.Bol(q["domain"]) : v.Domainler);
+            r = r with { Wafsiz = r.Wafsiz.Select(x => x with { Haric = s.Neden(x) }).OrderBy(x => x.Haric == null ? 0 : 1).ThenBy(x => x.Web ? 0 : 1).ThenByDescending(x => x.SonDisIp ?? 0).ThenBy(x => x.Ip).ToList(), WafsizVarsayilan = s };
+        }
+        return Results.File(WafService.Excel(r), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"waf_raporu_{DateTime.Now:yyyyMMdd_HHmm}.xlsx");
+    }
     catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message }); }
 });
 app.MapGet("/api/kripto/excel", async (int? kayit, HttpContext ctx, IConfiguration cfg, KriptoService k, CancellationToken ct) =>
