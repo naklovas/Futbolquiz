@@ -1792,3 +1792,7 @@ kümülatif KB ayırt edilmez; CVE'nin ürünü sunucuda olmayabilir; log gönde
 Sayfa: CVE çipleri (datalist araması, varsayılan, localStorage `df.updCve`), dönem 7/30/60/90, Getir / Yenile, kartlar (sunucu, yamalı, kısmen, KB görülmedi, güncelleme kaydı
 yok, internete açık + eksik), CVE özeti tablosu (tıkla → o CVE'si eksik sunucular), süzgeçler (arama, durum, domain, yalnız internete açık, ERT'de olmayanları gizle), satıra
 tıkla → dönemde kurulan tüm KB'ler. topoloji sekme çubuğunda "Update ↗". Sahte Splunk (tstats / EventCode=19 dalları) + docker DB ile uçtan uca, Playwright + Excel denendi.
+HIZ (canlı: iki Splunk sorgusu da 300 sn'de 0 satırla kesildi — 30 günlük tüm wineventlog taranıyordu; kullanıcı "çok uzadı"): (a) host listesi artık yalnız son
+`Update:HostGun`=1 gün (tstats); (b) kurulum olayları `EventCode=19 (TERM(KB…) OR …)` — yalnız seçili CVE'lerin KB'leri (indeksten süzülür). Bedeli: "güncelleme kaydı yok"
+durumu ve kartı KALDIRILDI (artık yalnız seçili KB'ler aranıyor; dönemde başka güncelleme kurulup kurulmadığı bilinmez); satıra tıklayınca seçili CVE'lerin kurulu KB'leri.
+Hâlâ yavaşsa `Gun` 7; tstats 0 dönerse DeltaFlow Splunk hesabının wineventlog yetkisi kontrol edilmeli.

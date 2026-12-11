@@ -104,7 +104,7 @@
   <section class="panel" style="display:grid;gap:10px">
     <div class="tools">
       <input type="search" id="q" placeholder="ara: sunucu, IP, uygulama, varlık muhafızı, domain, KB…" style="min-width:320px">
-      <select id="durumF"><option value="">Durum: hepsi</option><option value="eksik">yamasız / eksik (KB görülmedi, kısmen, kayıt yok)</option><option value="KB görülmedi">KB görülmedi</option><option value="kısmen">kısmen</option><option value="güncelleme kaydı yok">güncelleme kaydı yok</option><option value="yamalı">yamalı</option></select>
+      <select id="durumF"><option value="">Durum: hepsi</option><option value="eksik">yamasız / eksik (KB görülmedi, kısmen)</option><option value="KB görülmedi">KB görülmedi</option><option value="kısmen">kısmen</option><option value="yamalı">yamalı</option></select>
       <select id="domF"><option value="">Domain: hepsi</option></select>
       <label class="sub"><input type="checkbox" id="disF"> yalnız internete açık</label>
       <label class="sub"><input type="checkbox" id="ertF"> ERT'de olmayanları gizle</label>
@@ -152,7 +152,7 @@ $("#varsayilan").addEventListener("click", e => { e.preventDefault(); st.cveler 
 
 async function getir(yenile) {
   if (!st.cveler.length) { $("#run").innerHTML = `<span class="err">En az bir CVE seçin.</span>`; return; }
-  $("#run").className = "run"; $("#run").innerHTML = `<span><span class="spinner"></span> Splunk'tan Windows Update kurulum logları ve envanter okunuyor… (ilk seferde birkaç dakika sürebilir)</span>`;
+  $("#run").className = "run"; $("#run").innerHTML = `<span><span class="spinner"></span> Splunk'tan seçili KB'lerin kurulum kayıtları ve envanter okunuyor…</span>`;
   $("#getir").disabled = $("#yenile").disabled = true;
   try {
     st.veri = await getJson(`api/update?cve=${encodeURIComponent(st.cveler.join(","))}&gun=${$("#gun").value}${yenile ? "&yenile=true" : ""}`);
@@ -165,7 +165,7 @@ async function getir(yenile) {
   } catch (e) { $("#run").className = "run hata"; $("#run").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
   finally { $("#getir").disabled = $("#yenile").disabled = false; }
 }
-const EKSIK = ["KB görülmedi", "kısmen", "güncelleme kaydı yok"];
+const EKSIK = ["KB görülmedi", "kısmen"];
 const durumR = d => `<span class="r ${d === "yamalı" ? "ok" : d === "kısmen" ? "warn" : d === "bilinmiyor" ? "" : "err"}">${esc(d)}</span>`;
 function suz() {
   const v = st.veri, q = $("#q").value.trim().toLocaleLowerCase("tr"), df = $("#durumF").value, dom = $("#domF").value, k = st.kart;
@@ -178,11 +178,10 @@ function ciz() {
   const v = st.veri; if (!v) return;
   const S = v.sunucular, n = d => S.filter(s => s.durum === d).length;
   const kart = (k, sayi, ad, ek, renk) => `<div class="stat ${st.kart === k ? "on" : ""}" data-kart="${k}"${renk ? ` style="border-color:var(--${renk})"` : ""}><b${renk ? ` style="color:var(--${renk})"` : ""}>${fmt(sayi)}</b><span>${ad}</span>${ek ? `<div class="sub">${ek}</div>` : ""}</div>`;
-  $("#stats").innerHTML = kart("", S.length, "sunucu", "Splunk'a Windows logu gönderen")
+  $("#stats").innerHTML = kart("", S.length, "sunucu", "son 1 günde Windows logu gönderen")
     + kart("yamalı", n("yamalı"), "yamalı", "seçili tüm CVE'lerin KB'si kurulu", "ok")
     + kart("kısmen", n("kısmen"), "kısmen", "bazı CVE'lerin KB'si yok", "warn")
-    + kart("KB görülmedi", n("KB görülmedi"), "KB görülmedi", "güncelleme kuruyor ama bu KB'ler yok", "err")
-    + kart("güncelleme kaydı yok", n("güncelleme kaydı yok"), "güncelleme kaydı yok", "dönemde hiç Windows Update kurulumu yok", "err")
+    + kart("KB görülmedi", n("KB görülmedi"), "KB görülmedi", "seçili CVE'lerin hiçbir KB'si yok", "err")
     + kart("dis", S.filter(s => s.disAcik && EKSIK.includes(s.durum)).length, "internete açık + eksik", "öncelik", "err");
   $("#ozet").innerHTML = `<table><thead><tr><th>CVE</th><th>Önem · etki</th><th>KB'ler</th><th>Ürünler</th><th>Yamalı</th><th>KB görülmeyen</th></tr></thead><tbody>`
     + v.ozet.map(o => `<tr class="vip" data-kart="cve:${esc(o.cve)}" title="Tıkla: bu CVE'nin KB'si görülmeyen sunucular"><td class="mono"><b>${esc(o.cve)}</b><div class="sub">${esc(o.tarih ?? "")}</div></td>
@@ -193,7 +192,7 @@ function ciz() {
   const l = suz();
   $("#say").textContent = `${fmt(l.length)} / ${fmt(S.length)} sunucu`;
   $("#thead").innerHTML = `<tr><th>Sunucu</th><th>IP</th><th>Domain · segment</th><th>İnternete açık</th><th>Uygulama (ERT)</th><th>Varlık muhafızı</th><th>Durum</th>`
-    + v.cveler.map(c => `<th class="mono">${esc(c)}</th>`).join("") + `<th>Son güncelleme</th></tr>`;
+    + v.cveler.map(c => `<th class="mono">${esc(c)}</th>`).join("") + `<th>Son kurulum</th></tr>`;
   $("#body").innerHTML = l.slice(0, 2000).map(s => { const ac = st.acik.has(s.host);
     return `<tr class="vip ${ac ? "acik" : ""}" data-h="${esc(s.host)}"><td><b>${esc(s.host)}</b>${s.ertteYok ? ` <span class="r" title="Splunk'taki sunucu adı ERT UNIXNAME'de bulunamadı">ERT'de yok</span>` : ""}</td>
       <td class="mono">${esc(s.ipler.join(", ")) || '<span class="sub">—</span>'}</td>
@@ -203,8 +202,8 @@ function ciz() {
       <td>${durumR(s.durum)}</td>`
       + v.cveler.map(c => { const d = s.cveler.find(x => x.cve === c);
           return `<td class="c">${!d ? '<span class="sub">—</span>' : d.yamali ? `<span class="r ok" title="${esc(d.kuruluKb.join(", ") + " · " + tarih(d.tarih))}">✓ ${esc(d.kuruluKb[0])}</span>` : '<span class="r err">KB yok</span>'}</td>`; }).join("")
-      + `<td class="sub">${tarih(s.sonGuncelleme)}<div>${fmt(s.guncellemeSayisi)} güncelleme</div></td></tr>`
-      + (ac ? `<tr class="detay"><td colspan="${8 + v.cveler.length}"><b>Dönemde kurulan güncellemeler:</b> <span class="kb">${esc(s.kuruluKblar.join(", ")) || "yok"}</span>
+      + `<td class="sub">${tarih(s.sonGuncelleme)}<div>${fmt(s.guncellemeSayisi)} KB</div></td></tr>`
+      + (ac ? `<tr class="detay"><td colspan="${8 + v.cveler.length}"><b>Kurulu KB'ler (seçili CVE'ler):</b> <span class="kb">${esc(s.kuruluKblar.join(", ")) || "yok"}</span>
           <div class="sub">Son log: ${tarih(s.sonLog)} · Bir CVE'nin KB'lerinden biri kuruluysa "yamalı" sayılır. "KB yok" kesin yamasız demek değil: daha yeni bir kümülatif güncelleme kurulmuş ya da CVE bu sunucunun ürününe uygulanmıyor olabilir.</div></td></tr>` : ""); }).join("")
     || `<tr><td colspan="${8 + v.cveler.length}" class="sub">Gösterilecek sunucu yok.</td></tr>`;
 }

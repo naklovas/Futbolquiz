@@ -5,7 +5,7 @@
 //    Article = KB, Product, Platform, Max_Severity, Impact, Release_date, Build_Number). Bir CVE birden çok KB ile (ürün / sürüm başına), bir KB
 //    birden çok CVE'yi kapatır; sunucuda CVE'nin KB'lerinden biri kuruluysa o CVE için "yamalı".
 //  - Kurulu KB'ler: Splunk Windows olay logu (Update:Index, varsayılan wineventlog) EventCode 19 = Windows Update kurulum başarılı (son Update:Gun gün).
-//    Log gönderen sunucular `tstats … by host` (hızlı); EventCode 19 olayı hiç olmayan ama log gönderen sunucu "güncelleme kaydı yok".
+//    Hız için: log gönderen sunucular yalnız son Update:HostGun (1) gün (`tstats … by host`); kurulum olayları yalnız seçili CVE'lerin KB'leriyle (TERM).
 //  - Zenginleştirme: Splunk host (kısa ad) → ERT UNIXNAME → IP'ler; segment / Domain, ERT uygulamaları, varlık muhafızı, işleten birim;
 //    internete açık (İnternetten erişilen servisler: doğrudan ya da internete açık VIP'in üyesi; UcmdbService.DisAcikHarita).
 //  - Sınır: daha yeni bir kümülatif KB eskisini kapsar; dışa aktarımda Supercedence yoksa bu ayırt edilmez ("KB görülmedi" = kesin yamasız değil).
@@ -110,9 +110,13 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
         var q = new LookupQuery("0.0.0.0", bas, simdi);
         var sure = TimeSpan.FromSeconds(Math.Max(30, U.GetValue("SureSaniye", 300)));
         string idx = Index;
-        var tHost = SplunkService.ExportAsync($"| tstats count as olay max(_time) as son where index={idx} by host", q, cfg, factory.CreateClient("splunk"), ct, "Update: log gönderen sunucular", sure);
-        var tKb = SplunkService.ExportAsync($"""
-            search index={idx} EventCode=19
+        // HIZ (canlı: 30 günlük tüm wineventlog taraması 300 sn'de 0 satırla kesildi): log gönderen sunucular yalnız son Update:HostGun (1) gün;
+        // kurulum olayları yalnız seçili CVE'lerin KB'leriyle (terim araması → Splunk yalnız bu KB'lerin geçtiği olayları okur)
+        var qHost = new LookupQuery("0.0.0.0", simdi.AddDays(-Math.Clamp(U.GetValue("HostGun", 1), 1, 30)), simdi);
+        var tHost = SplunkService.ExportAsync($"| tstats count as olay max(_time) as son where index={idx} by host", qHost, cfg, factory.CreateClient("splunk"), ct, "Update: log gönderen sunucular", sure);
+        var kbTerim = string.Join(" OR ", kbs.Select(x => x.Kb).Distinct(StringComparer.OrdinalIgnoreCase).Select(k => $"TERM({k})"));
+        var tKb = kbTerim.Length == 0 ? Task.FromResult(new SplunkResult([], [], 0)) : SplunkService.ExportAsync($"""
+            search index={idx} EventCode=19 ({kbTerim})
             | rex field=_raw max_match=5 "(?<kb>KB\d{6,8})"
             | mvexpand kb
             | stats max(_time) as t by host kb
@@ -145,7 +149,7 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
                 if (!d.TryGetValue(kb, out var e) || t > e) d[kb] = t;
                 if (!hostlar.ContainsKey(k)) hostlar[k] = (h, t);
             }
-        if (rHost.Rows.Count == 0) uyari.Add($"Splunk'ta index={idx} için son {g} günde hiç log gönderen sunucu bulunamadı (Update:Index ayarını kontrol edin).");
+        if (rHost.Rows.Count == 0 && !rHost.Messages.Any(m => m.Contains("sınırında"))) uyari.Add($"Splunk'ta index={idx} için son 1 günde log gönderen sunucu bulunamadı (Update:Index ayarını kontrol edin).");
 
         // ERT: kısa sunucu adı → IP'ler
         var adIp = new Dictionary<string, List<string>>();
@@ -165,7 +169,7 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
                 var es = kur.Where(x => cveKb[c].Contains(x.Key)).OrderByDescending(x => x.Value).ToList();
                 return new UpdCveDurum(c, es.Count > 0, es.Select(x => x.Key).ToList(), es.Select(x => x.Value).FirstOrDefault());
             }).ToList();
-            string durum = cd.Count == 0 ? "bilinmiyor" : kur.Count == 0 ? "güncelleme kaydı yok" : cd.All(x => x.Yamali) ? "yamalı" : cd.Any(x => x.Yamali) ? "kısmen" : "KB görülmedi";
+            string durum = cd.Count == 0 ? "bilinmiyor" : cd.All(x => x.Yamali) ? "yamalı" : cd.Any(x => x.Yamali) ? "kısmen" : "KB görülmedi";
             sunucular.Add(new UpdSunucu(ad, ipler, seg?.Label, seg?.Domain, seg?.Vlan,
                 apps.Select(a => a.AppName).OfType<string>().Where(a => a.Length > 0 && !env.IsSystemApp(a)).Distinct().Take(6).ToList(),
                 apps.Select(a => a.VarlikMuhafizi).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)),
@@ -173,7 +177,7 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
                 ipler.Select(i => dis.GetValueOrDefault(i)).FirstOrDefault(x => x != null),
                 sonLog, kur.Values.Max(), kur.Count, kur.OrderByDescending(x => x.Value).Select(x => x.Key).Take(30).ToList(), cd, durum, ipler.Count == 0));
         }
-        string[] sira = ["KB görülmedi", "güncelleme kaydı yok", "kısmen", "bilinmiyor", "yamalı"];
+        string[] sira = ["KB görülmedi", "kısmen", "bilinmiyor", "yamalı"];
         sunucular = [.. sunucular.OrderBy(s => s.DisAcik == null ? 1 : 0).ThenBy(s => Array.IndexOf(sira, s.Durum)).ThenBy(s => s.Host, StringComparer.OrdinalIgnoreCase)];
 
         var ozet = secili.Select(c =>
@@ -193,7 +197,7 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
     {
         static string T(DateTime? d) => d?.ToString("dd.MM.yyyy HH:mm") ?? "";
         var s1 = new List<object?[]> { new object?[] { "SUNUCU", "IP", "DOMAIN", "SEGMENT", "VLAN", "İNTERNETE AÇIK", "UYGULAMA (ERT)", "VARLIK MUHAFIZI", "İŞLETEN BİRİM", "DURUM" }
-            .Concat(r.Cveler.Select(c => (object?)c)).Concat(new object?[] { "SON GÜNCELLEME", "GÜNCELLEME SAYISI", "KURULU KB'LER", "SON LOG", "ERT'DE" }).ToArray() };
+            .Concat(r.Cveler.Select(c => (object?)c)).Concat(new object?[] { "SON KURULUM (SEÇİLİ KB)", "KURULU SEÇİLİ KB SAYISI", "KURULU KB'LER (SEÇİLİ CVE'LER)", "SON LOG", "ERT'DE" }).ToArray() };
         foreach (var s in r.Sunucular)
             s1.Add(new object?[] { s.Host, string.Join(", ", s.Ipler), s.Domain, s.Segment, s.Vlan, s.DisAcik != null ? "evet · " + s.DisAcik : "", string.Join(" | ", s.Uygulamalar),
                     s.Muhafiz, s.IsletenBirim, s.Durum }
@@ -206,7 +210,7 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
         var s4 = new List<object?[]> { new object?[] { "BİLGİ" },
             new object?[] { $"Rapor: {r.Tarih:dd.MM.yyyy HH:mm} · son {r.Gun} gün · KB tablosu {r.KbTablo} · Splunk index={r.Index} (EventCode 19 = Windows Update kurulum başarılı)" },
             new object?[] { "Bir CVE'nin KB'lerinden biri sunucuda kuruluysa 'yamalı'. 'KB görülmedi' kesin yamasız demek değil: daha yeni bir kümülatif güncelleme kurulmuş ya da CVE o sunucunun ürününe uygulanmıyor olabilir." },
-            new object?[] { "'güncelleme kaydı yok': sunucu Splunk'a log gönderiyor ama dönemde hiç Windows Update kurulum olayı yok. Log göndermeyen sunucular listede hiç görünmez." } };
+            new object?[] { "Sunucu listesi: son 1 günde Splunk'a Windows logu gönderen sunucular + seçili KB'lerden birini kurmuş sunucular. Log göndermeyen sunucular listede görünmez. Yalnız seçili CVE'lerin KB'leri aranır (diğer güncellemeler sayılmaz)." } };
         if (r.DisAcikBilgi != null) s4.Add([r.DisAcikBilgi]);
         s4.AddRange(r.Uyarilar.Select(u => new object?[] { u }));
         return Xlsx.Yaz([("Sunucular", s1), ("CVE özeti", s2), ("CVE → KB", s3), ("Bilgi", s4)]);
