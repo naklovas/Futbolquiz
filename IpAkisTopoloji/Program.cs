@@ -48,6 +48,7 @@ builder.Services.AddSingleton<UcmdbService>();
 builder.Services.AddSingleton<DisErisimService>();
 builder.Services.AddSingleton<KriptoService>();
 builder.Services.AddSingleton<WafService>();
+builder.Services.AddSingleton<UpdateService>();
 builder.Services.AddHostedService<DisErisimRiskZamanlayici>();   // yeni gece taraması → AI risk taraması (DisErisim:RiskOtomatik)
 builder.Services.AddSingleton<FizikselService>();
 builder.Services.AddSingleton<ZafiyetService>();
@@ -1419,6 +1420,24 @@ app.MapGet("/api/kripto/segmentler", async (SegmentTaramaService seg, IConfigura
 app.MapGet("/api/waf", async (WafService w, CancellationToken ct) =>
 {
     try { return Results.Ok(await w.RaporAsync(ct)); }
+    catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message }); }
+});
+// Update (güncelleme) raporu: KB ↔ CVE tablosu + Splunk Windows Update kurulum olayları + envanter / dışa açıklık
+static List<string> UpdCve(string? cve) => (cve ?? "").Split(new[] { ',', ';', ' ', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+app.MapGet("/api/update", async (string? cve, int? gun, bool? yenile, UpdateService u, CancellationToken ct) =>
+{
+    try { return Results.Ok(await u.RaporAsync(UpdCve(cve), gun, yenile == true, ct)); }
+    catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message }); }
+});
+app.MapGet("/api/update/cveler", async (string? q, UpdateService u, CancellationToken ct) =>
+{
+    try { return Results.Ok(new { varsayilan = u.VarsayilanCve, tablo = u.KbTablo, cveler = await u.CvelerAsync(q, ct) }); }
+    catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message, varsayilan = u.VarsayilanCve, tablo = u.KbTablo }); }
+});
+app.MapGet("/api/update/excel", async (string? cve, int? gun, HttpContext ctx, IConfiguration cfg, UpdateService u, CancellationToken ct) =>
+{
+    if (!Yetki.Var(cfg, ctx, Yetki.Disari)) return Yetki.Red(ctx, "Dışa aktarma");
+    try { return Results.File(UpdateService.Excel(await u.RaporAsync(UpdCve(cve), gun, false, ct)), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"update_raporu_{DateTime.Now:yyyyMMdd_HHmm}.xlsx"); }
     catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message }); }
 });
 app.MapPost("/api/waf/f5", (WafF5Istek? r, WafService w) => Results.Ok(new { basladi = w.F5Baslat(r?.Bastan == true) }));

@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeltaFlow · Update raporu</title>
+<link rel="icon" href="deltaflow.svg">
+<!--
+  Update (güncelleme) raporu (Update.cs): seçilen CVE'ler için sunucularda gerekli KB kurulmuş mu.
+  KB ↔ CVE: Microsoft Security Update Guide dışa aktarımı (doku, Update:KbTablosu). Kurulu KB: Splunk Windows olay logu (Update:Index) EventCode 19.
+  Sunucu → IP / uygulama / varlık muhafızı: ERT (UNIXNAME); domain / segment: KonsolideSegmentler4; internete açık: İnternetten erişilen servisler (+ VIP üyeleri).
+-->
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --text: #1d2330; --muted: #677084; --line: #dde1e8;
+    --in: #2f6fd6; --in-soft: #e5eefc; --ok: #2e8b57; --err: #c8353a; --warn: #b7791f; --pq: #6b3fa0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14171d; --panel: #1c2028; --text: #e4e7ec; --muted: #9098a8; --line: #2d333e;
+      --in: #6ea0f0; --in-soft: #1f2d45; --ok: #5cc28a; --err: #ef6b6f; --warn: #e0b050; --pq: #b48ce6;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14171d; --panel: #1c2028; --text: #e4e7ec; --muted: #9098a8; --line: #2d333e;
+    --in: #6ea0f0; --in-soft: #1f2d45; --ok: #5cc28a; --err: #ef6b6f; --warn: #e0b050; --pq: #b48ce6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { padding: 14px 20px; background: var(--panel); border-bottom: 1px solid var(--line); display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  header img { width: 30px; height: 30px; }
+  header h1 { margin: 0; font-size: 19px; }
+  header a { color: var(--muted); text-decoration: none; font-size: 13px; }
+  header a:hover { color: var(--in); }
+  header .sp { flex: 1; }
+  #me { font-size: 12.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; }
+  main { padding: 18px 20px 40px; max-width: 1900px; margin: 0 auto; display: grid; gap: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .sub { color: var(--muted); font-size: 12.5px; }
+  input, select, button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  button { cursor: pointer; } button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--in); border-color: var(--in); color: #fff; font-weight: 600; }
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; } .tools .sp { flex: 1; }
+  .run { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; background: var(--bg); display: grid; gap: 6px; font-size: 13px; }
+  .run.hata { border-color: var(--err); }
+  .err { color: var(--err); } .uyari { font-size: 12.5px; color: var(--warn); }
+  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--in); border-radius: 50%; animation: sp .8s linear infinite; vertical-align: -2px; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .stats { display: flex; gap: 8px; flex-wrap: wrap; }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; min-width: 140px; background: var(--bg); cursor: pointer; }
+  .stat b { display: block; font-size: 20px; } .stat span { font-size: 12px; color: var(--muted); }
+  .stat.on { border-color: var(--in); background: var(--in-soft); }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .03em; position: sticky; top: 0; background: var(--panel); }
+  tr.vip { cursor: pointer; } tr.vip:hover td { background: var(--bg); } tr.vip.acik td { background: var(--in-soft); }
+  .mono { font-family: Consolas, ui-monospace, monospace; font-size: 12.5px; }
+  .r { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 6px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .r.ok { color: var(--ok); border-color: var(--ok); } .r.warn { color: var(--warn); border-color: var(--warn); } .r.err { color: var(--err); border-color: var(--err); } .r.pq { color: var(--pq); border-color: var(--pq); }
+  .detay td { background: var(--bg); padding: 10px 14px 14px 34px; }
+  .detay table { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  .scroll { overflow: auto; max-height: calc(100vh - 230px); }
+  a { color: var(--in); }
+  .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); }
+  .tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; padding: 8px 12px; font-weight: 600; color: var(--muted); }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--in); }
+  .cve { display: inline-flex; gap: 4px; align-items: center; border: 1px solid var(--line); border-radius: 999px; padding: 2px 4px 2px 10px; font-size: 12.5px; background: var(--bg); }
+  .cve button { border: 0; padding: 0 6px; background: none; color: var(--muted); }
+  #cveler { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .kb { font-family: Consolas, ui-monospace, monospace; font-size: 11.5px; color: var(--muted); }
+  td.c { white-space: nowrap; }
+</style>
+</head>
+<body>
+<header>
+  <img src="deltaflow.svg" alt="">
+  <div><h1>Update raporu</h1>
+    <div class="sub">Seçilen CVE'ler için sunucularda gerekli güncelleme (KB) kurulmuş mu · Windows Update kurulum logu (Splunk) + Microsoft KB ↔ CVE listesi + envanter</div></div>
+  <span class="sp"></span>
+  <a href="zafiyet.html" target="_blank" rel="noopener">Açıklık taraması ↗</a>
+  <a href="webconfig.html" target="_blank" rel="noopener">config taraması ↗</a>
+  <a href="./">← DeltaFlow</a>
+  <span id="me">…</span>
+</header>
+<main>
+  <section class="panel" style="display:grid;gap:12px">
+    <div class="tools">
+      <b>CVE'ler</b>
+      <div id="cveler"></div>
+      <input id="cveEkle" list="cveListe" placeholder="CVE ekle (numara, ürün ya da KB ile ara)…" style="min-width:300px">
+      <datalist id="cveListe"></datalist>
+      <a href="#" id="varsayilan" class="sub">varsayılan</a>
+      <label class="sub">Dönem <select id="gun"><option value="7">7 gün</option><option value="30" selected>30 gün</option><option value="60">60 gün</option><option value="90">90 gün</option></select></label>
+      <button type="button" id="getir" class="primary">Getir</button>
+      <button type="button" id="yenile" title="Önbelleği atlayıp Splunk ve KB tablosunu yeniden okur">↻ Yenile</button>
+      <span class="sp"></span>
+      <button type="button" id="excel">📊 Excel</button>
+    </div>
+    <div class="run" id="run"><span class="sub">CVE seçip "Getir"e basın.</span></div>
+    <div id="uyari"></div>
+    <div class="stats" id="stats"></div>
+    <div id="ozet"></div>
+  </section>
+  <section class="panel" style="display:grid;gap:10px">
+    <div class="tools">
+      <input type="search" id="q" placeholder="ara: sunucu, IP, uygulama, varlık muhafızı, domain, KB…" style="min-width:320px">
+      <select id="durumF"><option value="">Durum: hepsi</option><option value="eksik">yamasız / eksik (KB görülmedi, kısmen, kayıt yok)</option><option value="KB görülmedi">KB görülmedi</option><option value="kısmen">kısmen</option><option value="güncelleme kaydı yok">güncelleme kaydı yok</option><option value="yamalı">yamalı</option></select>
+      <select id="domF"><option value="">Domain: hepsi</option></select>
+      <label class="sub"><input type="checkbox" id="disF"> yalnız internete açık</label>
+      <label class="sub"><input type="checkbox" id="ertF"> ERT'de olmayanları gizle</label>
+      <span class="sp"></span><span class="sub" id="say"></span>
+    </div>
+    <div class="scroll"><table>
+      <thead id="thead"></thead>
+      <tbody id="body"></tbody>
+    </table></div>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = n => n == null ? "" : Number(n).toLocaleString("tr-TR");
+const tarih = d => d ? new Date(d).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) : "—";
+const st = { veri: null, cveler: [], varsayilan: [], secenek: [], kart: "", acik: new Set() };
+async function getJson(u, o) {
+  const r = await fetch(u, o); const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j;
+}
+function kaydet() { try { localStorage.setItem("df.updCve", JSON.stringify(st.cveler)); } catch {} }
+function cveCiz() {
+  $("#cveler").innerHTML = st.cveler.map(c => { const s = st.secenek.find(x => x.cve === c);
+    return `<span class="cve" title="${esc(s ? `${s.onem ?? ""} · ${s.etki ?? ""} · ${s.kb} KB, ${s.urun} ürün` : "")}">${esc(c)}<button type="button" data-sil="${esc(c)}" title="Kaldır">×</button></span>`; }).join("")
+    || `<span class="sub">CVE seçilmedi</span>`;
+}
+function cveEkle(v) {
+  const m = String(v || "").toUpperCase().match(/CVE-\d{4}-\d{4,7}/g) || [];
+  for (const c of m) if (!st.cveler.includes(c)) st.cveler.push(c);
+  $("#cveEkle").value = ""; kaydet(); cveCiz();
+}
+let araZam;
+$("#cveEkle").addEventListener("input", e => {
+  const v = e.target.value;
+  if (/CVE-\d{4}-\d{4,7}$/i.test(v) && st.secenek.some(s => s.cve === v.toUpperCase())) { cveEkle(v); return; }
+  clearTimeout(araZam); araZam = setTimeout(async () => {
+    try { const j = await getJson("api/update/cveler?q=" + encodeURIComponent(v)); st.secenek = j.cveler;
+      $("#cveListe").innerHTML = j.cveler.map(c => `<option value="${esc(c.cve)}">${esc([c.onem, c.etki, c.kb + " KB"].filter(Boolean).join(" · "))}</option>`).join(""); } catch {}
+  }, 250);
+});
+$("#cveEkle").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); cveEkle(e.target.value); } });
+$("#cveler").addEventListener("click", e => { const b = e.target.closest("[data-sil]"); if (!b) return; st.cveler = st.cveler.filter(c => c !== b.dataset.sil); kaydet(); cveCiz(); });
+$("#varsayilan").addEventListener("click", e => { e.preventDefault(); st.cveler = [...st.varsayilan]; kaydet(); cveCiz(); });
+
+async function getir(yenile) {
+  if (!st.cveler.length) { $("#run").innerHTML = `<span class="err">En az bir CVE seçin.</span>`; return; }
+  $("#run").className = "run"; $("#run").innerHTML = `<span><span class="spinner"></span> Splunk'tan Windows Update kurulum logları ve envanter okunuyor… (ilk seferde birkaç dakika sürebilir)</span>`;
+  $("#getir").disabled = $("#yenile").disabled = true;
+  try {
+    st.veri = await getJson(`api/update?cve=${encodeURIComponent(st.cveler.join(","))}&gun=${$("#gun").value}${yenile ? "&yenile=true" : ""}`);
+    const v = st.veri;
+    $("#run").innerHTML = `<span><b>${fmt(v.sunucular.length)}</b> sunucu · son ${v.gun} gün · KB tablosu <span class="mono">${esc(v.kbTablo)}</span> · Splunk index=<span class="mono">${esc(v.index)}</span> · ${tarih(v.tarih)}</span>`
+      + (v.disAcikBilgi ? `<span class="sub">${esc(v.disAcikBilgi)}</span>` : "");
+    const doms = [...new Set(v.sunucular.map(s => s.domain).filter(Boolean))].sort((a, b) => a.localeCompare(b, "tr"));
+    const dv = $("#domF").value; $("#domF").innerHTML = `<option value="">Domain: hepsi</option>` + doms.map(d => `<option${d === dv ? " selected" : ""}>${esc(d)}</option>`).join("") + `<option value="-">(domain yok)</option>`;
+    ciz();
+  } catch (e) { $("#run").className = "run hata"; $("#run").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  finally { $("#getir").disabled = $("#yenile").disabled = false; }
+}
+const EKSIK = ["KB görülmedi", "kısmen", "güncelleme kaydı yok"];
+const durumR = d => `<span class="r ${d === "yamalı" ? "ok" : d === "kısmen" ? "warn" : d === "bilinmiyor" ? "" : "err"}">${esc(d)}</span>`;
+function suz() {
+  const v = st.veri, q = $("#q").value.trim().toLocaleLowerCase("tr"), df = $("#durumF").value, dom = $("#domF").value, k = st.kart;
+  return v.sunucular.filter(s => (!df || (df === "eksik" ? EKSIK.includes(s.durum) : s.durum === df))
+    && (!dom || (dom === "-" ? !s.domain : s.domain === dom)) && (!$("#disF").checked || s.disAcik) && (!$("#ertF").checked || !s.ertteYok)
+    && (!k || (k === "dis" ? s.disAcik && EKSIK.includes(s.durum) : k.startsWith("cve:") ? s.cveler.some(c => c.cve === k.slice(4) && !c.yamali) : s.durum === k))
+    && (!q || [s.host, ...s.ipler, s.domain, s.segment, s.muhafiz, s.isletenBirim, ...s.uygulamalar, ...s.kuruluKblar].some(x => String(x ?? "").toLocaleLowerCase("tr").includes(q))));
+}
+function ciz() {
+  const v = st.veri; if (!v) return;
+  const S = v.sunucular, n = d => S.filter(s => s.durum === d).length;
+  const kart = (k, sayi, ad, ek, renk) => `<div class="stat ${st.kart === k ? "on" : ""}" data-kart="${k}"${renk ? ` style="border-color:var(--${renk})"` : ""}><b${renk ? ` style="color:var(--${renk})"` : ""}>${fmt(sayi)}</b><span>${ad}</span>${ek ? `<div class="sub">${ek}</div>` : ""}</div>`;
+  $("#stats").innerHTML = kart("", S.length, "sunucu", "Splunk'a Windows logu gönderen")
+    + kart("yamalı", n("yamalı"), "yamalı", "seçili tüm CVE'lerin KB'si kurulu", "ok")
+    + kart("kısmen", n("kısmen"), "kısmen", "bazı CVE'lerin KB'si yok", "warn")
+    + kart("KB görülmedi", n("KB görülmedi"), "KB görülmedi", "güncelleme kuruyor ama bu KB'ler yok", "err")
+    + kart("güncelleme kaydı yok", n("güncelleme kaydı yok"), "güncelleme kaydı yok", "dönemde hiç Windows Update kurulumu yok", "err")
+    + kart("dis", S.filter(s => s.disAcik && EKSIK.includes(s.durum)).length, "internete açık + eksik", "öncelik", "err");
+  $("#ozet").innerHTML = `<table><thead><tr><th>CVE</th><th>Önem · etki</th><th>KB'ler</th><th>Ürünler</th><th>Yamalı</th><th>KB görülmeyen</th></tr></thead><tbody>`
+    + v.ozet.map(o => `<tr class="vip" data-kart="cve:${esc(o.cve)}" title="Tıkla: bu CVE'nin KB'si görülmeyen sunucular"><td class="mono"><b>${esc(o.cve)}</b><div class="sub">${esc(o.tarih ?? "")}</div></td>
+      <td>${o.onem ? `<span class="r ${o.onem === "Critical" ? "err" : "warn"}">${esc(o.onem)}</span>` : ""} <span class="sub">${esc(o.etki ?? "")}</span></td>
+      <td class="kb">${esc(o.kblar.join(", ")) || '<span class="err">KB tablosunda yok</span>'}</td><td class="sub">${esc(o.urunler.slice(0, 6).join(" | "))}${o.urunler.length > 6 ? ` +${o.urunler.length - 6}` : ""}</td>
+      <td><span class="r ok">${fmt(o.yamali)}</span></td><td><span class="r err">${fmt(o.eksik)}</span></td></tr>`).join("") + `</tbody></table>`;
+  $("#uyari").innerHTML = v.uyarilar.map(u => `<div class="uyari">⚠ ${esc(u)}</div>`).join("");
+  const l = suz();
+  $("#say").textContent = `${fmt(l.length)} / ${fmt(S.length)} sunucu`;
+  $("#thead").innerHTML = `<tr><th>Sunucu</th><th>IP</th><th>Domain · segment</th><th>İnternete açık</th><th>Uygulama (ERT)</th><th>Varlık muhafızı</th><th>Durum</th>`
+    + v.cveler.map(c => `<th class="mono">${esc(c)}</th>`).join("") + `<th>Son güncelleme</th></tr>`;
+  $("#body").innerHTML = l.slice(0, 2000).map(s => { const ac = st.acik.has(s.host);
+    return `<tr class="vip ${ac ? "acik" : ""}" data-h="${esc(s.host)}"><td><b>${esc(s.host)}</b>${s.ertteYok ? ` <span class="r" title="Splunk'taki sunucu adı ERT UNIXNAME'de bulunamadı">ERT'de yok</span>` : ""}</td>
+      <td class="mono">${esc(s.ipler.join(", ")) || '<span class="sub">—</span>'}</td>
+      <td>${esc(s.domain ?? "")}<div class="sub">${esc([s.segment, s.vlan ? "VLAN " + s.vlan : ""].filter(Boolean).join(" · "))}</div></td>
+      <td>${s.disAcik ? `<span class="r err" title="${esc(s.disAcik)}">🌐 evet</span><div class="sub">${esc(s.disAcik)}</div>` : '<span class="sub">—</span>'}</td>
+      <td class="sub">${esc(s.uygulamalar.join(" | "))}</td><td class="sub">${esc(s.muhafiz ?? "")}${s.isletenBirim ? `<div>${esc(s.isletenBirim)}</div>` : ""}</td>
+      <td>${durumR(s.durum)}</td>`
+      + v.cveler.map(c => { const d = s.cveler.find(x => x.cve === c);
+          return `<td class="c">${!d ? '<span class="sub">—</span>' : d.yamali ? `<span class="r ok" title="${esc(d.kuruluKb.join(", ") + " · " + tarih(d.tarih))}">✓ ${esc(d.kuruluKb[0])}</span>` : '<span class="r err">KB yok</span>'}</td>`; }).join("")
+      + `<td class="sub">${tarih(s.sonGuncelleme)}<div>${fmt(s.guncellemeSayisi)} güncelleme</div></td></tr>`
+      + (ac ? `<tr class="detay"><td colspan="${8 + v.cveler.length}"><b>Dönemde kurulan güncellemeler:</b> <span class="kb">${esc(s.kuruluKblar.join(", ")) || "yok"}</span>
+          <div class="sub">Son log: ${tarih(s.sonLog)} · Bir CVE'nin KB'lerinden biri kuruluysa "yamalı" sayılır. "KB yok" kesin yamasız demek değil: daha yeni bir kümülatif güncelleme kurulmuş ya da CVE bu sunucunun ürününe uygulanmıyor olabilir.</div></td></tr>` : ""); }).join("")
+    || `<tr><td colspan="${8 + v.cveler.length}" class="sub">Gösterilecek sunucu yok.</td></tr>`;
+}
+$("#getir").addEventListener("click", () => getir(false));
+$("#yenile").addEventListener("click", () => getir(true));
+$("#excel").addEventListener("click", () => { if (st.cveler.length) location.href = `api/update/excel?cve=${encodeURIComponent(st.cveler.join(","))}&gun=${$("#gun").value}`; });
+["#q", "#durumF", "#domF", "#disF", "#ertF"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", ciz));
+$("#stats").addEventListener("click", e => { const s = e.target.closest(".stat"); if (!s) return; st.kart = st.kart === s.dataset.kart ? "" : s.dataset.kart; ciz(); });
+$("#ozet").addEventListener("click", e => { const t = e.target.closest("[data-kart]"); if (!t) return; st.kart = st.kart === t.dataset.kart ? "" : t.dataset.kart; ciz(); });
+$("#body").addEventListener("click", e => { const tr = e.target.closest("tr.vip"); if (!tr) return; const h = tr.dataset.h; st.acik.has(h) ? st.acik.delete(h) : st.acik.add(h); ciz(); });
+
+(async () => {
+  const me = await fetch("api/me").then(r => r.ok ? r.json() : null).catch(() => null);
+  $("#me").textContent = me?.name || "—";
+  if (me?.yetki && !me.yetki.update && !me.yetki.zafiyet) {
+    $("#run").className = "run hata"; $("#run").innerHTML = `<span class="err">🔒 Update raporu yetkiniz yok. Yetki DokuPanel'den verilir (Yetki:Update ya da açıklık taraması yetkisi).</span>`;
+    document.querySelectorAll("button").forEach(b => b.disabled = true); return;
+  }
+  if (me?.yetki && !me.yetki.disari) $("#excel").disabled = true;
+  try { const j = await getJson("api/update/cveler"); st.varsayilan = j.varsayilan; st.secenek = j.cveler;
+    $("#cveListe").innerHTML = j.cveler.map(c => `<option value="${esc(c.cve)}">${esc([c.onem, c.etki, c.kb + " KB"].filter(Boolean).join(" · "))}</option>`).join(""); }
+  catch (e) { $("#uyari").innerHTML = `<div class="uyari">⚠ KB ↔ CVE listesi okunamadı: ${esc(e.message)}</div>`;
+    try { const r = await fetch("api/update/cveler").then(r => r.json()); st.varsayilan = r.varsayilan ?? []; } catch {} }
+  let k = null; try { k = JSON.parse(localStorage.getItem("df.updCve") || "null"); } catch {}
+  st.cveler = Array.isArray(k) && k.length ? k : [...st.varsayilan];
+  cveCiz();
+  if (st.cveler.length) getir(false);
+})();
+</script>
+</body>
+</html>

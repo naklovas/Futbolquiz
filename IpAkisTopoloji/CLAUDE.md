@@ -61,6 +61,7 @@ topoloji çizer ve şirket içi AI'a etki analizi yaptırır. Canlıda IIS'te, W
 | `../DisErisimServisi/` | AYRI Windows servisi (repo kökünde): her gece önceki günün firewall + Carbon Black verisinden internetten erişilen iç servisleri DF_DIS_ERISIM*'e yazar |
 | `Kripto.cs` | Kripto envanteri (`wwwroot/kripto.html`): Nessus sertifika (10863) / şifre takımı (21643) / SSH (70657) / TLS sürümü sonuçlarından sunucu × port anahtar, imza, ileri gizlilik, PQC önceliği (DF_KRIPTO_ENVANTER) |
 | `Waf.cs` | WAF raporu (`wwwroot/waf.html`): kullanıcının WAF VIP tablosu (Waf:Tablo) → havuz (Entropi IP:port / IP; F5 dökümü yalnız tanımlıysa) → üyeler (F5 sağlık logu, DF_F5_HAVUZ_UYE) + Entropi karşılaştırması |
+| `Update.cs` | Update (güncelleme) raporu (`wwwroot/update.html`): seçilen CVE'ler için sunucularda KB kurulmuş mu — KB ↔ CVE doku tablosu (Update:KbTablosu, MS Security Update Guide dışa aktarımı) + Splunk Windows olay logu EventCode 19 + ERT / segment / internete açık |
 | `Yetki.cs` | İşlem + sayfa yetkileri (yazma, topoloji, dışa aktarma, toplu tahmin, TLS, fiziksel, açıklık taraması, erişim, işlev, etiket, eksik, imza, segment, dış erişim, kripto, dış erişim inceleme / dışlamalar / karar, config taraması) — DokuPanel site kayıtları |
 | `AuthHelper.cs` | Kullanıcının verdiği DokuPanel yetki helper'ı (namespace `AppRel`), anahtar config'den |
 
@@ -1774,3 +1775,20 @@ TÜM SAYFALARDA WEB FORMS + DOMAIN (kullanıcı: "Excel'e atarken kafa karışı
 (Adresler tüm satırlar, EXE tüm satırlar, Arama) SEGMENT'ten sonra DOMAIN / WEB FORMS / İNTERNETE AÇIK (`Uc(b)`); benzersiz sayfalar (Adresler, EXE) DOMAINLER / WEB FORMS SUNUCULAR /
 İNTERNETE AÇIK SUNUCULAR (`Ozet3`). Sayfa CSV'leri aynı kolonlar (`uc3` / `ozet3`); "Yalnız Web Forms", "Yalnız internete açık" ve Domain süzgeci artık HTTP / HTTPS, EXE ve Arama
 sekmelerinde de uygulanıyor (önceden yalnız zafiyet / sunucular / dosyalar). uct test projesinde (scratch) Excel üretilip openpyxl ile kolonlar doğrulandı.
+
+## Update (güncelleme) raporu (11.12.2026)
+Kullanıcı: NemesIIS (CVE-2026-142748, .NET), iis2bleed (CVE-2026-145705, Windows), CVE-2026-105519 (IIS Forms auth atlatma, 10.12 acil Windows güncellemesi, istismar ediliyor)
+sonrası "nerelere KB gitti" → Splunk'ta `index=wineventlog EventCode=19` (Windows Update kurulum başarılı) bulundu; kullanıcı MS Security Update Guide dışa aktarımını doku'ya
+`dbo.[csv-kb]` olarak yükledi (kolonlar Release_date, Product, Platform, Impact, Max_Severity, Article = KB, Article_Link, Download, Download_Link, Build_Number, Details = CVE,
+Details_Link, Assigning_CNA; Supercedence YOK); "Update adı altında rapor sayfası: IP'ler, dışa açık mı, domain, Entropi uygulama, varlık muhafızı…", "CVE'ler için neler kurulmuş".
+`Update.cs` UpdateService: katalog `SELECT * FROM Update:KbTablosu` (varsayılan dbo.[csv-kb]; kolonlar ada göre: Details/CVE, Article/KB, Product, Platform, Max_Severity, Impact,
+Release_date, Build_Number; KB "5137284" → "KB5137284"; 10 dk önbellek). Rapor (`RaporAsync(cveler, gun)`, varsayılan `Update:VarsayilanCve` üç CVE, `Update:Gun`=30, önbellek
+`OnbellekDakika`=15): Splunk paralel (a) `| tstats count max(_time) by host` index=`Update:Index` (wineventlog) — log gönderen sunucular, (b) `EventCode=19 | rex max_match=5 KB… |
+mvexpand | stats max(_time) by host kb`; host kısa ad (nokta öncesi, küçük harf) ↔ ERT UNIXNAME → IP'ler, segment / Domain / VLAN, ERT uygulamaları (sistem dışı), VARLIKMUHAFIZI,
+SUNUCUISLETENBIRIM; internete açık = `UcmdbService.DisAcikHarita` (İnternetten erişilen servisler + VIP üyeleri). CVE durumu: CVE'nin KB'lerinden biri kuruluysa yamalı; sunucu
+durumu yamalı / kısmen / KB görülmedi / güncelleme kaydı yok (log var, EventCode 19 yok) / bilinmiyor; sıra internete açık önce, sonra eksikler. Sınır: Supercedence yok → daha yeni
+kümülatif KB ayırt edilmez; CVE'nin ürünü sunucuda olmayabilir; log göndermeyen sunucu listede yok. Uçlar GET `/api/update?cve=a,b&gun=&yenile=`, `/api/update/cveler?q=`
+(varsayılan + katalogdan CVE seçenekleri), `/api/update/excel` (Disari; sayfalar Sunucular (CVE başına kolon), CVE özeti, CVE → KB, Bilgi). Yetki `Update` ya da `Zafiyet`.
+Sayfa: CVE çipleri (datalist araması, varsayılan, localStorage `df.updCve`), dönem 7/30/60/90, Getir / Yenile, kartlar (sunucu, yamalı, kısmen, KB görülmedi, güncelleme kaydı
+yok, internete açık + eksik), CVE özeti tablosu (tıkla → o CVE'si eksik sunucular), süzgeçler (arama, durum, domain, yalnız internete açık, ERT'de olmayanları gizle), satıra
+tıkla → dönemde kurulan tüm KB'ler. topoloji sekme çubuğunda "Update ↗". Sahte Splunk (tstats / EventCode=19 dalları) + docker DB ile uçtan uca, Playwright + Excel denendi.

@@ -1,0 +1,214 @@
+// ---------------------------------------------------------------------------
+// Update (güncelleme) raporu (kullanıcı: "Update adı altında bir rapor sayfası; makinaların IP'leri, dışa açık mı, domain, Entropi uygulama,
+// varlık muhafızı…"; "CVE'ler için neler kurulmuş"):
+//  - KB ↔ CVE: kullanıcının Microsoft Security Update Guide dışa aktarımını yüklediği doku tablosu (Update:KbTablosu; kolonlar Details = CVE,
+//    Article = KB, Product, Platform, Max_Severity, Impact, Release_date, Build_Number). Bir CVE birden çok KB ile (ürün / sürüm başına), bir KB
+//    birden çok CVE'yi kapatır; sunucuda CVE'nin KB'lerinden biri kuruluysa o CVE için "yamalı".
+//  - Kurulu KB'ler: Splunk Windows olay logu (Update:Index, varsayılan wineventlog) EventCode 19 = Windows Update kurulum başarılı (son Update:Gun gün).
+//    Log gönderen sunucular `tstats … by host` (hızlı); EventCode 19 olayı hiç olmayan ama log gönderen sunucu "güncelleme kaydı yok".
+//  - Zenginleştirme: Splunk host (kısa ad) → ERT UNIXNAME → IP'ler; segment / Domain, ERT uygulamaları, varlık muhafızı, işleten birim;
+//    internete açık (İnternetten erişilen servisler: doğrudan ya da internete açık VIP'in üyesi; UcmdbService.DisAcikHarita).
+//  - Sınır: daha yeni bir kümülatif KB eskisini kapsar; dışa aktarımda Supercedence yoksa bu ayırt edilmez ("KB görülmedi" = kesin yamasız değil).
+//    CVE'nin KB'si sunucunun ürününe uygulanmıyor olabilir (ör. sunucuda o .NET sürümü yok).
+// ---------------------------------------------------------------------------
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Microsoft.Data.SqlClient;
+
+record UpdKb(string Cve, string Kb, string? Urun, string? Platform, string? Onem, string? Etki, string? Tarih, string? Build);
+record UpdCveOzet(string Cve, string? Onem, string? Etki, string? Tarih, List<string> Kblar, List<string> Urunler, int Yamali, int Eksik);
+record UpdCveDurum(string Cve, bool Yamali, List<string> KuruluKb, DateTime? Tarih);
+record UpdSunucu(string Host, List<string> Ipler, string? Segment, string? Domain, string? Vlan, List<string> Uygulamalar, string? Muhafiz, string? IsletenBirim,
+    string? DisAcik, DateTime? SonLog, DateTime? SonGuncelleme, int GuncellemeSayisi, List<string> KuruluKblar, List<UpdCveDurum> Cveler, string Durum, bool ErtteYok);
+record UpdRapor(DateTime Tarih, int Gun, List<string> Cveler, List<UpdCveOzet> Ozet, List<UpdSunucu> Sunucular, List<UpdKb> Kblar, List<string> Uyarilar,
+    string KbTablo, string Index, string? DisAcikBilgi);
+record UpdCveSecenek(string Cve, string? Onem, string? Etki, string? Tarih, int Kb, int Urun);
+
+sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpClientFactory factory, DisErisimService disErisim, ILogger<UpdateService> log)
+{
+    IConfigurationSection U => cfg.GetSection("Update");
+    string? Baglanti => U["Baglanti"] is { Length: > 0 } b ? b : cfg.GetConnectionString("Envanter");
+    // tablo adı yalnız harf, rakam, _ . - [ ] (SQL'e metin olarak girer)
+    public string KbTablo => U["KbTablosu"] is { Length: > 0 } t && Regex.IsMatch(t, @"^[\w\.\[\]\-]+$") ? t : "dbo.[csv-kb]";
+    string Index => U["Index"] is { Length: > 0 } i && Regex.IsMatch(i, @"^[\w\-\*]+$") ? i : "wineventlog";
+    public List<string> VarsayilanCve => U.GetSection("VarsayilanCve").Get<string[]>() is { Length: > 0 } v ? v.ToList()
+        : ["CVE-2026-142748", "CVE-2026-145705", "CVE-2026-105519"];
+
+    static readonly Regex _cveRx = new(@"CVE-\d{4}-\d{4,7}", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    internal static string? KbAd(string? s) => s != null && Regex.Match(s, @"(\d{6,8})") is { Success: true } m ? "KB" + m.Groups[1].Value : null;
+    internal static string KisaAd(string? h) => (h ?? "").Trim().Split('.')[0].ToLowerInvariant();
+
+    // ---- KB ↔ CVE kataloğu (10 dk önbellek) ----
+    List<UpdKb>? _katalog; DateTime _katalogZaman;
+    readonly SemaphoreSlim _kilit = new(1, 1);
+    public async Task<List<UpdKb>> KatalogAsync(CancellationToken ct, bool yenile = false)
+    {
+        if (!yenile && _katalog != null && DateTime.UtcNow - _katalogZaman < TimeSpan.FromMinutes(10)) return _katalog;
+        await _kilit.WaitAsync(ct);
+        try
+        {
+            if (!yenile && _katalog != null && DateTime.UtcNow - _katalogZaman < TimeSpan.FromMinutes(10)) return _katalog;
+            await using var c = new SqlConnection(Baglanti ?? throw new InvalidOperationException("ConnectionStrings:Envanter tanımlı değil."));
+            await c.OpenAsync(ct);
+            await using var cmd = new SqlCommand($"SELECT * FROM {KbTablo}", c) { CommandTimeout = 120 };
+            var l = new List<UpdKb>();
+            try
+            {
+                await using var r = await cmd.ExecuteReaderAsync(ct);
+                var ad = Enumerable.Range(0, r.FieldCount).ToDictionary(i => r.GetName(i), i => i, StringComparer.OrdinalIgnoreCase);
+                int? I(params string[] adlar) { foreach (var a in adlar) if (ad.TryGetValue(a, out var i)) return i; return null; }
+                int? iCve = I("Details", "CVE", "CVE_Number"), iKb = I("Article", "KB", "KBArticle"), iUrun = I("Product", "Urun"), iPlat = I("Platform"),
+                    iOnem = I("Max_Severity", "Severity", "MaxSeverity"), iEtki = I("Impact"), iTarih = I("Release_date", "ReleaseDate"), iBuild = I("Build_Number", "BuildNumber");
+                if (iCve == null || iKb == null)
+                    throw new InvalidOperationException($"{KbTablo}: CVE (Details) ya da KB (Article) kolonu bulunamadı. Kolonlar: {string.Join(", ", ad.Keys)}");
+                string? V(int? i) => i is { } x && !r.IsDBNull(x) ? Convert.ToString(r.GetValue(x), CultureInfo.InvariantCulture)?.Trim() : null;
+                while (await r.ReadAsync(ct))
+                {
+                    var cveM = _cveRx.Match(V(iCve) ?? "");
+                    if (!cveM.Success || KbAd(V(iKb)) is not { } kb) continue;
+                    l.Add(new UpdKb(cveM.Value.ToUpperInvariant(), kb, V(iUrun), V(iPlat), V(iOnem), V(iEtki), V(iTarih), V(iBuild)));
+                }
+            }
+            catch (SqlException ex) when (ex.Number == 208) { throw new InvalidOperationException($"KB tablosu {KbTablo} bulunamadı (Update:KbTablosu ayarını kontrol edin)."); }
+            _katalog = l; _katalogZaman = DateTime.UtcNow;
+            return l;
+        }
+        finally { _kilit.Release(); }
+    }
+
+    public async Task<List<UpdCveSecenek>> CvelerAsync(string? q, CancellationToken ct)
+    {
+        var k = await KatalogAsync(ct);
+        return k.GroupBy(x => x.Cve)
+            .Where(g => string.IsNullOrWhiteSpace(q) || g.Key.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)
+                || g.Any(x => (x.Urun ?? "").Contains(q.Trim(), StringComparison.OrdinalIgnoreCase) || x.Kb.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)))
+            .Select(g => new UpdCveSecenek(g.Key, g.Select(x => x.Onem).FirstOrDefault(x => x != null), g.Select(x => x.Etki).FirstOrDefault(x => x != null),
+                g.Select(x => x.Tarih).FirstOrDefault(x => x != null), g.Select(x => x.Kb).Distinct().Count(), g.Select(x => x.Urun).Distinct().Count()))
+            .OrderByDescending(x => x.Onem == "Critical").ThenBy(x => x.Cve).Take(300).ToList();
+    }
+
+    // ---- rapor (aynı CVE + gün için Update:OnbellekDakika=15 önbellek) ----
+    readonly ConcurrentDictionary<string, (DateTime Zaman, UpdRapor R)> _onbellek = new();
+    public async Task<UpdRapor> RaporAsync(List<string>? cveler, int? gun, bool yenile, CancellationToken ct)
+    {
+        var secili = (cveler is { Count: > 0 } ? cveler : VarsayilanCve).Select(x => _cveRx.Match(x)).Where(m => m.Success)
+            .Select(m => m.Value.ToUpperInvariant()).Distinct().ToList();
+        if (secili.Count == 0) throw new InvalidOperationException("Geçerli bir CVE numarası verin (CVE-YYYY-NNNN).");
+        int g = Math.Clamp(gun ?? U.GetValue("Gun", 30), 1, 365);
+        string anahtar = g + "|" + string.Join(",", secili.OrderBy(x => x));
+        if (!yenile && _onbellek.TryGetValue(anahtar, out var o) && DateTime.UtcNow - o.Zaman < TimeSpan.FromMinutes(Math.Max(1, U.GetValue("OnbellekDakika", 15)))) return o.R;
+
+        var uyari = new List<string>();
+        var katalog = await KatalogAsync(ct, yenile);
+        var kbs = katalog.Where(x => secili.Contains(x.Cve)).ToList();
+        foreach (var c in secili.Where(c => !kbs.Any(x => x.Cve == c))) uyari.Add($"{c}: KB tablosunda ({KbTablo}) kaydı yok — bu CVE için durum hesaplanamaz.");
+        var cveKb = kbs.GroupBy(x => x.Cve).ToDictionary(x => x.Key, x => x.Select(y => y.Kb).ToHashSet(StringComparer.OrdinalIgnoreCase));
+
+        // Splunk: log gönderen sunucular (tstats, hızlı) + Windows Update kurulum olayları (EventCode 19)
+        var simdi = DateTimeOffset.Now; var bas = simdi.AddDays(-g);
+        var q = new LookupQuery("0.0.0.0", bas, simdi);
+        var sure = TimeSpan.FromSeconds(Math.Max(30, U.GetValue("SureSaniye", 300)));
+        string idx = Index;
+        var tHost = SplunkService.ExportAsync($"| tstats count as olay max(_time) as son where index={idx} by host", q, cfg, factory.CreateClient("splunk"), ct, "Update: log gönderen sunucular", sure);
+        var tKb = SplunkService.ExportAsync($"""
+            search index={idx} EventCode=19
+            | rex field=_raw max_match=5 "(?<kb>KB\d{6,8})"
+            | mvexpand kb
+            | stats max(_time) as t by host kb
+            """, q, cfg, factory.CreateClient("splunk"), ct, "Update: kurulan güncellemeler", sure);
+        var env = await envanter.GetAsync(false, ct);
+        Dictionary<string, string> dis = new(); string? disBilgi = null;
+        try
+        {
+            var dl = await disErisim.ListeAsync(1, ct);
+            dis = UcmdbService.DisAcikHarita(dl, env);
+            disBilgi = $"İnternete açık: {dis.Count:N0} IP (internetten erişilen servisler · son gün {dl.SonGun:dd.MM.yyyy}; VIP üyeleri dahil)";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { uyari.Add("İnternete açıklık okunamadı: " + ex.Message); }
+        var rHost = await tHost; var rKb = await tKb;
+        foreach (var m in rHost.Messages.Concat(rKb.Messages).Where(m => m.StartsWith("WARN") || m.StartsWith("ERROR"))) uyari.Add("Splunk: " + m);
+
+        static DateTime? Zaman(string? v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var t)
+            ? DateTimeOffset.FromUnixTimeMilliseconds((long)(t * 1000)).LocalDateTime : null;
+        // host kısa adına göre birleştir (FQDN / kısa ad / büyük-küçük harf farkı)
+        var hostlar = new Dictionary<string, (string Ad, DateTime? SonLog)>();
+        foreach (var r in rHost.Rows)
+            if (r.GetValueOrDefault("host") is { Length: > 0 } h) { var k = KisaAd(h); var t = Zaman(r.GetValueOrDefault("son")); if (!hostlar.TryGetValue(k, out var e) || t > e.SonLog) hostlar[k] = (h, t); }
+        var kurulu = new Dictionary<string, Dictionary<string, DateTime?>>();
+        foreach (var r in rKb.Rows)
+            if (r.GetValueOrDefault("host") is { Length: > 0 } h && KbAd(r.GetValueOrDefault("kb")) is { } kb)
+            {
+                var k = KisaAd(h);
+                if (!kurulu.TryGetValue(k, out var d)) kurulu[k] = d = new(StringComparer.OrdinalIgnoreCase);
+                var t = Zaman(r.GetValueOrDefault("t"));
+                if (!d.TryGetValue(kb, out var e) || t > e) d[kb] = t;
+                if (!hostlar.ContainsKey(k)) hostlar[k] = (h, t);
+            }
+        if (rHost.Rows.Count == 0) uyari.Add($"Splunk'ta index={idx} için son {g} günde hiç log gönderen sunucu bulunamadı (Update:Index ayarını kontrol edin).");
+
+        // ERT: kısa sunucu adı → IP'ler
+        var adIp = new Dictionary<string, List<string>>();
+        foreach (var ip in env.HostIps)
+            foreach (var a in env.AppsOnIp(ip).Select(a => a.UnixName).Where(a => !string.IsNullOrWhiteSpace(a)).Select(KisaAd).Distinct())
+            { if (!adIp.TryGetValue(a, out var l)) adIp[a] = l = []; if (!l.Contains(ip)) l.Add(ip); }
+
+        var sunucular = new List<UpdSunucu>();
+        foreach (var (k, (ad, sonLog)) in hostlar)
+        {
+            var ipler = adIp.GetValueOrDefault(k) ?? [];
+            var apps = ipler.SelectMany(env.AppsOnIp).ToList();
+            var seg = ipler.Select(env.FindSegment).FirstOrDefault(s => s != null);
+            var kur = kurulu.GetValueOrDefault(k) ?? new(StringComparer.OrdinalIgnoreCase);
+            var cd = secili.Where(cveKb.ContainsKey).Select(c =>
+            {
+                var es = kur.Where(x => cveKb[c].Contains(x.Key)).OrderByDescending(x => x.Value).ToList();
+                return new UpdCveDurum(c, es.Count > 0, es.Select(x => x.Key).ToList(), es.Select(x => x.Value).FirstOrDefault());
+            }).ToList();
+            string durum = cd.Count == 0 ? "bilinmiyor" : kur.Count == 0 ? "güncelleme kaydı yok" : cd.All(x => x.Yamali) ? "yamalı" : cd.Any(x => x.Yamali) ? "kısmen" : "KB görülmedi";
+            sunucular.Add(new UpdSunucu(ad, ipler, seg?.Label, seg?.Domain, seg?.Vlan,
+                apps.Select(a => a.AppName).OfType<string>().Where(a => a.Length > 0 && !env.IsSystemApp(a)).Distinct().Take(6).ToList(),
+                apps.Select(a => a.VarlikMuhafizi).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)),
+                apps.Select(a => a.SunucuIsletenBirim).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)),
+                ipler.Select(i => dis.GetValueOrDefault(i)).FirstOrDefault(x => x != null),
+                sonLog, kur.Values.Max(), kur.Count, kur.OrderByDescending(x => x.Value).Select(x => x.Key).Take(30).ToList(), cd, durum, ipler.Count == 0));
+        }
+        string[] sira = ["KB görülmedi", "güncelleme kaydı yok", "kısmen", "bilinmiyor", "yamalı"];
+        sunucular = [.. sunucular.OrderBy(s => s.DisAcik == null ? 1 : 0).ThenBy(s => Array.IndexOf(sira, s.Durum)).ThenBy(s => s.Host, StringComparer.OrdinalIgnoreCase)];
+
+        var ozet = secili.Select(c =>
+        {
+            var l = kbs.Where(x => x.Cve == c).ToList();
+            return new UpdCveOzet(c, l.Select(x => x.Onem).FirstOrDefault(x => x != null), l.Select(x => x.Etki).FirstOrDefault(x => x != null), l.Select(x => x.Tarih).FirstOrDefault(x => x != null),
+                l.Select(x => x.Kb).Distinct().ToList(), l.Select(x => x.Urun).OfType<string>().Distinct().ToList(),
+                sunucular.Count(s => s.Cveler.Any(x => x.Cve == c && x.Yamali)), sunucular.Count(s => s.Cveler.Any(x => x.Cve == c && !x.Yamali)));
+        }).ToList();
+        var rapor = new UpdRapor(DateTime.Now, g, secili, ozet, sunucular, kbs.OrderBy(x => x.Cve).ThenBy(x => x.Urun).ToList(), uyari, KbTablo, idx, disBilgi);
+        _onbellek[anahtar] = (DateTime.UtcNow, rapor);
+        log.LogInformation("Update raporu: {Cve} CVE, {Sunucu} sunucu, {Gun} gün", secili.Count, sunucular.Count, g);
+        return rapor;
+    }
+
+    public static byte[] Excel(UpdRapor r)
+    {
+        static string T(DateTime? d) => d?.ToString("dd.MM.yyyy HH:mm") ?? "";
+        var s1 = new List<object?[]> { new object?[] { "SUNUCU", "IP", "DOMAIN", "SEGMENT", "VLAN", "İNTERNETE AÇIK", "UYGULAMA (ERT)", "VARLIK MUHAFIZI", "İŞLETEN BİRİM", "DURUM" }
+            .Concat(r.Cveler.Select(c => (object?)c)).Concat(new object?[] { "SON GÜNCELLEME", "GÜNCELLEME SAYISI", "KURULU KB'LER", "SON LOG", "ERT'DE" }).ToArray() };
+        foreach (var s in r.Sunucular)
+            s1.Add(new object?[] { s.Host, string.Join(", ", s.Ipler), s.Domain, s.Segment, s.Vlan, s.DisAcik != null ? "evet · " + s.DisAcik : "", string.Join(" | ", s.Uygulamalar),
+                    s.Muhafiz, s.IsletenBirim, s.Durum }
+                .Concat(r.Cveler.Select(c => s.Cveler.FirstOrDefault(x => x.Cve == c) is { } d ? (object?)(d.Yamali ? "yamalı · " + string.Join(", ", d.KuruluKb) + " · " + T(d.Tarih) : "KB görülmedi") : "—"))
+                .Concat(new object?[] { T(s.SonGuncelleme), s.GuncellemeSayisi, string.Join(", ", s.KuruluKblar), T(s.SonLog), s.ErtteYok ? "yok" : "var" }).ToArray());
+        var s2 = new List<object?[]> { new object?[] { "CVE", "ÖNEM", "ETKİ", "YAYIN", "KB'LER", "ÜRÜNLER", "YAMALI SUNUCU", "KB GÖRÜLMEYEN SUNUCU" } };
+        s2.AddRange(r.Ozet.Select(o => new object?[] { o.Cve, o.Onem, o.Etki, o.Tarih, string.Join(", ", o.Kblar), string.Join(" | ", o.Urunler), o.Yamali, o.Eksik }));
+        var s3 = new List<object?[]> { new object?[] { "CVE", "KB", "ÜRÜN", "PLATFORM", "ÖNEM", "ETKİ", "YAYIN", "BUILD" } };
+        s3.AddRange(r.Kblar.Select(k => new object?[] { k.Cve, k.Kb, k.Urun, k.Platform, k.Onem, k.Etki, k.Tarih, k.Build }));
+        var s4 = new List<object?[]> { new object?[] { "BİLGİ" },
+            new object?[] { $"Rapor: {r.Tarih:dd.MM.yyyy HH:mm} · son {r.Gun} gün · KB tablosu {r.KbTablo} · Splunk index={r.Index} (EventCode 19 = Windows Update kurulum başarılı)" },
+            new object?[] { "Bir CVE'nin KB'lerinden biri sunucuda kuruluysa 'yamalı'. 'KB görülmedi' kesin yamasız demek değil: daha yeni bir kümülatif güncelleme kurulmuş ya da CVE o sunucunun ürününe uygulanmıyor olabilir." },
+            new object?[] { "'güncelleme kaydı yok': sunucu Splunk'a log gönderiyor ama dönemde hiç Windows Update kurulum olayı yok. Log göndermeyen sunucular listede hiç görünmez." } };
+        if (r.DisAcikBilgi != null) s4.Add([r.DisAcikBilgi]);
+        s4.AddRange(r.Uyarilar.Select(u => new object?[] { u }));
+        return Xlsx.Yaz([("Sunucular", s1), ("CVE özeti", s2), ("CVE → KB", s3), ("Bilgi", s4)]);
+    }
+}

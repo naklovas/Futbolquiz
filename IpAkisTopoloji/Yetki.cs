@@ -24,6 +24,7 @@
 //   Segment  — Segment / etiket tarama sayfası (/api/segment)                                      (boşsa Topoloji ile aynı)
 //   DisErisim — İnternetten erişilen servisler raporu (/api/diserisim; DisErisimServisi'nin tabloları) (boşsa Topoloji ile aynı)
 //   Kripto   — Kripto envanteri sayfası (/api/kripto; Nessus sertifika / şifre / SSH sonuçları)      (boşsa Topoloji ile aynı)
+//   Update   — Update (güncelleme) raporu (/api/update; KB ↔ CVE, Windows Update kurulum olayları)  (açıklık taraması yetkisi olan da görür)
 //   Waf      — WAF raporu sayfası (/api/waf; WAF VIP'leri, havuz üyeleri)                         (dış erişim yetkisi olan da görür)
 //   DisInceleme — Dış erişim inceleme sayfası (/api/diserisim/inceleme/{id}, olaylar; listesi rapor sayfasında da görünür)  (boşsa DisErisim ile aynı)
 //   Dislama  — Dış erişim dışlamalar sayfası (/api/diserisim/dislama)                              (boşsa DisErisim ile aynı)
@@ -37,9 +38,9 @@ static class Yetki
 {
     public const string Yazma = "Yazma", Topoloji = "Topoloji", Disari = "Disari", Toplu = "Toplu", Tls = "Tls", Fiziksel = "Fiziksel", FizikselDeger = "FizikselDeger",
         Zafiyet = "Zafiyet", Erisim = "Erisim", Islev = "Islev", Etiket = "Etiket", Eksik = "Eksik", Imza = "Imza", Segment = "Segment", DisErisim = "DisErisim", Kripto = "Kripto",
-        DisInceleme = "DisInceleme", Dislama = "Dislama", DisErisimKarar = "DisErisimKarar", WebConfig = "WebConfig", Waf = "Waf";
+        DisInceleme = "DisInceleme", Dislama = "Dislama", DisErisimKarar = "DisErisimKarar", WebConfig = "WebConfig", Waf = "Waf", Update = "Update";
     public static readonly string[] Turler = [Yazma, Topoloji, Disari, Toplu, Tls, Fiziksel, FizikselDeger, Zafiyet, Erisim, Islev, Etiket, Eksik, Imza, Segment, DisErisim, Kripto,
-        DisInceleme, Dislama, DisErisimKarar, WebConfig, Waf];
+        DisInceleme, Dislama, DisErisimKarar, WebConfig, Waf, Update];
 
     // Yetkinin DokuPanel site adı; ayar boşsa null = yetki kimsede yok (başka yetkiye düşmez)
     public static string? Site(IConfiguration cfg, string tur)
@@ -90,6 +91,7 @@ static class Yetki
         if (B("/api/diserisim")) return ([DisErisim], "İnternetten erişilen servisler");
         if (B("/api/kripto")) return ([Kripto], "Kripto envanteri");
         if (B("/api/waf")) return ([Waf, DisErisim], "WAF raporu");
+        if (B("/api/update")) return ([Update, Zafiyet], "Update (güncelleme) raporu");
         if (B("/api/ucmdb/tara") || B("/api/ucmdb/segmentler") || B("/api/ucmdb/kurallar") || B("/api/ucmdb/dosyaturleri")) return ([WebConfig], "config taraması");
         if (B("/api/ucmdb/belge") && !B("/api/ucmdb/belgeler")) return ([Tls, WebConfig], "UCMDB web.config");
         if (B("/api/ucmdb")) return ([Tls], "UCMDB web.config");
