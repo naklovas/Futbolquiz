@@ -1762,3 +1762,11 @@ WAF'SIZ LİSTESİ SÜZGECİ (ekiple konuşuldu; kullanıcı: "WAF uygulanamaz de
 sayfada WAF'sız sekmesinde "HTTP dışı portları ele" / "Elenen portlar" / "Elenen domain" (virgüllü) / "varsayılan" / "elenenleri de göster (N)"; eleme tarayıcıda aynı kuralla
 (`neden`, `elemeUygula`), seçim localStorage `df.wafSuz`; kart ve sekme sayısı elenmeyenler; elenen satır soluk + "elendi: neden" rozeti. Excel `/api/waf/excel?httpdisi=&port=&domain=`
 (ekrandaki süzgeç; verilmeyen varsayılanda) → "WAF'sız internete açık VIP" yalnız kalanlar, yeni sayfa "WAF'sız · listeden elenen" (ELENME NEDENİ), Bilgi'de kullanılan süzgeç.
+CONFIG TARAMASINDA İNTERNETE AÇIK + DOMAIN (kullanıcı: NemesIIS için "Web Forms olanlar dışa açık mı"; "config'e internete açık mı ekleyelim"; "çok acil domain bilgisini de eklememiz lazım"):
+`WcBaslatAsync(..., DisErisimService? dis)` tarama başında `DisErisimService.ListeAsync(1)` → `DisAcikHarita(dl, env)` (WebConfigTarama.cs): erişim türü "internet" servisler — VIP değilse
+IP'nin kendisi ("doğrudan internetten · port N"), VIP ise (Entropi VipMembers, ERT VIP_IP ya da VipTur vip / vip-port) aynı VIP portundaki üyeler, yoksa tüm üyeler ("internete açık VIP ip:port
+üyesi", ERT'den gelenlerde "(ERT)") → `WcIs.DisAcik` (IP → neden), `DisAcikBilgi`; okunamazsa mesaj. `WcIs.Domain` = kapsamdaki belge IP'leri (ve UCMDB IP'leri) → segment Domain'i.
+GET `/api/ucmdb/tara/{id}` `disAcik`, `domain` (yalnız db=0'da), `disAcikBilgi`. Sayfa: IP'nin yanında "🌐 internete açık" rozeti (ipucunda neden), segment satırında " · domain",
+"Yalnız internete açık" kutucuğu ve "Domain: tümü / … / (domain yok)" seçicisi (tüm sekmelerde; `disN` / `domN` belgenin IP'si ya da UCMDB IP'lerinden), Sunucular'da "Segment · domain" ve
+"İnternete açık" kolonları, mesajda "bu taramada N sunucu internete açık"; CSV'lerde DOMAIN / İNTERNETE AÇIK. Excel: Sunucu özeti, Dosyalar, Zafiyet sayfalarına DOMAIN + İNTERNETE AÇIK
+("evet · neden"), Özet'e "İnternete açık: N sunucu (Web Forms: M)". Mock'la Playwright'ta denendi (UCMDB / Oracle test ortamında yok).

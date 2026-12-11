@@ -54,6 +54,11 @@ sealed class WcIs
     public long IcerikBayt;
     public bool IcerikKesik;                                       // bellek sınırı doldu: bazı belgeler yeni aramaya girmez
     public CancellationTokenSource Cts = new();
+    // İnternete açık IP'ler (kullanıcı: "config'e internete açık mı ekleyelim"): İnternetten erişilen servisler (erişim türü internet) → doğrudan sunucu
+    // ya da VIP ise üyeleri (Entropi VIP listesi + ERT VIP_IP); IP → neden. Tarama başında bir kez hesaplanır.
+    public Dictionary<string, string> DisAcik = new();
+    public Dictionary<string, string> Domain = new();   // belge IP'si → segment Domain'i (KonsolideSegmentler4)
+    public string? DisAcikBilgi;
 }
 
 sealed partial class UcmdbService
@@ -153,7 +158,26 @@ sealed partial class UcmdbService
         return (ag & maske, maske);
     }
 
-    public async Task<WcIs> WcBaslatAsync(WcTaramaIstek req, string kullanici, EnvanterService envanter, NessusService nessus, CancellationToken ct)
+    // İnternete açık IP haritası: servis IP'si doğrudan; VIP ise üyeleri (aynı VIP portundaki Entropi üyeleri, yoksa VIP'in tüm üyeleri; ERT VIP_IP kayıtları)
+    internal static Dictionary<string, string> DisAcikHarita(DeListe dl, EnvanterSnapshot env)
+    {
+        var r = new Dictionary<string, List<string>>();
+        void Ekle(string? ip, string neden) { if (string.IsNullOrWhiteSpace(ip)) return; ip = ip.Trim(); if (!r.TryGetValue(ip, out var l)) r[ip] = l = []; if (!l.Contains(neden) && l.Count < 5) l.Add(neden); }
+        var ertVip = env.HostIps.SelectMany(h => env.AppsOnIp(h)).Where(a => !string.IsNullOrWhiteSpace(a.VipIp)).GroupBy(a => a.VipIp!.Trim()).ToDictionary(g => g.Key, g => g.ToList());
+        foreach (var x in dl.Servisler.Where(x => x.Erisim == "internet"))
+        {
+            string port = x.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var uye = env.VipMembers(x.Ip);
+            var uyePort = uye.Where(m => m.LbPort == port).ToList();
+            bool vip = uye.Count > 0 || ertVip.ContainsKey(x.Ip) || (x.VipTur ?? "") is "vip" or "vip-port";
+            if (!vip) { Ekle(x.Ip, $"doğrudan internetten · port {port}"); continue; }
+            foreach (var m in uyePort.Count > 0 ? uyePort : uye) Ekle(m.Ip, $"internete açık VIP {x.Ip}:{port} üyesi");
+            if (ertVip.TryGetValue(x.Ip, out var ev)) foreach (var a in ev.Where(a => a.VipPort == null || a.VipPort == port)) Ekle(a.Ip, $"internete açık VIP {x.Ip}:{port} üyesi (ERT)");
+        }
+        return r.ToDictionary(kv => kv.Key, kv => string.Join(" · ", kv.Value));
+    }
+
+    public async Task<WcIs> WcBaslatAsync(WcTaramaIstek req, string kullanici, EnvanterService envanter, NessusService nessus, CancellationToken ct, DisErisimService? dis = null)
     {
         if (!Acik) throw new InvalidOperationException("UCMDB bağlantısı tanımlı değil (Ucmdb:Baglanti).");
         foreach (var kv in _wcIsler.Where(kv => kv.Value.Bitti && (DateTime.UtcNow - (kv.Value.BittiZaman ?? kv.Value.Basladi)).TotalHours > 2).ToList()) _wcIsler.TryRemove(kv.Key, out _);
@@ -185,7 +209,18 @@ sealed partial class UcmdbService
                 DizinDurumu();
                 if (_dizin == null) await DizinAsync(false, j.Cts.Token);
                 var env = await envanter.GetAsync(false, j.Cts.Token);
+                if (dis != null)
+                    try
+                    {
+                        j.Asama = "İnternetten erişilen servisler okunuyor";
+                        var dl = await dis.ListeAsync(1, j.Cts.Token);
+                        j.DisAcik = DisAcikHarita(dl, env);
+                        j.DisAcikBilgi = $"İnternete açık: {j.DisAcik.Count:N0} IP (internetten erişilen servisler · son gün {dl.SonGun:dd.MM.yyyy}; VIP'lerin üyeleri dahil)";
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException) { lock (j) j.Mesajlar.Add("İnternete açıklık okunamadı: " + ex.Message); }
                 var (liste, ozet) = WcKapsam(req, env, dmz, dmzAd, j);
+                foreach (var ip in liste.Select(x => x.Ip).Concat(liste.SelectMany(x => x.B.Ipler)).OfType<string>().Distinct())
+                    if (env.FindSegment(ip)?.Domain is { Length: > 0 } dm) j.Domain[ip] = dm;
                 j.Kapsam = ozet; j.Toplam = liste.Count;
                 if (j.BelgesizIpler.Count > 0) lock (j) j.Mesajlar.Add($"{j.BelgesizIpler.Count} IP için UCMDB'de hiç config bulunamadı (Belgeler sekmesinin altında liste).");
                 if (liste.Count == 0) { j.Mesajlar.Add("Kapsamda UCMDB'de config bulunamadı."); return; }
@@ -445,26 +480,34 @@ sealed partial class UcmdbService
             var kb = bulgular.Where(x => x.Kural == k.Ad).ToList();
             ozet.Add(new object?[] { $"Zafiyet: {k.Ad} ({DereceAd(k.Derece)})", $"{kb.Count} satır · {kb.Select(x => x.Belge).Distinct().Count()} dosya · {kb.Select(x => B(x.Belge)?.Sunucu ?? B(x.Belge)?.Ip).Distinct().Count()} sunucu" });
         }
+        if (j.DisAcikBilgi != null)
+        {
+            var dsun = belgeler.Where(b => Dis(b) != null).Select(b => b.Sunucu ?? b.Ip).Distinct().Count();
+            var dwf = belgeler.Where(b => b.WebForms && Dis(b) != null).Select(b => b.Sunucu ?? b.Ip).Distinct().Count();
+            ozet.Add(new object?[] { "İnternete açık", $"{dsun} sunucu (Web Forms: {dwf}) · {j.DisAcikBilgi}" });
+        }
         ozet.Add(new object?[] { "Web Forms web.config", $"{belgeler.Count(b => b.WebForms)} dosya · {belgeler.Where(b => b.WebForms).Select(b => b.Sunucu ?? b.Ip).Distinct().Count()} sunucu (göstergeler: .aspx, tagPrefix, ViewState ayarı, PageHandlerFactory, ASP.NET AJAX)" });
         if (j.BelgesizIpler.Count > 0) ozet.Add(new object?[] { "UCMDB'de config'i olmayan IP", string.Join(", ", j.BelgesizIpler) });
-        var zaf = new List<object?[]> { new object?[] { "DERECE", "KURAL", "AÇIKLAMA", "SUNUCU", "IP", "SEGMENT", "DOSYA TÜRÜ", "DOSYA YOLU", "WEB FORMS (DOSYA)", "SATIR", "EŞLEŞEN SATIR" } };
+        var zaf = new List<object?[]> { new object?[] { "DERECE", "KURAL", "AÇIKLAMA", "SUNUCU", "IP", "SEGMENT", "DOMAIN", "İNTERNETE AÇIK", "DOSYA TÜRÜ", "DOSYA YOLU", "WEB FORMS (DOSYA)", "SATIR", "EŞLEŞEN SATIR" } };
         var kAc = j.Kurallar.ToDictionary(x => x.K.Ad, x => x.K.Aciklama);
         zaf.AddRange(bulgular.OrderBy(x => DereceSira(x.Derece)).ThenBy(x => B(x.Belge)?.Sunucu).ThenBy(x => x.Satir).Select(x => { var b = B(x.Belge);
-            return new object?[] { DereceAd(x.Derece), x.Kural, kAc.GetValueOrDefault(x.Kural), b?.Sunucu, b?.Ip, b?.Segment, b?.Tur, K(b?.Yol ?? b?.Ad), b?.WebForms == true ? "evet" : "", x.Satir, K(x.Metin) }; }));
+            return new object?[] { DereceAd(x.Derece), x.Kural, kAc.GetValueOrDefault(x.Kural), b?.Sunucu, b?.Ip, b?.Segment, b == null ? null : Dom(b), b != null && Dis(b) is { } zd ? "evet · " + zd : "", b?.Tur, K(b?.Yol ?? b?.Ad), b?.WebForms == true ? "evet" : "", x.Satir, K(x.Metin) }; }));
         if (bulgular.Count == 0) zaf.Add(new object?[] { "—", "Taranan dosyalarda zafiyet göstergesi bulunamadı" });
-        var sun = new List<object?[]> { new object?[] { "SUNUCU", "IP", "SEGMENT", "WEB FORMS", "WEB.CONFIG", "APPLICATIONHOST.CONFIG", "MACHINE.CONFIG", "DİĞER .CONFIG", "KESİN", "OLASI", "KONTROL", "EN YÜKSEK DERECE" } };
+        string? Dom(WcBelge b) => b.Ip != null && j.Domain.TryGetValue(b.Ip, out var d0) ? d0 : b.Ipler.Select(i => j.Domain.GetValueOrDefault(i)).FirstOrDefault(d1 => d1 != null);
+        string? Dis(WcBelge b) => b.Ip != null && j.DisAcik.TryGetValue(b.Ip, out var n) ? n : b.Ipler.Select(i => j.DisAcik.GetValueOrDefault(i)).FirstOrDefault(n2 => n2 != null);
+        var sun = new List<object?[]> { new object?[] { "SUNUCU", "IP", "SEGMENT", "DOMAIN", "WEB FORMS", "İNTERNETE AÇIK", "WEB.CONFIG", "APPLICATIONHOST.CONFIG", "MACHINE.CONFIG", "DİĞER .CONFIG", "KESİN", "OLASI", "KONTROL", "EN YÜKSEK DERECE" } };
         sun.AddRange(belgeler.GroupBy(b => b.Sunucu ?? b.Ip ?? "(sunucusu bilinmeyen)").OrderBy(g => g.Key).Select(g =>
         {
             var ids = g.Select(b => b.Id).ToHashSet();
             var bl = bulgular.Where(x => ids.Contains(x.Belge)).ToList();
             int N(string d) => bl.Count(x => x.Derece == d);
             int wf = g.Count(b => b.WebForms);
-            return new object?[] { g.Key, string.Join(" | ", g.Select(b => b.Ip).OfType<string>().Distinct()), g.Select(b => b.Segment).FirstOrDefault(x => x != null),
-                wf > 0 ? $"evet ({wf} web.config)" : "", g.Count(b => b.Tur == "web.config"), g.Any(b => b.Tur == "applicationHost.config") ? "var" : "UCMDB'de yok", g.Any(b => b.Tur == "machine.config") ? "var" : "UCMDB'de yok",
+            return new object?[] { g.Key, string.Join(" | ", g.Select(b => b.Ip).OfType<string>().Distinct()), g.Select(b => b.Segment).FirstOrDefault(x => x != null), g.Select(Dom).FirstOrDefault(x => x != null),
+                wf > 0 ? $"evet ({wf} web.config)" : "", g.Select(Dis).FirstOrDefault(x => x != null) is { } dn ? "evet · " + dn : "", g.Count(b => b.Tur == "web.config"), g.Any(b => b.Tur == "applicationHost.config") ? "var" : "UCMDB'de yok", g.Any(b => b.Tur == "machine.config") ? "var" : "UCMDB'de yok",
                 g.Count(b => b.Tur == "diğer"), N("kesin"), N("olasi"), N("kontrol"), bl.Count == 0 ? "—" : DereceAd(bl.MinBy(x => DereceSira(x.Derece))!.Derece) };
         }));
-        var bel = new List<object?[]> { new object?[] { "IP", "SUNUCU", "SEGMENT", "UCMDB IP'LERİ", "IP EŞLEŞMESİ", "DOSYA TÜRÜ", "DOSYA ADI", "DOSYA YOLU", "WEB FORMS", "WEB FORMS GÖSTERGESİ", "BOYUT", "BİÇİM", "ZAFİYET", "HTTP/HTTPS", "EXE", "ARAMA", "MASKELENEN", "NOT" } };
-        bel.AddRange(belgeler.Select(b => new object?[] { b.Ip, b.Sunucu, b.Segment, string.Join(" | ", b.Ipler), b.Eslesme, b.Tur, b.Ad, K(b.Yol ?? b.Ad), b.WebForms ? "evet" : "", b.WfNeden, b.Boyut, b.Bicim, b.Bulgu, b.Url, b.Exe, b.Eslesen, b.Maske, b.Hata }));
+        var bel = new List<object?[]> { new object?[] { "IP", "SUNUCU", "SEGMENT", "DOMAIN", "UCMDB IP'LERİ", "IP EŞLEŞMESİ", "DOSYA TÜRÜ", "DOSYA ADI", "DOSYA YOLU", "WEB FORMS", "WEB FORMS GÖSTERGESİ", "İNTERNETE AÇIK", "BOYUT", "BİÇİM", "ZAFİYET", "HTTP/HTTPS", "EXE", "ARAMA", "MASKELENEN", "NOT" } };
+        bel.AddRange(belgeler.Select(b => new object?[] { b.Ip, b.Sunucu, b.Segment, Dom(b), string.Join(" | ", b.Ipler), b.Eslesme, b.Tur, b.Ad, K(b.Yol ?? b.Ad), b.WebForms ? "evet" : "", b.WfNeden, Dis(b) is { } dz ? "evet · " + dz : "", b.Boyut, b.Bicim, b.Bulgu, b.Url, b.Exe, b.Eslesen, b.Maske, b.Hata }));
         var uTek = new List<object?[]> { new object?[] { "ADRES", "ŞEMA", "HOST", "PORT", "YOL", "DOSYA SAYISI", "SUNUCULAR" } };
         uTek.AddRange(urller.GroupBy(u => u.Url.ToLowerInvariant()).OrderByDescending(g => g.Select(x => x.Belge).Distinct().Count()).ThenBy(g => g.Key)
             .Select(g => { var u = g.First(); return new object?[] { K(u.Url), u.Sema, u.Host, u.Port, K(u.Yol), g.Select(x => x.Belge).Distinct().Count(), Sunucular(g.Select(x => x.Belge).Distinct()) }; }));

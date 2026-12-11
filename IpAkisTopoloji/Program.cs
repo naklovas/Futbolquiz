@@ -1475,9 +1475,9 @@ app.MapGet("/api/ucmdb/segmentler", async (SegmentTaramaService seg, IConfigurat
     try { return Results.Ok(new { segmentler = (await seg.ListeAsync(ct)).Select(x => new { ad = x.Ad, cidrler = x.Cidrler, sunucu = x.ErtSunucu }), dmzAsset = cfg["Zafiyet:DmzAsset"] }); }
     catch (Exception ex) when (ex is not OperationCanceledException) { return Results.Ok(new { segmentler = Array.Empty<object>(), dmzAsset = cfg["Zafiyet:DmzAsset"], hata = ex.Message }); }
 });
-app.MapPost("/api/ucmdb/tara", async (WcTaramaIstek req, HttpContext ctx, UcmdbService u, EnvanterService envanter, NessusService nessus, CancellationToken ct) =>
+app.MapPost("/api/ucmdb/tara", async (WcTaramaIstek req, HttpContext ctx, UcmdbService u, EnvanterService envanter, NessusService nessus, DisErisimService dis, CancellationToken ct) =>
 {
-    try { var j = await u.WcBaslatAsync(req, ctx.User?.Identity?.Name ?? "?", envanter, nessus, ct); return Results.Ok(new { id = j.Id }); }
+    try { var j = await u.WcBaslatAsync(req, ctx.User?.Identity?.Name ?? "?", envanter, nessus, ct, dis); return Results.Ok(new { id = j.Id }); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
     catch (Exception ex) when (ex is not OperationCanceledException) { return Results.BadRequest(new { error = ex.Message }); }
 });
@@ -1492,6 +1492,7 @@ app.MapGet("/api/ucmdb/tara/{id}", (string id, int? db, int? du, int? de, int? d
         gecen = (int)((j.BittiZaman ?? DateTime.UtcNow) - j.Basladi).TotalSeconds, icerikMb = Math.Round(j.IcerikBayt / 1048576.0, 1), j.IcerikKesik,
         sayi = new { belge = j.Belgeler.Count, url = j.Urller.Count, exe = j.Exeler.Count, eslesme = j.Eslesmeler.Count, bulgu = j.Bulgular.Count },
         db = db ?? 0, du = du ?? 0, de = de ?? 0, da = da ?? 0, dz = dz ?? 0,
+        disAcik = (db ?? 0) == 0 ? j.DisAcik : null, j.DisAcikBilgi, domain = (db ?? 0) == 0 ? j.Domain : null,
         kurallar = j.Kurallar.Select(x => x.K), belgesizIpler = j.BelgesizIpler, kapsamTur = j.KapsamTur, aramaRegex = j.AramaRegex, aramaBk = j.AramaBk,
         belgeler = Den(j.Belgeler, db), urller = Den(j.Urller, du), exeler = Den(j.Exeler, de), eslesmeler = Den(j.Eslesmeler, da), bulgular = Den(j.Bulgular, dz)
     });

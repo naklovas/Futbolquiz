@@ -103,6 +103,7 @@
   .kural code { font-family: Consolas, ui-monospace, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
   .turlar { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; }
   .turlar label { display: flex; gap: 6px; align-items: center; }
+  .dis { display: inline-block; font-size: 10.5px; font-weight: 700; border-radius: 4px; padding: 0 5px; margin-left: 4px; background: var(--err, #c0392b); color: #fff; vertical-align: 1px; cursor: help; }
   .wf { display: inline-block; font-size: 10.5px; font-weight: 700; border-radius: 4px; padding: 0 5px; margin-left: 4px; background: #6b3fa0; color: #fff; vertical-align: 1px; cursor: help; }
   .var { color: var(--ok); font-weight: 600; } .yok { color: var(--err); }
   .tani table { font-size: 12.5px; } .tani td, .tani th { padding: 5px 8px; }
@@ -174,6 +175,8 @@
       <span class="sp"></span>
       <select id="derece"><option value="">tüm dereceler</option><option value="kesin">Kesin zafiyetli</option><option value="olasi">Zafiyetli olabilir</option><option value="kontrol">Ek kontrol gerekli</option></select>
       <label class="small" title="Yalnız Web Forms (.aspx) uygulaması olan dosyalar / sunucular"><input type="checkbox" id="yalnizWf"> Yalnız Web Forms</label>
+      <select id="domF" class="small" title="Sunucunun segment domain'i (KonsolideSegmentler4.Domain)"><option value="">Domain: tümü</option></select>
+      <label class="small" title="İnternetten erişilen servisler raporuna göre: doğrudan internetten erişilen sunucular ve internete açık VIP'lerin arkasındaki sunucular"><input type="checkbox" id="yalnizDis"> Yalnız internete açık</label>
       <select id="gorunum" title="Aynı adres / exe birden çok dosyada geçebilir"><option value="tekil">Benzersiz</option><option value="tum">Tüm satırlar</option></select>
       <select id="sema"><option value="">http + https</option><option value="http">Yalnız http (şifresiz)</option><option value="https">Yalnız https</option></select>
       <input type="search" id="q" placeholder="süz: adres, host, sunucu, IP, yol, metin…" style="min-width:260px">
@@ -201,7 +204,7 @@ const fmt = n => Number(n ?? 0).toLocaleString("tr-TR");
 const sure = sn => sn < 60 ? `${sn} sn` : sn < 3600 ? `${Math.floor(sn / 60)} dk ${sn % 60} sn` : `${Math.floor(sn / 3600)} sa ${Math.floor(sn % 3600 / 60)} dk`;
 const IP_RX = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
 
-const st = { yetki: {}, id: null, is: null, belgeler: [], urller: [], exeler: [], eslesmeler: [], bulgular: [], belgeOf: new Map(), seg: [], tab: "zaf", limit: 1000,
+const st = { yetki: {}, id: null, is: null, disAcik: {}, domain: {}, belgeler: [], urller: [], exeler: [], eslesmeler: [], bulgular: [], belgeOf: new Map(), seg: [], tab: "zaf", limit: 1000,
   timer: null, araSonuc: null, araTerimler: [], araRx: false, araBk: false, kurallar: [], tani: null };
 const DERECE = { kesin: "Kesin zafiyetli", olasi: "Zafiyetli olabilir", kontrol: "Ek kontrol gerekli" };
 const DSIRA = { kesin: 0, olasi: 1, kontrol: 2 };
@@ -250,7 +253,7 @@ async function basla() {
     if (r.status === 404 || r.status === 405) throw new Error("Sunucudaki DeltaFlow sürümünde config taraması yok (DLL güncel değil).");
     if (r.status === 403) throw new Error(b.error || "Yetkiniz yok (config taraması yetkisi; DokuPanel).");
     if (!r.ok) throw new Error(b.error || `HTTP ${r.status}`);
-    Object.assign(st, { id: b.id, is: null, belgeler: [], urller: [], exeler: [], eslesmeler: [], bulgular: [], belgeOf: new Map(), limit: 1000, araSonuc: null,
+    Object.assign(st, { id: b.id, is: null, disAcik: {}, domain: {}, belgeler: [], urller: [], exeler: [], eslesmeler: [], bulgular: [], belgeOf: new Map(), limit: 1000, araSonuc: null,
       araTerimler: req.aramalar, araRx: req.regex, araBk: req.buyukKucuk });
     sekme("zaf");
     $("#sonuc").hidden = false;
@@ -275,6 +278,8 @@ async function izle() {
     if (b.da === st.eslesmeler.length && !st.araSonuc) st.eslesmeler.push(...b.eslesmeler);
     if ((b.dz ?? 0) === st.bulgular.length && b.bulgular) st.bulgular.push(...b.bulgular);
     if (b.kurallar?.length) st.kurallar = b.kurallar;
+    if (b.disAcik && Object.keys(b.disAcik).length) st.disAcik = b.disAcik;
+    if (b.domain && Object.keys(b.domain).length) { st.domain = b.domain; domSecenek(); }
     st.is = b;
   } catch (e) { st.is = { ...(st.is ?? {}), bitti: true, hata: e.message }; }
   ciz();
@@ -302,7 +307,7 @@ $("#araBtn").addEventListener("click", ara);
 function sekme(t) { st.tab = t; st.limit = 1000; document.querySelectorAll("#tabs [data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === t)); ciz(); }
 $("#tabs").addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) sekme(b.dataset.tab); });
 $("#stats").addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) sekme(b.dataset.tab); });
-["#q", "#gorunum", "#sema", "#derece", "#yalnizWf"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", () => { st.limit = 1000; ciz(); }));
+["#q", "#gorunum", "#sema", "#derece", "#yalnizWf", "#yalnizDis", "#domF"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", () => { st.limit = 1000; ciz(); }));
 $("#more").addEventListener("click", () => { st.limit += 1000; ciz(); });
 
 const bl = id => st.belgeOf.get(id) ?? {};
@@ -332,11 +337,18 @@ function sunucuGrup() {
   for (const z of st.bulgular) { const e = of.get(z.belge); if (!e) continue; e.d[z.derece] = (e.d[z.derece] ?? 0) + 1; if (!e.ilk || DSIRA[z.derece] < DSIRA[e.ilk.derece]) e.ilk = z; }
   return [...g.values()];
 }
-function sunucuHtml(b) { return `<span class="mono">${esc(b.ip ?? "")}</span>${b.sunucu ? `<div class="small muted">${esc(b.sunucu)}</div>` : ""}${b.segment ? `<div class="small muted">${esc(b.segment)}</div>` : ""}`; }
+// İnternete açıklık (tarama başında İnternetten erişilen servislerden): belgenin IP'si ya da UCMDB IP'lerinden biri
+const disN = b => (b.ip && st.disAcik[b.ip]) || (b.ipler ?? []).map(i => st.disAcik[i]).find(Boolean) || null;
+const domN = b => (b.ip && st.domain[b.ip]) || (b.ipler ?? []).map(i => st.domain[i]).find(Boolean) || null;
+function domSecenek() { const s = $("#domF"), v = s.value, d = [...new Set(Object.values(st.domain))].sort((a, b) => a.localeCompare(b, "tr"));
+  s.innerHTML = `<option value="">Domain: tümü</option>` + d.map(x => `<option${x === v ? " selected" : ""}>${esc(x)}</option>`).join("") + `<option value="-"${v === "-" ? " selected" : ""}>(domain yok)</option>`; }
+const domOk = b => { const f = $("#domF").value; return !f || (f === "-" ? !domN(b) : domN(b) === f); };
+const disK = b => { const n = disN(b); return n ? `<span class="dis" title="${esc(n)}">🌐 internete açık</span>` : ""; };
+function sunucuHtml(b) { return `<span class="mono">${esc(b.ip ?? "")}</span>${disK(b)}${b.sunucu ? `<div class="small muted">${esc(b.sunucu)}</div>` : ""}${b.segment || domN(b) ? `<div class="small muted">${esc([b.segment, domN(b)].filter(Boolean).join(" · "))}</div>` : ""}`; }
 
 // Görünüm başına satırlar ({hucreler, csv, ac:{id, satir}}) ve başlıklar
 function veri() {
-  const wfS = $("#yalnizWf").checked, wfOk = b => !wfS || b.webForms;
+  const wfS = $("#yalnizWf").checked, daS = $("#yalnizDis").checked, wfOk = b => (!wfS || b.webForms) && (!daS || !!disN(b)) && domOk(b);
   const q = $("#q").value.trim().toLocaleLowerCase("tr"), tekil = $("#gorunum").value === "tekil", sema = $("#sema").value;
   const uy = (...p) => !q || p.some(x => String(x ?? "").toLocaleLowerCase("tr").includes(q));
   if (st.tab === "zaf") {
@@ -347,19 +359,20 @@ function veri() {
     return { bas: ["Derece", "Kural", "Sunucu / IP", "Dosya", "Satır", "Eşleşen satır"], satir: s.map(x => { const b = bl(x.belge); return {
       h: [dRozet(x.derece), `<b>${esc(x.kural)}</b><div class="small muted">${esc(kAc.get(x.kural) ?? "")}</div>`, sunucuHtml(b), `<span class="mono small kir">${esc(yolK(b))}</span>${turK(b)}${wfK(b)}`,
         `<span class="num">${x.satir}</span>`, `<span class="mono small kir">${vurgula(x.metin, kd)}</span>`],
-      csv: [DERECE[x.derece] ?? x.derece, x.kural, kAc.get(x.kural) ?? "", b.sunucu ?? "", b.ip ?? "", b.segment ?? "", b.tur ?? "", yolK(b), b.webForms ? "evet" : "", x.satir, x.metin], ac: { id: x.belge, satir: x.satir } }; }) };
+      csv: [DERECE[x.derece] ?? x.derece, x.kural, kAc.get(x.kural) ?? "", b.sunucu ?? "", b.ip ?? "", b.segment ?? "", domN(b) ?? "", disN(b) ?? "", b.tur ?? "", yolK(b), b.webForms ? "evet" : "", x.satir, x.metin], ac: { id: x.belge, satir: x.satir } }; }) };
   }
   if (st.tab === "sun") {
     const d = $("#derece").value;
     const var_ = n => n ? `<span class="var">var${n > 1 ? ` (${n})` : ""}</span>` : `<span class="yok">UCMDB'de yok</span>`;
-    const s = sunucuGrup().filter(e => (!d || e.d[d] > 0) && (!wfS || e.wf > 0) && uy(e.ad, ...e.ipler, e.segment))
+    const s = sunucuGrup().filter(e => (!d || e.d[d] > 0) && (!wfS || e.wf > 0) && (!daS || e.belge.some(disN)) && e.belge.some(domOk) && uy(e.ad, ...e.ipler, e.segment, e.belge.map(domN).find(Boolean)))
       .sort((a, b) => (DSIRA[a.ilk?.derece] ?? 9) - (DSIRA[b.ilk?.derece] ?? 9) || a.ad.localeCompare(b.ad));
-    return { bas: ["Sunucu", "IP", "Segment", "Web Forms", "web.config", "applicationHost", "machine.config", "diğer", "Zafiyet", "En yüksek"], satir: s.map(e => ({
-      h: [`<b>${esc(e.ad)}</b>`, `<span class="mono small">${esc([...e.ipler].join(", "))}</span>`, `<span class="small">${esc(e.segment ?? "")}</span>`,
+    return { bas: ["Sunucu", "IP", "Segment · domain", "Web Forms", "İnternete açık", "web.config", "applicationHost", "machine.config", "diğer", "Zafiyet", "En yüksek"], satir: s.map(e => ({
+      h: [`<b>${esc(e.ad)}</b>`, `<span class="mono small">${esc([...e.ipler].join(", "))}</span>`, `<span class="small">${esc(e.segment ?? "")}</span>${e.belge.map(domN).find(Boolean) ? `<div class="small muted">${esc(e.belge.map(domN).find(Boolean))}</div>` : ""}`,
         e.wf ? `<span class="wf" title="${esc(e.belge.filter(b => b.webForms).map(b => yolK(b) + ": " + (b.wfNeden ?? "")).join("\n"))}">Web Forms</span> <span class="small muted">${e.wf} dosya</span>` : `<span class="muted">—</span>`,
+        (() => { const n = e.belge.map(disN).find(Boolean); return n ? `<span class="dis" title="${esc(n)}">🌐 evet</span><div class="small muted">${esc(n)}</div>` : `<span class="muted">—</span>`; })(),
         `<span class="num">${fmt(e.tur["web.config"] ?? 0)}</span>`, var_(e.tur["applicationHost.config"]), var_(e.tur["machine.config"]), `<span class="num">${fmt(e.tur["diğer"] ?? 0)}</span>`,
         `<span class="small">${["kesin", "olasi", "kontrol"].filter(k => e.d[k]).map(k => `${dRozet(k)} ${e.d[k]}`).join(" ") || "—"}</span>`, e.ilk ? dRozet(e.ilk.derece) : `<span class="muted">—</span>`],
-      csv: [e.ad, [...e.ipler].join(" | "), e.segment ?? "", e.wf ? `evet (${e.wf} web.config)` : "", e.tur["web.config"] ?? 0, e.tur["applicationHost.config"] ? "var" : "UCMDB'de yok", e.tur["machine.config"] ? "var" : "UCMDB'de yok",
+      csv: [e.ad, [...e.ipler].join(" | "), e.segment ?? "", e.belge.map(domN).find(Boolean) ?? "", e.wf ? `evet (${e.wf} web.config)` : "", e.belge.map(disN).find(Boolean) ?? "", e.tur["web.config"] ?? 0, e.tur["applicationHost.config"] ? "var" : "UCMDB'de yok", e.tur["machine.config"] ? "var" : "UCMDB'de yok",
         e.tur["diğer"] ?? 0, e.d.kesin, e.d.olasi, e.d.kontrol, e.ilk ? DERECE[e.ilk.derece] : ""],
       ac: e.ilk ? { id: e.ilk.belge, satir: e.ilk.satir } : { id: e.belge[0].id, satir: null } })) };
   }
@@ -408,15 +421,15 @@ function veri() {
       `<span class="num">${b.bulgu ? `<b class="err">${fmt(b.bulgu)}</b>` : ""}</span>`,
       `<span class="num">${b.url ? fmt(b.url) : ""}</span>`, `<span class="num">${b.exe ? fmt(b.exe) : ""}</span>`, `<span class="num">${b.eslesen ? fmt(b.eslesen) : ""}</span>`,
       `<span class="small ${b.hata ? "err" : "muted"}">${esc(b.hata ?? (b.maske ? `${b.maske} gizli değer maskeli` : ""))}${b.eslesme ? `<div class="muted">IP: ${esc(b.eslesme)}</div>` : ""}</span>`],
-    csv: [b.ip ?? "", b.sunucu ?? "", b.segment ?? "", (b.ipler ?? []).join(" | "), b.tur ?? "", b.webForms ? b.wfNeden ?? "evet" : "", yolK(b), b.boyut, b.bicim, b.bulgu ?? 0, b.url, b.exe, b.eslesen, b.maske, b.hata ?? ""], ac: { id: b.id, satir: null } })) };
+    csv: [b.ip ?? "", b.sunucu ?? "", b.segment ?? "", domN(b) ?? "", (b.ipler ?? []).join(" | "), b.tur ?? "", b.webForms ? b.wfNeden ?? "evet" : "", disN(b) ?? "", yolK(b), b.boyut, b.bicim, b.bulgu ?? 0, b.url, b.exe, b.eslesen, b.maske, b.hata ?? ""], ac: { id: b.id, satir: null } })) };
 }
 const CSV_BAS = {
-  zaf: ["DERECE", "KURAL", "AÇIKLAMA", "SUNUCU", "IP", "SEGMENT", "DOSYA TÜRÜ", "DOSYA YOLU", "WEB FORMS", "SATIR", "EŞLEŞEN SATIR"],
-  sun: ["SUNUCU", "IP", "SEGMENT", "WEB FORMS", "WEB.CONFIG", "APPLICATIONHOST.CONFIG", "MACHINE.CONFIG", "DİĞER .CONFIG", "KESİN", "OLASI", "KONTROL", "EN YÜKSEK DERECE"],
+  zaf: ["DERECE", "KURAL", "AÇIKLAMA", "SUNUCU", "IP", "SEGMENT", "DOMAIN", "İNTERNETE AÇIK", "DOSYA TÜRÜ", "DOSYA YOLU", "WEB FORMS", "SATIR", "EŞLEŞEN SATIR"],
+  sun: ["SUNUCU", "IP", "SEGMENT", "DOMAIN", "WEB FORMS", "İNTERNETE AÇIK", "WEB.CONFIG", "APPLICATIONHOST.CONFIG", "MACHINE.CONFIG", "DİĞER .CONFIG", "KESİN", "OLASI", "KONTROL", "EN YÜKSEK DERECE"],
   url: { tekil: ["ADRES", "ŞEMA", "HOST", "PORT", "DOSYA SAYISI", "SUNUCULAR"], tum: ["IP", "SUNUCU", "SEGMENT", "DOSYA", "SATIR", "ANAHTAR", "ŞEMA", "HOST", "PORT", "ADRES"] },
   exe: { tekil: ["EXE", "DOSYA SAYISI", "SUNUCULAR", "ÖRNEK SATIR"], tum: ["IP", "SUNUCU", "SEGMENT", "DOSYA", "SATIR", "EXE", "SATIR METNİ"] },
   ara: ["ARANAN", "IP", "SUNUCU", "SEGMENT", "DOSYA", "SATIR", "SATIR METNİ"],
-  belge: ["IP", "SUNUCU", "SEGMENT", "UCMDB IP'LERİ", "DOSYA TÜRÜ", "WEB FORMS", "DOSYA YOLU", "BOYUT", "BİÇİM", "ZAFİYET", "HTTP/HTTPS", "EXE", "EŞLEŞME", "MASKELENEN", "NOT"],
+  belge: ["IP", "SUNUCU", "SEGMENT", "DOMAIN", "UCMDB IP'LERİ", "DOSYA TÜRÜ", "WEB FORMS", "İNTERNETE AÇIK", "DOSYA YOLU", "BOYUT", "BİÇİM", "ZAFİYET", "HTTP/HTTPS", "EXE", "EŞLEŞME", "MASKELENEN", "NOT"],
 };
 
 function ciz() {
@@ -455,6 +468,7 @@ function ciz() {
   $("#csv").onclick = () => csv(v);
   $("#xlsx").hidden = !st.yetki.disari || !st.belgeler.length;
   const m = [...(j.mesajlar ?? [])];
+  if (j.disAcikBilgi) m.push(j.disAcikBilgi + ` · bu taramada ${fmt(sunucuGrup().filter(e => e.belge.some(disN)).length)} sunucu internete açık`);
   if (j.belgesizIpler?.length) m.push(`UCMDB'de hiç config'i bulunamayan ${j.belgesizIpler.length} IP: ${j.belgesizIpler.join(", ")}`);
   if (j.kapsamTur && Object.keys(j.kapsamTur).length) m.push("Kapsamdaki dosyalar (tür süzgecinden önce): " + TURLER.map(t => `${t} ${fmt(j.kapsamTur[t] ?? 0)}`).join(" · "));
   if (st.araSonuc) m.push(`Arama ${fmt(st.araSonuc.aranan)} dosyada yapıldı${st.araSonuc.bitti ? "" : " (tarama sürüyor: okunmuş olanlarda)"}${st.araSonuc.kesik ? " · sonuç sınırı ya da bellek sınırı nedeniyle eksik olabilir" : ""}.`);
