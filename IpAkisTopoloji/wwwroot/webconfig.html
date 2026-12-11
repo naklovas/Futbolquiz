@@ -343,6 +343,9 @@ const domN = b => (b.ip && st.domain[b.ip]) || (b.ipler ?? []).map(i => st.domai
 function domSecenek() { const s = $("#domF"), v = s.value, d = [...new Set(Object.values(st.domain))].sort((a, b) => a.localeCompare(b, "tr"));
   s.innerHTML = `<option value="">Domain: tümü</option>` + d.map(x => `<option${x === v ? " selected" : ""}>${esc(x)}</option>`).join("") + `<option value="-"${v === "-" ? " selected" : ""}>(domain yok)</option>`; }
 const domOk = b => { const f = $("#domF").value; return !f || (f === "-" ? !domN(b) : domN(b) === f); };
+const uc3 = b => [domN(b) ?? "", b.webForms ? "evet" : "", disN(b) ?? ""];
+const ozet3 = ids => { const bs = [...ids].map(bl).filter(Boolean), ad = b => b.sunucu ?? b.ip ?? "?";
+  return [[...new Set(bs.map(domN).filter(Boolean))].join(" | "), [...new Set(bs.filter(b => b.webForms).map(ad))].join(" | "), [...new Set(bs.filter(disN).map(ad))].join(" | ")]; };
 const disK = b => { const n = disN(b); return n ? `<span class="dis" title="${esc(n)}">🌐 internete açık</span>` : ""; };
 function sunucuHtml(b) { return `<span class="mono">${esc(b.ip ?? "")}</span>${disK(b)}${b.sunucu ? `<div class="small muted">${esc(b.sunucu)}</div>` : ""}${b.segment || domN(b) ? `<div class="small muted">${esc([b.segment, domN(b)].filter(Boolean).join(" · "))}</div>` : ""}`; }
 
@@ -377,7 +380,7 @@ function veri() {
       ac: e.ilk ? { id: e.ilk.belge, satir: e.ilk.satir } : { id: e.belge[0].id, satir: null } })) };
   }
   if (st.tab === "url") {
-    let l = st.urller.filter(u => !sema || u.sema === sema);
+    let l = st.urller.filter(u => (!sema || u.sema === sema) && wfOk(bl(u.belge)));
     if (tekil) {
       const g = new Map();
       for (const u of l) { const k = u.url.toLowerCase(); const e = g.get(k) ?? { u, belge: new Set(), sunucu: new Set(), n: 0 }; e.belge.add(u.belge); const b = bl(u.belge); e.sunucu.add(b.sunucu ?? b.ip ?? "?"); e.n++; g.set(k, e); }
@@ -385,35 +388,35 @@ function veri() {
       return { bas: ["Adres", "Şema", "Host", "Port", "Dosya", "Sunucular"], satir: s.map(e => ({
         h: [`<span class="mono kir">${esc(e.u.url)}</span>`, `<span class="r ${e.u.sema}">${e.u.sema}</span>`, `<span class="mono">${esc(e.u.host)}</span>`, `<span class="mono">${esc(e.u.port ?? "")}</span>`,
           `<span class="num">${fmt(e.belge.size)}</span>`, `<span class="small">${esc([...e.sunucu].slice(0, 4).join(", "))}${e.sunucu.size > 4 ? ` +${e.sunucu.size - 4}` : ""}</span>`],
-        csv: [e.u.url, e.u.sema, e.u.host, e.u.port ?? "", e.belge.size, [...e.sunucu].join(" | ")], ac: { id: e.u.belge, satir: e.u.satir } })) };
+        csv: [e.u.url, e.u.sema, e.u.host, e.u.port ?? "", e.belge.size, [...e.sunucu].join(" | "), ...ozet3(e.belge)], ac: { id: e.u.belge, satir: e.u.satir } })) };
     }
     const s = l.filter(u => { const b = bl(u.belge); return uy(u.url, u.host, u.anahtar, b.ip, b.sunucu, b.segment, yolK(b)); });
     return { bas: ["Sunucu / IP", "Dosya", "Satır", "Anahtar", "Adres"], satir: s.map(u => { const b = bl(u.belge); return {
       h: [sunucuHtml(b), `<span class="mono small kir">${esc(yolK(b))}</span>`, `<span class="num">${u.satir}</span>`, `<span class="small">${esc(u.anahtar ?? "")}</span>`,
         `<span class="r ${u.sema}">${u.sema}</span> <span class="mono kir">${esc(u.url)}</span>`],
-      csv: [b.ip ?? "", b.sunucu ?? "", b.segment ?? "", yolK(b), u.satir, u.anahtar ?? "", u.sema, u.host, u.port ?? "", u.url], ac: { id: u.belge, satir: u.satir } }; }) };
+      csv: [b.ip ?? "", b.sunucu ?? "", b.segment ?? "", ...uc3(b), yolK(b), u.satir, u.anahtar ?? "", u.sema, u.host, u.port ?? "", u.url], ac: { id: u.belge, satir: u.satir } }; }) };
   }
   if (st.tab === "exe") {
     if (tekil) {
       const g = new Map();
-      for (const x of st.exeler) { const k = x.exe.toLowerCase(); const e = g.get(k) ?? { x, belge: new Set(), sunucu: new Set() }; e.belge.add(x.belge); const b = bl(x.belge); e.sunucu.add(b.sunucu ?? b.ip ?? "?"); g.set(k, e); }
+      for (const x of st.exeler.filter(x => wfOk(bl(x.belge)))) { const k = x.exe.toLowerCase(); const e = g.get(k) ?? { x, belge: new Set(), sunucu: new Set() }; e.belge.add(x.belge); const b = bl(x.belge); e.sunucu.add(b.sunucu ?? b.ip ?? "?"); g.set(k, e); }
       const s = [...g.values()].filter(e => uy(e.x.exe, ...e.sunucu)).sort((a, b) => b.belge.size - a.belge.size || a.x.exe.localeCompare(b.x.exe));
       return { bas: ["Exe", "Dosya", "Sunucular", "Örnek satır"], satir: s.map(e => ({
         h: [`<span class="mono kir">${esc(e.x.exe)}</span>`, `<span class="num">${fmt(e.belge.size)}</span>`, `<span class="small">${esc([...e.sunucu].slice(0, 4).join(", "))}${e.sunucu.size > 4 ? ` +${e.sunucu.size - 4}` : ""}</span>`,
           `<span class="mono small kir">${esc(e.x.metin)}</span>`],
-        csv: [e.x.exe, e.belge.size, [...e.sunucu].join(" | "), e.x.metin], ac: { id: e.x.belge, satir: e.x.satir } })) };
+        csv: [e.x.exe, e.belge.size, [...e.sunucu].join(" | "), ...ozet3(e.belge), e.x.metin], ac: { id: e.x.belge, satir: e.x.satir } })) };
     }
-    const s = st.exeler.filter(x => { const b = bl(x.belge); return uy(x.exe, x.metin, b.ip, b.sunucu, b.segment, yolK(b)); });
+    const s = st.exeler.filter(x => { const b = bl(x.belge); return wfOk(b) && uy(x.exe, x.metin, b.ip, b.sunucu, b.segment, yolK(b)); });
     return { bas: ["Sunucu / IP", "Dosya", "Satır", "Exe", "Satır metni"], satir: s.map(x => { const b = bl(x.belge); return {
       h: [sunucuHtml(b), `<span class="mono small kir">${esc(yolK(b))}</span>`, `<span class="num">${x.satir}</span>`, `<span class="mono kir">${esc(x.exe)}</span>`, `<span class="mono small kir">${esc(x.metin)}</span>`],
-      csv: [b.ip ?? "", b.sunucu ?? "", b.segment ?? "", yolK(b), x.satir, x.exe, x.metin], ac: { id: x.belge, satir: x.satir } }; }) };
+      csv: [b.ip ?? "", b.sunucu ?? "", b.segment ?? "", ...uc3(b), yolK(b), x.satir, x.exe, x.metin], ac: { id: x.belge, satir: x.satir } }; }) };
   }
   if (st.tab === "ara") {
     const ad = araDesen();
-    const s = st.eslesmeler.filter(x => { const b = bl(x.belge); return uy(x.terim, x.metin, b.ip, b.sunucu, b.segment, yolK(b)); });
+    const s = st.eslesmeler.filter(x => { const b = bl(x.belge); return wfOk(b) && uy(x.terim, x.metin, b.ip, b.sunucu, b.segment, yolK(b)); });
     return { bas: ["Aranan", "Sunucu / IP", "Dosya", "Satır", "Satır metni"], satir: s.map(x => { const b = bl(x.belge); return {
       h: [`<b>${esc(x.terim)}</b>`, sunucuHtml(b), `<span class="mono small kir">${esc(yolK(b))}</span>${turK(b)}`, `<span class="num">${x.satir}</span>`, `<span class="mono small kir">${vurgula(x.metin, ad)}</span>`],
-      csv: [x.terim, b.ip ?? "", b.sunucu ?? "", b.segment ?? "", yolK(b), x.satir, x.metin], ac: { id: x.belge, satir: x.satir } }; }) };
+      csv: [x.terim, b.ip ?? "", b.sunucu ?? "", b.segment ?? "", ...uc3(b), yolK(b), x.satir, x.metin], ac: { id: x.belge, satir: x.satir } }; }) };
   }
   const s = st.belgeler.filter(b => wfOk(b) && uy(b.ip, b.sunucu, b.segment, yolK(b), b.hata, b.tur, b.ad, b.wfNeden));
   return { bas: ["Sunucu / IP", "Tür", "Dosya", "Boyut", "Zafiyet", "http/https", "exe", "Eşleşme", "Not"], satir: s.map(b => ({
@@ -426,9 +429,9 @@ function veri() {
 const CSV_BAS = {
   zaf: ["DERECE", "KURAL", "AÇIKLAMA", "SUNUCU", "IP", "SEGMENT", "DOMAIN", "İNTERNETE AÇIK", "DOSYA TÜRÜ", "DOSYA YOLU", "WEB FORMS", "SATIR", "EŞLEŞEN SATIR"],
   sun: ["SUNUCU", "IP", "SEGMENT", "DOMAIN", "WEB FORMS", "İNTERNETE AÇIK", "WEB.CONFIG", "APPLICATIONHOST.CONFIG", "MACHINE.CONFIG", "DİĞER .CONFIG", "KESİN", "OLASI", "KONTROL", "EN YÜKSEK DERECE"],
-  url: { tekil: ["ADRES", "ŞEMA", "HOST", "PORT", "DOSYA SAYISI", "SUNUCULAR"], tum: ["IP", "SUNUCU", "SEGMENT", "DOSYA", "SATIR", "ANAHTAR", "ŞEMA", "HOST", "PORT", "ADRES"] },
-  exe: { tekil: ["EXE", "DOSYA SAYISI", "SUNUCULAR", "ÖRNEK SATIR"], tum: ["IP", "SUNUCU", "SEGMENT", "DOSYA", "SATIR", "EXE", "SATIR METNİ"] },
-  ara: ["ARANAN", "IP", "SUNUCU", "SEGMENT", "DOSYA", "SATIR", "SATIR METNİ"],
+  url: { tekil: ["ADRES", "ŞEMA", "HOST", "PORT", "DOSYA SAYISI", "SUNUCULAR", "DOMAINLER", "WEB FORMS SUNUCULAR", "İNTERNETE AÇIK SUNUCULAR"], tum: ["IP", "SUNUCU", "SEGMENT", "DOMAIN", "WEB FORMS", "İNTERNETE AÇIK", "DOSYA", "SATIR", "ANAHTAR", "ŞEMA", "HOST", "PORT", "ADRES"] },
+  exe: { tekil: ["EXE", "DOSYA SAYISI", "SUNUCULAR", "DOMAINLER", "WEB FORMS SUNUCULAR", "İNTERNETE AÇIK SUNUCULAR", "ÖRNEK SATIR"], tum: ["IP", "SUNUCU", "SEGMENT", "DOMAIN", "WEB FORMS", "İNTERNETE AÇIK", "DOSYA", "SATIR", "EXE", "SATIR METNİ"] },
+  ara: ["ARANAN", "IP", "SUNUCU", "SEGMENT", "DOMAIN", "WEB FORMS", "İNTERNETE AÇIK", "DOSYA", "SATIR", "SATIR METNİ"],
   belge: ["IP", "SUNUCU", "SEGMENT", "DOMAIN", "UCMDB IP'LERİ", "DOSYA TÜRÜ", "WEB FORMS", "İNTERNETE AÇIK", "DOSYA YOLU", "BOYUT", "BİÇİM", "ZAFİYET", "HTTP/HTTPS", "EXE", "EŞLEŞME", "MASKELENEN", "NOT"],
 };
 

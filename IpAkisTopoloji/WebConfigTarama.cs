@@ -508,18 +508,28 @@ sealed partial class UcmdbService
         }));
         var bel = new List<object?[]> { new object?[] { "IP", "SUNUCU", "SEGMENT", "DOMAIN", "UCMDB IP'LERİ", "IP EŞLEŞMESİ", "DOSYA TÜRÜ", "DOSYA ADI", "DOSYA YOLU", "WEB FORMS", "WEB FORMS GÖSTERGESİ", "İNTERNETE AÇIK", "BOYUT", "BİÇİM", "ZAFİYET", "HTTP/HTTPS", "EXE", "ARAMA", "MASKELENEN", "NOT" } };
         bel.AddRange(belgeler.Select(b => new object?[] { b.Ip, b.Sunucu, b.Segment, Dom(b), string.Join(" | ", b.Ipler), b.Eslesme, b.Tur, b.Ad, K(b.Yol ?? b.Ad), b.WebForms ? "evet" : "", b.WfNeden, Dis(b) is { } dz ? "evet · " + dz : "", b.Boyut, b.Bicim, b.Bulgu, b.Url, b.Exe, b.Eslesen, b.Maske, b.Hata }));
-        var uTek = new List<object?[]> { new object?[] { "ADRES", "ŞEMA", "HOST", "PORT", "YOL", "DOSYA SAYISI", "SUNUCULAR" } };
+        // Her belge satırında DOMAIN / WEB FORMS / İNTERNETE AÇIK (kullanıcı: "Excel'e atarken kafa karışıyor, Web Forms tüm adreslerde en azından olmalı, domain ile birlikte")
+        object?[] Uc(WcBelge? b) => b == null ? [null, null, null] : [Dom(b), b.WebForms ? "evet" : "", Dis(b) is { } d3 ? "evet · " + d3 : ""];
+        object?[] Ozet3(IEnumerable<string> idler)
+        {
+            var bs = idler.Select(B).OfType<WcBelge>().ToList();
+            string Ad(WcBelge b) => b.Sunucu ?? b.Ip ?? "?";
+            return [string.Join(" | ", bs.Select(Dom).OfType<string>().Distinct().Take(20)),
+                string.Join(" | ", bs.Where(b => b.WebForms).Select(Ad).Distinct().Take(50)),
+                string.Join(" | ", bs.Where(b => Dis(b) != null).Select(Ad).Distinct().Take(50))];
+        }
+        var uTek = new List<object?[]> { new object?[] { "ADRES", "ŞEMA", "HOST", "PORT", "YOL", "DOSYA SAYISI", "SUNUCULAR", "DOMAINLER", "WEB FORMS SUNUCULAR", "İNTERNETE AÇIK SUNUCULAR" } };
         uTek.AddRange(urller.GroupBy(u => u.Url.ToLowerInvariant()).OrderByDescending(g => g.Select(x => x.Belge).Distinct().Count()).ThenBy(g => g.Key)
-            .Select(g => { var u = g.First(); return new object?[] { K(u.Url), u.Sema, u.Host, u.Port, K(u.Yol), g.Select(x => x.Belge).Distinct().Count(), Sunucular(g.Select(x => x.Belge).Distinct()) }; }));
-        var uTum = new List<object?[]> { new object?[] { "IP", "SUNUCU", "SEGMENT", "DOSYA", "SATIR", "ANAHTAR", "ŞEMA", "HOST", "PORT", "ADRES" } };
-        uTum.AddRange(urller.Select(u => { var b = B(u.Belge); return new object?[] { b?.Ip, b?.Sunucu, b?.Segment, K(b?.Yol ?? b?.Ad), u.Satir, u.Anahtar, u.Sema, u.Host, u.Port, K(u.Url) }; }));
-        var eTek = new List<object?[]> { new object?[] { "EXE", "DOSYA SAYISI", "SUNUCULAR", "ÖRNEK SATIR" } };
+            .Select(g => { var u = g.First(); return (object?[])[ K(u.Url), u.Sema, u.Host, u.Port, K(u.Yol), g.Select(x => x.Belge).Distinct().Count(), Sunucular(g.Select(x => x.Belge).Distinct()), .. Ozet3(g.Select(x => x.Belge).Distinct()) ]; }));
+        var uTum = new List<object?[]> { new object?[] { "IP", "SUNUCU", "SEGMENT", "DOMAIN", "WEB FORMS", "İNTERNETE AÇIK", "DOSYA", "SATIR", "ANAHTAR", "ŞEMA", "HOST", "PORT", "ADRES" } };
+        uTum.AddRange(urller.Select(u => { var b = B(u.Belge); return (object?[])[ b?.Ip, b?.Sunucu, b?.Segment, .. Uc(b), K(b?.Yol ?? b?.Ad), u.Satir, u.Anahtar, u.Sema, u.Host, u.Port, K(u.Url) ]; }));
+        var eTek = new List<object?[]> { new object?[] { "EXE", "DOSYA SAYISI", "SUNUCULAR", "DOMAINLER", "WEB FORMS SUNUCULAR", "İNTERNETE AÇIK SUNUCULAR", "ÖRNEK SATIR" } };
         eTek.AddRange(exeler.GroupBy(x => x.Exe.ToLowerInvariant()).OrderByDescending(g => g.Select(x => x.Belge).Distinct().Count()).ThenBy(g => g.Key)
-            .Select(g => new object?[] { K(g.First().Exe), g.Select(x => x.Belge).Distinct().Count(), Sunucular(g.Select(x => x.Belge).Distinct()), K(g.First().Metin) }));
-        var eTum = new List<object?[]> { new object?[] { "IP", "SUNUCU", "SEGMENT", "DOSYA", "SATIR", "EXE", "SATIR METNİ" } };
-        eTum.AddRange(exeler.Select(x => { var b = B(x.Belge); return new object?[] { b?.Ip, b?.Sunucu, b?.Segment, K(b?.Yol ?? b?.Ad), x.Satir, K(x.Exe), K(x.Metin) }; }));
-        var ara = new List<object?[]> { new object?[] { "ARANAN", "IP", "SUNUCU", "SEGMENT", "DOSYA", "SATIR", "SATIR METNİ" } };
-        ara.AddRange(es.Select(x => { var b = B(x.Belge); return new object?[] { x.Terim, b?.Ip, b?.Sunucu, b?.Segment, K(b?.Yol ?? b?.Ad), x.Satir, K(x.Metin) }; }));
+            .Select(g => (object?[])[ K(g.First().Exe), g.Select(x => x.Belge).Distinct().Count(), Sunucular(g.Select(x => x.Belge).Distinct()), .. Ozet3(g.Select(x => x.Belge).Distinct()), K(g.First().Metin) ]));
+        var eTum = new List<object?[]> { new object?[] { "IP", "SUNUCU", "SEGMENT", "DOMAIN", "WEB FORMS", "İNTERNETE AÇIK", "DOSYA", "SATIR", "EXE", "SATIR METNİ" } };
+        eTum.AddRange(exeler.Select(x => { var b = B(x.Belge); return (object?[])[ b?.Ip, b?.Sunucu, b?.Segment, .. Uc(b), K(b?.Yol ?? b?.Ad), x.Satir, K(x.Exe), K(x.Metin) ]; }));
+        var ara = new List<object?[]> { new object?[] { "ARANAN", "IP", "SUNUCU", "SEGMENT", "DOMAIN", "WEB FORMS", "İNTERNETE AÇIK", "DOSYA", "SATIR", "SATIR METNİ" } };
+        ara.AddRange(es.Select(x => { var b = B(x.Belge); return (object?[])[ x.Terim, b?.Ip, b?.Sunucu, b?.Segment, .. Uc(b), K(b?.Yol ?? b?.Ad), x.Satir, K(x.Metin) ]; }));
         return Xlsx.Yaz([("Özet", ozet), ("Zafiyet", zaf), ("Sunucu özeti", sun), ("Dosyalar", bel), ("Adresler (benzersiz)", uTek), ("Adresler (tüm satırlar)", uTum),
             ("EXE (benzersiz)", eTek), ("EXE (tüm satırlar)", eTum), ("Arama", ara)]);
     }

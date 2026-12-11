@@ -1770,3 +1770,7 @@ GET `/api/ucmdb/tara/{id}` `disAcik`, `domain` (yalnız db=0'da), `disAcikBilgi`
 "Yalnız internete açık" kutucuğu ve "Domain: tümü / … / (domain yok)" seçicisi (tüm sekmelerde; `disN` / `domN` belgenin IP'si ya da UCMDB IP'lerinden), Sunucular'da "Segment · domain" ve
 "İnternete açık" kolonları, mesajda "bu taramada N sunucu internete açık"; CSV'lerde DOMAIN / İNTERNETE AÇIK. Excel: Sunucu özeti, Dosyalar, Zafiyet sayfalarına DOMAIN + İNTERNETE AÇIK
 ("evet · neden"), Özet'e "İnternete açık: N sunucu (Web Forms: M)". Mock'la Playwright'ta denendi (UCMDB / Oracle test ortamında yok).
+TÜM SAYFALARDA WEB FORMS + DOMAIN (kullanıcı: "Excel'e atarken kafa karışıyor, Web Forms olanlar tüm adreslerde en azından olmalı, domain ile birlikte"): Excel'de satır sayfaları
+(Adresler tüm satırlar, EXE tüm satırlar, Arama) SEGMENT'ten sonra DOMAIN / WEB FORMS / İNTERNETE AÇIK (`Uc(b)`); benzersiz sayfalar (Adresler, EXE) DOMAINLER / WEB FORMS SUNUCULAR /
+İNTERNETE AÇIK SUNUCULAR (`Ozet3`). Sayfa CSV'leri aynı kolonlar (`uc3` / `ozet3`); "Yalnız Web Forms", "Yalnız internete açık" ve Domain süzgeci artık HTTP / HTTPS, EXE ve Arama
+sekmelerinde de uygulanıyor (önceden yalnız zafiyet / sunucular / dosyalar). uct test projesinde (scratch) Excel üretilip openpyxl ile kolonlar doğrulandı.
