@@ -1807,3 +1807,8 @@ dbo.[CVE-KKB]. `UpdKb.Yerine` (Supercedence'taki 6–8 haneli sayılar → KB), 
 CVE'nin KB'lerinden zincirleme yerine geçenler (`cveKapsayan`, en çok 500) Splunk TERM listesine de girer; doğrudan KB yoksa kapsayan kuruluysa `UpdCveDurum.Dolayli`=true, yamalı.
 Kullanıcı: "doğrudan KB kurulu değilse 'XXXX KB'si kapsıyor' yazsın" → hücrede "✓ KB5143580 kapsıyor · doğrudan KB'si kurulu değil", Excel'de aynı metin; CVE özetinde
 "↑ yerine geçen: …" ve CVSS; Excel CVE özeti CVSS + YERİNE GEÇEN KB'LER, CVE → KB sayfasında SUPERCEDENCE. Kapsama yalnız tablodaki aylar kadar (sonraki ayın KB'si için tablo güncellenmeli).
+KOŞULLU KAPSAMA (kullanıcının sorgusu: IIS Forms KB5143581 "Windows Server 2016 / Win10 1607" Supercedence 5134786 = NemesIIS'in ".NET Framework 3.5 AND 4.6.2/4.7/4.7.1/4.7.2"
+KB'si — Server 2016'da yerleşik .NET'in düzeltmesi Windows güncellemesinde; .NET 4.8 kuruluysa geçerli değil; "haydi düzelt"): `cveKapsayan` artık kapsayan KB → kök (yerini
+aldığı CVE KB'si); kapsayan KB'nin ürün ailesi (`Aile`) kökün ürün ailesiyle hiç kesişmiyorsa `UpdCveDurum.Kosullu`=true, `Kapsam` (açıklama), `KapsadigiUrun`. Sayfada turuncu
+"⚠ KBx kapsıyor (koşullu) · yalnız <ürün> için", CVE özetinde "Koşullu" kolonu (tıkla → o sunucular), Durum süzgecinde "koşullu kapsama"; Excel "KOŞULLU yamalı · … yalnız … için".
+Sunucu durumu yine yamalı sayılır (kartlar değişmedi).

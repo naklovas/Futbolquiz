@@ -104,7 +104,7 @@
   <section class="panel" style="display:grid;gap:10px">
     <div class="tools">
       <input type="search" id="q" placeholder="ara: sunucu, IP, uygulama, varlık muhafızı, domain, KB…" style="min-width:320px">
-      <select id="durumF"><option value="">Durum: hepsi</option><option value="eksik">yamasız / eksik (KB görülmedi, kısmen)</option><option value="KB görülmedi">KB görülmedi</option><option value="kısmen">kısmen</option><option value="yamalı">yamalı</option></select>
+      <select id="durumF"><option value="">Durum: hepsi</option><option value="eksik">yamasız / eksik (KB görülmedi, kısmen)</option><option value="KB görülmedi">KB görülmedi</option><option value="kısmen">kısmen</option><option value="yamalı">yamalı</option><option value="kosullu">koşullu kapsama (⚠ doğrulanmalı)</option></select>
       <select id="domF"><option value="">Domain: hepsi</option></select>
       <label class="sub"><input type="checkbox" id="disF"> yalnız internete açık</label>
       <label class="sub"><input type="checkbox" id="ertF"> ERT'de olmayanları gizle</label>
@@ -171,9 +171,9 @@ const EKSIK = ["KB görülmedi", "kısmen"];
 const durumR = d => `<span class="r ${d === "yamalı" ? "ok" : d === "kısmen" ? "warn" : d === "bilinmiyor" ? "" : "err"}">${esc(d)}</span>`;
 function suz() {
   const v = st.veri, q = $("#q").value.trim().toLocaleLowerCase("tr"), df = $("#durumF").value, dom = $("#domF").value, k = st.kart;
-  return v.sunucular.filter(s => (!df || (df === "eksik" ? EKSIK.includes(s.durum) : s.durum === df))
+  return v.sunucular.filter(s => (!df || (df === "eksik" ? EKSIK.includes(s.durum) : df === "kosullu" ? s.cveler.some(c => c.kosullu) : s.durum === df))
     && (!dom || (dom === "-" ? !s.domain : s.domain === dom)) && (!$("#disF").checked || s.disAcik) && (!$("#ertF").checked || !s.ertteYok)
-    && (!k || (k === "dis" ? s.disAcik && EKSIK.includes(s.durum) : k.startsWith("cve:") ? s.cveler.some(c => c.cve === k.slice(4) && !c.yamali) : s.durum === k))
+    && (!k || (k === "dis" ? s.disAcik && EKSIK.includes(s.durum) : k.startsWith("cve:") ? s.cveler.some(c => c.cve === k.slice(4) && !c.yamali) : k.startsWith("kos:") ? s.cveler.some(c => c.cve === k.slice(4) && c.kosullu) : s.durum === k))
     && (!q || [s.host, ...s.ipler, s.domain, s.segment, s.muhafiz, s.isletenBirim, ...s.uygulamalar, ...s.kuruluKblar].some(x => String(x ?? "").toLocaleLowerCase("tr").includes(q))));
 }
 function ciz() {
@@ -185,11 +185,11 @@ function ciz() {
     + kart("kısmen", n("kısmen"), "kısmen", "bazı CVE'lerin KB'si yok", "warn")
     + kart("KB görülmedi", n("KB görülmedi"), "KB görülmedi", "seçili CVE'lerin hiçbir KB'si yok", "err")
     + kart("dis", S.filter(s => s.disAcik && EKSIK.includes(s.durum)).length, "internete açık + eksik", "öncelik", "err");
-  $("#ozet").innerHTML = `<table><thead><tr><th>CVE</th><th>Önem · etki</th><th>KB'ler</th><th>Ürünler</th><th>Yamalı</th><th>KB görülmeyen</th></tr></thead><tbody>`
+  $("#ozet").innerHTML = `<table><thead><tr><th>CVE</th><th>Önem · etki</th><th>KB'ler</th><th>Ürünler</th><th>Yamalı</th><th title="Başka ürünün KB'siyle kapsanan (ör. Server 2016 Windows güncellemesi → .NET 4.6.2–4.7.2): sunucudaki sürüme göre doğrulanmalı">Koşullu</th><th>KB görülmeyen</th></tr></thead><tbody>`
     + v.ozet.map(o => `<tr class="vip" data-kart="cve:${esc(o.cve)}" title="Tıkla: bu CVE'nin KB'si görülmeyen sunucular"><td><b class="mono">${esc(o.cve)}</b>${o.ad ? `<div><b>${esc(o.ad)}</b></div>` : ""}<div class="sub">${esc(o.tarih ?? "")}</div></td>
       <td>${o.onem ? `<span class="r ${o.onem === "Critical" ? "err" : "warn"}">${esc(o.onem)}</span>` : ""} <span class="sub">${esc(o.etki ?? "")}${o.skor ? " · CVSS " + esc(o.skor) : ""}</span></td>
       <td class="kb">${esc(o.kblar.join(", ")) || '<span class="err">KB tablosunda yok</span>'}${o.kapsayan?.length ? `<div class="sub" title="Bu KB'lerin yerini alan daha yeni güncellemeler — kurulu olan sunucu da yamalı sayılır">↑ yerine geçen: ${esc(o.kapsayan.join(", "))}</div>` : ""}</td><td class="sub">${esc(o.urunler.slice(0, 6).join(" | "))}${o.urunler.length > 6 ? ` +${o.urunler.length - 6}` : ""}</td>
-      <td><span class="r ok">${fmt(o.yamali)}</span></td><td><span class="r err">${fmt(o.eksik)}</span></td></tr>`).join("") + `</tbody></table>`;
+      <td><span class="r ok">${fmt(o.yamali)}</span></td><td>${(kn => kn ? `<span class="r warn" data-kart="kos:${esc(o.cve)}" title="Tıkla: koşullu kapsanan sunucular">⚠ ${fmt(kn)}</span>` : '<span class="sub">—</span>')(S.filter(s => s.cveler.some(c => c.cve === o.cve && c.kosullu)).length)}</td><td><span class="r err">${fmt(o.eksik)}</span></td></tr>`).join("") + `</tbody></table>`;
   $("#uyari").innerHTML = v.uyarilar.map(u => `<div class="uyari">⚠ ${esc(u)}</div>`).join("");
   const l = suz();
   $("#say").textContent = `${fmt(l.length)} / ${fmt(S.length)} sunucu`;
@@ -203,10 +203,11 @@ function ciz() {
       <td class="sub">${esc(s.uygulamalar.join(" | "))}</td><td class="sub">${esc(s.muhafiz ?? "")}${s.isletenBirim ? `<div>${esc(s.isletenBirim)}</div>` : ""}</td>
       <td>${durumR(s.durum)}</td>`
       + v.cveler.map(c => { const d = s.cveler.find(x => x.cve === c);
-          return `<td class="c">${!d ? '<span class="sub">—</span>' : d.yamali ? `<span class="r ok" title="${esc((d.dolayli ? "Yerine geçen (daha yeni) KB kurulu — bu CVE'yi de kapatır · " : "") + d.kuruluKb.join(", ") + " · " + tarih(d.tarih))}">✓ ${esc(d.kuruluKb[0])}${d.dolayli ? " kapsıyor" : ""}</span>${d.dolayli ? `<div class="sub">doğrudan KB'si kurulu değil</div>` : ""}` : '<span class="r err">KB yok</span>'}</td>`; }).join("")
+          return `<td class="c">${!d ? '<span class="sub">—</span>' : d.yamali && d.kosullu ? `<span class="r warn" title="${esc(d.kapsam + " · Kapsama yalnız bu ürün için geçerli; sunucuda başka sürüm (ör. .NET 4.8) kuruluysa onun güncellemesi ayrıca gerekir · " + tarih(d.tarih))}">⚠ ${esc(d.kuruluKb[0])} kapsıyor (koşullu)</span><div class="sub">yalnız ${esc(d.kapsadigiUrun ?? "")} için</div>`
+            : d.yamali ? `<span class="r ok" title="${esc((d.dolayli ? d.kapsam + " · " : "") + d.kuruluKb.join(", ") + " · " + tarih(d.tarih))}">✓ ${esc(d.kuruluKb[0])}${d.dolayli ? " kapsıyor" : ""}</span>${d.dolayli ? `<div class="sub">doğrudan KB'si kurulu değil</div>` : ""}` : '<span class="r err">KB yok</span>'}</td>`; }).join("")
       + `<td class="sub">${tarih(s.sonGuncelleme)}<div>${fmt(s.guncellemeSayisi)} KB</div></td></tr>`
       + (ac ? `<tr class="detay"><td colspan="${8 + v.cveler.length}"><b>Kurulu KB'ler (seçili CVE'ler):</b> <span class="kb">${esc(s.kuruluKblar.join(", ")) || "yok"}</span>
-          <div class="sub">Son log: ${tarih(s.sonLog)} · Bir CVE'nin KB'lerinden biri ya da onların yerini alan daha yeni bir KB (Supercedence; "KBxxxx kapsıyor" yazar) kuruluysa "yamalı" sayılır. "KB yok" kesin yamasız demek değil: CVE bu sunucunun ürününe uygulanmıyor olabilir ya da kurulum Splunk'a loglanmamış olabilir.</div></td></tr>` : ""); }).join("")
+          <div class="sub">Son log: ${tarih(s.sonLog)} · Bir CVE'nin KB'lerinden biri ya da onların yerini alan daha yeni bir KB (Supercedence; "KBxxxx kapsıyor" yazar) kuruluysa "yamalı" sayılır. Kapsayan KB başka ürünün güncellemesiyse (ör. Server 2016 Windows güncellemesi → .NET 3.5/4.6.2–4.7.2) "⚠ koşullu": yalnız o ürün sürümü için geçerli, sunucuda .NET 4.8 gibi başka sürüm varsa ayrı güncelleme gerekir. "KB yok" kesin yamasız demek değil: CVE bu sunucunun ürününe uygulanmıyor olabilir ya da kurulum Splunk'a loglanmamış olabilir.</div></td></tr>` : ""); }).join("")
     || `<tr><td colspan="${8 + v.cveler.length}" class="sub">Gösterilecek sunucu yok.</td></tr>`;
 }
 $("#getir").addEventListener("click", () => getir(false));
