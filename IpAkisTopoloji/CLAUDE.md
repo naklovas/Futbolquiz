@@ -1796,3 +1796,8 @@ HIZ (canlı: iki Splunk sorgusu da 300 sn'de 0 satırla kesildi — 30 günlük 
 `Update:HostGun`=1 gün (tstats); (b) kurulum olayları `EventCode=19 (TERM(KB…) OR …)` — yalnız seçili CVE'lerin KB'leri (indeksten süzülür). Bedeli: "güncelleme kaydı yok"
 durumu ve kartı KALDIRILDI (artık yalnız seçili KB'ler aranıyor; dönemde başka güncelleme kurulup kurulmadığı bilinmez); satıra tıklayınca seçili CVE'lerin kurulu KB'leri.
 Hâlâ yavaşsa `Gun` 7; tstats 0 dönerse DeltaFlow Splunk hesabının wineventlog yetkisi kontrol edilmeli.
+HATA DÜZELTİLDİ (canlı: 7.483 sunucunun hepsi "KB görülmedi"): SPL `$"""` ham dizesindeki `KB\d{6,8}` C# biçim ifadesi sayılıp `KB\d       6` oluyordu → rex hiç KB yakalamıyordu
+(sahte Splunk rex'i uygulamadığı için testte görünmedi) → `const string kbRx` ile dışarıdan veriliyor. SPL içinde {n,m} yazarken DİKKAT.
+CVE ADLARI (kullanıcı: "CVE'lerin ismi de yazsın, koddan bir şey anlaşılmıyor"): `Update:CveAdlari` {CVE: ad} (üç bilinen varsayılan: NemesIIS, iis2bleed, IIS Forms atlatma),
+yoksa katalogdan "ürün ailesi · etki" (`Aile`: sürüm / "on …" atılır, `EtkiTr` Türkçe). `UpdCveOzet.Ad`, `UpdCveSecenek.Ad`, `UpdRapor.Adlar`; sayfada çiplerde, CVE özetinde,
+tablo başlıklarında ve aramada; Excel CVE özeti AD kolonu, Sunucular başlığı "CVE (ad)".

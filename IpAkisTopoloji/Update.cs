@@ -17,13 +17,13 @@ using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
 
 record UpdKb(string Cve, string Kb, string? Urun, string? Platform, string? Onem, string? Etki, string? Tarih, string? Build);
-record UpdCveOzet(string Cve, string? Onem, string? Etki, string? Tarih, List<string> Kblar, List<string> Urunler, int Yamali, int Eksik);
+record UpdCveOzet(string Cve, string? Onem, string? Etki, string? Tarih, List<string> Kblar, List<string> Urunler, int Yamali, int Eksik, string? Ad = null);
 record UpdCveDurum(string Cve, bool Yamali, List<string> KuruluKb, DateTime? Tarih);
 record UpdSunucu(string Host, List<string> Ipler, string? Segment, string? Domain, string? Vlan, List<string> Uygulamalar, string? Muhafiz, string? IsletenBirim,
     string? DisAcik, DateTime? SonLog, DateTime? SonGuncelleme, int GuncellemeSayisi, List<string> KuruluKblar, List<UpdCveDurum> Cveler, string Durum, bool ErtteYok);
 record UpdRapor(DateTime Tarih, int Gun, List<string> Cveler, List<UpdCveOzet> Ozet, List<UpdSunucu> Sunucular, List<UpdKb> Kblar, List<string> Uyarilar,
-    string KbTablo, string Index, string? DisAcikBilgi);
-record UpdCveSecenek(string Cve, string? Onem, string? Etki, string? Tarih, int Kb, int Urun);
+    string KbTablo, string Index, string? DisAcikBilgi, Dictionary<string, string>? Adlar = null);
+record UpdCveSecenek(string Cve, string? Onem, string? Etki, string? Tarih, int Kb, int Urun, string? Ad = null);
 
 sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpClientFactory factory, DisErisimService disErisim, ILogger<UpdateService> log)
 {
@@ -34,6 +34,44 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
     string Index => U["Index"] is { Length: > 0 } i && Regex.IsMatch(i, @"^[\w\-\*]+$") ? i : "wineventlog";
     public List<string> VarsayilanCve => U.GetSection("VarsayilanCve").Get<string[]>() is { Length: > 0 } v ? v.ToList()
         : ["CVE-2026-142748", "CVE-2026-145705", "CVE-2026-105519"];
+
+    // CVE'nin okunur adı: Update:CveAdlari { "CVE-…": "ad" } (bilinen üçü varsayılan), yoksa katalogdan "etki · ürün ailesi"
+    Dictionary<string, string> CveAdlari
+    {
+        get
+        {
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["CVE-2026-142748"] = "NemesIIS · .NET Framework uzaktan kod çalıştırma (IIS)",
+                ["CVE-2026-145705"] = "iis2bleed · HTTP.sys (Windows) bellek sızıntısı",
+                ["CVE-2026-105519"] = "IIS Forms kimlik doğrulama atlatma (istismar ediliyor, CISA KEV)",
+            };
+            foreach (var c in U.GetSection("CveAdlari").GetChildren()) if (!string.IsNullOrWhiteSpace(c.Value)) d[c.Key] = c.Value!;
+            return d;
+        }
+    }
+    static readonly Dictionary<string, string> _etkiTr = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Remote Code Execution"] = "uzaktan kod çalıştırma", ["Elevation of Privilege"] = "yetki yükseltme", ["Security Feature Bypass"] = "güvenlik özelliği atlatma",
+        ["Information Disclosure"] = "bilgi ifşası", ["Denial of Service"] = "hizmet engelleme", ["Spoofing"] = "sahtecilik", ["Tampering"] = "kurcalama",
+    };
+    internal static string EtkiTr(string? e) => e == null ? "" : _etkiTr.GetValueOrDefault(e.Trim()) ?? e.Trim();
+    // "Microsoft .NET Framework 4.8.1 on Windows Server 2022" → "Microsoft .NET Framework"
+    internal static string Aile(string u)
+    {
+        var x = Regex.Replace(u, @"\s+(on|for|installed on)\s+.*$", "", RegexOptions.IgnoreCase);
+        x = Regex.Replace(x, @"\(.*?\)", "");
+        x = Regex.Replace(x, @"\s+(version\s+)?\d[\w\.]*(\s+.*)?$", "", RegexOptions.IgnoreCase);
+        return x.Trim();
+    }
+    string CveAd(string cve, IEnumerable<UpdKb> l)
+    {
+        if (CveAdlari.TryGetValue(cve, out var a)) return a;
+        var aileler = l.Select(x => x.Urun).OfType<string>().Select(Aile).Where(x => x.Length > 0)
+            .GroupBy(x => x, StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Count()).Select(g => g.Key).Take(2).ToList();
+        var etki = EtkiTr(l.Select(x => x.Etki).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)));
+        return string.Join(" · ", new[] { string.Join(" / ", aileler), etki }.Where(x => x.Length > 0));
+    }
 
     static readonly Regex _cveRx = new(@"CVE-\d{4}-\d{4,7}", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     internal static string? KbAd(string? s) => s != null && Regex.Match(s, @"(\d{6,8})") is { Success: true } m ? "KB" + m.Groups[1].Value : null;
@@ -84,7 +122,7 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
             .Where(g => string.IsNullOrWhiteSpace(q) || g.Key.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)
                 || g.Any(x => (x.Urun ?? "").Contains(q.Trim(), StringComparison.OrdinalIgnoreCase) || x.Kb.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)))
             .Select(g => new UpdCveSecenek(g.Key, g.Select(x => x.Onem).FirstOrDefault(x => x != null), g.Select(x => x.Etki).FirstOrDefault(x => x != null),
-                g.Select(x => x.Tarih).FirstOrDefault(x => x != null), g.Select(x => x.Kb).Distinct().Count(), g.Select(x => x.Urun).Distinct().Count()))
+                g.Select(x => x.Tarih).FirstOrDefault(x => x != null), g.Select(x => x.Kb).Distinct().Count(), g.Select(x => x.Urun).Distinct().Count(), CveAd(g.Key, g)))
             .OrderByDescending(x => x.Onem == "Critical").ThenBy(x => x.Cve).Take(300).ToList();
     }
 
@@ -115,9 +153,10 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
         var qHost = new LookupQuery("0.0.0.0", simdi.AddDays(-Math.Clamp(U.GetValue("HostGun", 1), 1, 30)), simdi);
         var tHost = SplunkService.ExportAsync($"| tstats count as olay max(_time) as son where index={idx} by host", qHost, cfg, factory.CreateClient("splunk"), ct, "Update: log gönderen sunucular", sure);
         var kbTerim = string.Join(" OR ", kbs.Select(x => x.Kb).Distinct(StringComparer.OrdinalIgnoreCase).Select(k => $"TERM({k})"));
+        const string kbRx = @"KB\d{6,8}"; // $""" içinde {6,8} yazılırsa C# biçim ifadesi sanıyor ("KB\d       6" oluyordu → hiç KB yakalanmıyordu)
         var tKb = kbTerim.Length == 0 ? Task.FromResult(new SplunkResult([], [], 0)) : SplunkService.ExportAsync($"""
             search index={idx} EventCode=19 ({kbTerim})
-            | rex field=_raw max_match=5 "(?<kb>KB\d{6,8})"
+            | rex field=_raw max_match=5 "(?<kb>{kbRx})"
             | mvexpand kb
             | stats max(_time) as t by host kb
             """, q, cfg, factory.CreateClient("splunk"), ct, "Update: kurulan güncellemeler", sure);
@@ -185,9 +224,9 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
             var l = kbs.Where(x => x.Cve == c).ToList();
             return new UpdCveOzet(c, l.Select(x => x.Onem).FirstOrDefault(x => x != null), l.Select(x => x.Etki).FirstOrDefault(x => x != null), l.Select(x => x.Tarih).FirstOrDefault(x => x != null),
                 l.Select(x => x.Kb).Distinct().ToList(), l.Select(x => x.Urun).OfType<string>().Distinct().ToList(),
-                sunucular.Count(s => s.Cveler.Any(x => x.Cve == c && x.Yamali)), sunucular.Count(s => s.Cveler.Any(x => x.Cve == c && !x.Yamali)));
+                sunucular.Count(s => s.Cveler.Any(x => x.Cve == c && x.Yamali)), sunucular.Count(s => s.Cveler.Any(x => x.Cve == c && !x.Yamali)), CveAd(c, l));
         }).ToList();
-        var rapor = new UpdRapor(DateTime.Now, g, secili, ozet, sunucular, kbs.OrderBy(x => x.Cve).ThenBy(x => x.Urun).ToList(), uyari, KbTablo, idx, disBilgi);
+        var rapor = new UpdRapor(DateTime.Now, g, secili, ozet, sunucular, kbs.OrderBy(x => x.Cve).ThenBy(x => x.Urun).ToList(), uyari, KbTablo, idx, disBilgi, ozet.Where(o => !string.IsNullOrEmpty(o.Ad)).ToDictionary(o => o.Cve, o => o.Ad!));
         _onbellek[anahtar] = (DateTime.UtcNow, rapor);
         log.LogInformation("Update raporu: {Cve} CVE, {Sunucu} sunucu, {Gun} gün", secili.Count, sunucular.Count, g);
         return rapor;
@@ -197,14 +236,14 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
     {
         static string T(DateTime? d) => d?.ToString("dd.MM.yyyy HH:mm") ?? "";
         var s1 = new List<object?[]> { new object?[] { "SUNUCU", "IP", "DOMAIN", "SEGMENT", "VLAN", "İNTERNETE AÇIK", "UYGULAMA (ERT)", "VARLIK MUHAFIZI", "İŞLETEN BİRİM", "DURUM" }
-            .Concat(r.Cveler.Select(c => (object?)c)).Concat(new object?[] { "SON KURULUM (SEÇİLİ KB)", "KURULU SEÇİLİ KB SAYISI", "KURULU KB'LER (SEÇİLİ CVE'LER)", "SON LOG", "ERT'DE" }).ToArray() };
+            .Concat(r.Cveler.Select(c => (object?)(r.Adlar?.GetValueOrDefault(c) is { } ad ? $"{c} ({ad})" : c))).Concat(new object?[] { "SON KURULUM (SEÇİLİ KB)", "KURULU SEÇİLİ KB SAYISI", "KURULU KB'LER (SEÇİLİ CVE'LER)", "SON LOG", "ERT'DE" }).ToArray() };
         foreach (var s in r.Sunucular)
             s1.Add(new object?[] { s.Host, string.Join(", ", s.Ipler), s.Domain, s.Segment, s.Vlan, s.DisAcik != null ? "evet · " + s.DisAcik : "", string.Join(" | ", s.Uygulamalar),
                     s.Muhafiz, s.IsletenBirim, s.Durum }
                 .Concat(r.Cveler.Select(c => s.Cveler.FirstOrDefault(x => x.Cve == c) is { } d ? (object?)(d.Yamali ? "yamalı · " + string.Join(", ", d.KuruluKb) + " · " + T(d.Tarih) : "KB görülmedi") : "—"))
                 .Concat(new object?[] { T(s.SonGuncelleme), s.GuncellemeSayisi, string.Join(", ", s.KuruluKblar), T(s.SonLog), s.ErtteYok ? "yok" : "var" }).ToArray());
-        var s2 = new List<object?[]> { new object?[] { "CVE", "ÖNEM", "ETKİ", "YAYIN", "KB'LER", "ÜRÜNLER", "YAMALI SUNUCU", "KB GÖRÜLMEYEN SUNUCU" } };
-        s2.AddRange(r.Ozet.Select(o => new object?[] { o.Cve, o.Onem, o.Etki, o.Tarih, string.Join(", ", o.Kblar), string.Join(" | ", o.Urunler), o.Yamali, o.Eksik }));
+        var s2 = new List<object?[]> { new object?[] { "CVE", "AD", "ÖNEM", "ETKİ", "YAYIN", "KB'LER", "ÜRÜNLER", "YAMALI SUNUCU", "KB GÖRÜLMEYEN SUNUCU" } };
+        s2.AddRange(r.Ozet.Select(o => new object?[] { o.Cve, o.Ad, o.Onem, o.Etki, o.Tarih, string.Join(", ", o.Kblar), string.Join(" | ", o.Urunler), o.Yamali, o.Eksik }));
         var s3 = new List<object?[]> { new object?[] { "CVE", "KB", "ÜRÜN", "PLATFORM", "ÖNEM", "ETKİ", "YAYIN", "BUILD" } };
         s3.AddRange(r.Kblar.Select(k => new object?[] { k.Cve, k.Kb, k.Urun, k.Platform, k.Onem, k.Etki, k.Tarih, k.Build }));
         var s4 = new List<object?[]> { new object?[] { "BİLGİ" },

@@ -127,9 +127,11 @@ async function getJson(u, o) {
   if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j;
 }
 function kaydet() { try { localStorage.setItem("df.updCve", JSON.stringify(st.cveler)); } catch {} }
+// CVE'nin okunur adı: rapordan, yoksa seçenek listesinden
+function cveAd(c) { return st.veri?.adlar?.[c] ?? st.secenek.find(x => x.cve === c)?.ad ?? ""; }
 function cveCiz() {
   $("#cveler").innerHTML = st.cveler.map(c => { const s = st.secenek.find(x => x.cve === c);
-    return `<span class="cve" title="${esc(s ? `${s.onem ?? ""} · ${s.etki ?? ""} · ${s.kb} KB, ${s.urun} ürün` : "")}">${esc(c)}<button type="button" data-sil="${esc(c)}" title="Kaldır">×</button></span>`; }).join("")
+    return `<span class="cve" title="${esc(s ? `${s.onem ?? ""} · ${s.etki ?? ""} · ${s.kb} KB, ${s.urun} ürün` : "")}">${esc(c)}${cveAd(c) ? ` <span class="sub">${esc(cveAd(c))}</span>` : ""}<button type="button" data-sil="${esc(c)}" title="Kaldır">×</button></span>`; }).join("")
     || `<span class="sub">CVE seçilmedi</span>`;
 }
 function cveEkle(v) {
@@ -143,7 +145,7 @@ $("#cveEkle").addEventListener("input", e => {
   if (/CVE-\d{4}-\d{4,7}$/i.test(v) && st.secenek.some(s => s.cve === v.toUpperCase())) { cveEkle(v); return; }
   clearTimeout(araZam); araZam = setTimeout(async () => {
     try { const j = await getJson("api/update/cveler?q=" + encodeURIComponent(v)); st.secenek = j.cveler;
-      $("#cveListe").innerHTML = j.cveler.map(c => `<option value="${esc(c.cve)}">${esc([c.onem, c.etki, c.kb + " KB"].filter(Boolean).join(" · "))}</option>`).join(""); } catch {}
+      $("#cveListe").innerHTML = j.cveler.map(c => `<option value="${esc(c.cve)}">${esc([c.ad, c.onem, c.kb + " KB"].filter(Boolean).join(" · "))}</option>`).join(""); } catch {}
   }, 250);
 });
 $("#cveEkle").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); cveEkle(e.target.value); } });
@@ -155,7 +157,7 @@ async function getir(yenile) {
   $("#run").className = "run"; $("#run").innerHTML = `<span><span class="spinner"></span> Splunk'tan seçili KB'lerin kurulum kayıtları ve envanter okunuyor…</span>`;
   $("#getir").disabled = $("#yenile").disabled = true;
   try {
-    st.veri = await getJson(`api/update?cve=${encodeURIComponent(st.cveler.join(","))}&gun=${$("#gun").value}${yenile ? "&yenile=true" : ""}`);
+    st.veri = await getJson(`api/update?cve=${encodeURIComponent(st.cveler.join(","))}&gun=${$("#gun").value}${yenile ? "&yenile=true" : ""}`); cveCiz();
     const v = st.veri;
     $("#run").innerHTML = `<span><b>${fmt(v.sunucular.length)}</b> sunucu · son ${v.gun} gün · KB tablosu <span class="mono">${esc(v.kbTablo)}</span> · Splunk index=<span class="mono">${esc(v.index)}</span> · ${tarih(v.tarih)}</span>`
       + (v.disAcikBilgi ? `<span class="sub">${esc(v.disAcikBilgi)}</span>` : "");
@@ -184,7 +186,7 @@ function ciz() {
     + kart("KB görülmedi", n("KB görülmedi"), "KB görülmedi", "seçili CVE'lerin hiçbir KB'si yok", "err")
     + kart("dis", S.filter(s => s.disAcik && EKSIK.includes(s.durum)).length, "internete açık + eksik", "öncelik", "err");
   $("#ozet").innerHTML = `<table><thead><tr><th>CVE</th><th>Önem · etki</th><th>KB'ler</th><th>Ürünler</th><th>Yamalı</th><th>KB görülmeyen</th></tr></thead><tbody>`
-    + v.ozet.map(o => `<tr class="vip" data-kart="cve:${esc(o.cve)}" title="Tıkla: bu CVE'nin KB'si görülmeyen sunucular"><td class="mono"><b>${esc(o.cve)}</b><div class="sub">${esc(o.tarih ?? "")}</div></td>
+    + v.ozet.map(o => `<tr class="vip" data-kart="cve:${esc(o.cve)}" title="Tıkla: bu CVE'nin KB'si görülmeyen sunucular"><td><b class="mono">${esc(o.cve)}</b>${o.ad ? `<div><b>${esc(o.ad)}</b></div>` : ""}<div class="sub">${esc(o.tarih ?? "")}</div></td>
       <td>${o.onem ? `<span class="r ${o.onem === "Critical" ? "err" : "warn"}">${esc(o.onem)}</span>` : ""} <span class="sub">${esc(o.etki ?? "")}</span></td>
       <td class="kb">${esc(o.kblar.join(", ")) || '<span class="err">KB tablosunda yok</span>'}</td><td class="sub">${esc(o.urunler.slice(0, 6).join(" | "))}${o.urunler.length > 6 ? ` +${o.urunler.length - 6}` : ""}</td>
       <td><span class="r ok">${fmt(o.yamali)}</span></td><td><span class="r err">${fmt(o.eksik)}</span></td></tr>`).join("") + `</tbody></table>`;
@@ -192,7 +194,7 @@ function ciz() {
   const l = suz();
   $("#say").textContent = `${fmt(l.length)} / ${fmt(S.length)} sunucu`;
   $("#thead").innerHTML = `<tr><th>Sunucu</th><th>IP</th><th>Domain · segment</th><th>İnternete açık</th><th>Uygulama (ERT)</th><th>Varlık muhafızı</th><th>Durum</th>`
-    + v.cveler.map(c => `<th class="mono">${esc(c)}</th>`).join("") + `<th>Son kurulum</th></tr>`;
+    + v.cveler.map(c => `<th title="${esc(cveAd(c))}"><span class="mono">${esc(c)}</span>${cveAd(c) ? `<div class="sub" style="font-weight:400;max-width:180px;white-space:normal">${esc(cveAd(c))}</div>` : ""}</th>`).join("") + `<th>Son kurulum</th></tr>`;
   $("#body").innerHTML = l.slice(0, 2000).map(s => { const ac = st.acik.has(s.host);
     return `<tr class="vip ${ac ? "acik" : ""}" data-h="${esc(s.host)}"><td><b>${esc(s.host)}</b>${s.ertteYok ? ` <span class="r" title="Splunk'taki sunucu adı ERT UNIXNAME'de bulunamadı">ERT'de yok</span>` : ""}</td>
       <td class="mono">${esc(s.ipler.join(", ")) || '<span class="sub">—</span>'}</td>
@@ -224,7 +226,7 @@ $("#body").addEventListener("click", e => { const tr = e.target.closest("tr.vip"
   }
   if (me?.yetki && !me.yetki.disari) $("#excel").disabled = true;
   try { const j = await getJson("api/update/cveler"); st.varsayilan = j.varsayilan; st.secenek = j.cveler;
-    $("#cveListe").innerHTML = j.cveler.map(c => `<option value="${esc(c.cve)}">${esc([c.onem, c.etki, c.kb + " KB"].filter(Boolean).join(" · "))}</option>`).join(""); }
+    $("#cveListe").innerHTML = j.cveler.map(c => `<option value="${esc(c.cve)}">${esc([c.ad, c.onem, c.kb + " KB"].filter(Boolean).join(" · "))}</option>`).join(""); }
   catch (e) { $("#uyari").innerHTML = `<div class="uyari">⚠ KB ↔ CVE listesi okunamadı: ${esc(e.message)}</div>`;
     try { const r = await fetch("api/update/cveler").then(r => r.json()); st.varsayilan = r.varsayilan ?? []; } catch {} }
   let k = null; try { k = JSON.parse(localStorage.getItem("df.updCve") || "null"); } catch {}
