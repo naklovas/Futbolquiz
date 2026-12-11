@@ -187,8 +187,8 @@ function ciz() {
     + kart("dis", S.filter(s => s.disAcik && EKSIK.includes(s.durum)).length, "internete açık + eksik", "öncelik", "err");
   $("#ozet").innerHTML = `<table><thead><tr><th>CVE</th><th>Önem · etki</th><th>KB'ler</th><th>Ürünler</th><th>Yamalı</th><th>KB görülmeyen</th></tr></thead><tbody>`
     + v.ozet.map(o => `<tr class="vip" data-kart="cve:${esc(o.cve)}" title="Tıkla: bu CVE'nin KB'si görülmeyen sunucular"><td><b class="mono">${esc(o.cve)}</b>${o.ad ? `<div><b>${esc(o.ad)}</b></div>` : ""}<div class="sub">${esc(o.tarih ?? "")}</div></td>
-      <td>${o.onem ? `<span class="r ${o.onem === "Critical" ? "err" : "warn"}">${esc(o.onem)}</span>` : ""} <span class="sub">${esc(o.etki ?? "")}</span></td>
-      <td class="kb">${esc(o.kblar.join(", ")) || '<span class="err">KB tablosunda yok</span>'}</td><td class="sub">${esc(o.urunler.slice(0, 6).join(" | "))}${o.urunler.length > 6 ? ` +${o.urunler.length - 6}` : ""}</td>
+      <td>${o.onem ? `<span class="r ${o.onem === "Critical" ? "err" : "warn"}">${esc(o.onem)}</span>` : ""} <span class="sub">${esc(o.etki ?? "")}${o.skor ? " · CVSS " + esc(o.skor) : ""}</span></td>
+      <td class="kb">${esc(o.kblar.join(", ")) || '<span class="err">KB tablosunda yok</span>'}${o.kapsayan?.length ? `<div class="sub" title="Bu KB'lerin yerini alan daha yeni güncellemeler — kurulu olan sunucu da yamalı sayılır">↑ yerine geçen: ${esc(o.kapsayan.join(", "))}</div>` : ""}</td><td class="sub">${esc(o.urunler.slice(0, 6).join(" | "))}${o.urunler.length > 6 ? ` +${o.urunler.length - 6}` : ""}</td>
       <td><span class="r ok">${fmt(o.yamali)}</span></td><td><span class="r err">${fmt(o.eksik)}</span></td></tr>`).join("") + `</tbody></table>`;
   $("#uyari").innerHTML = v.uyarilar.map(u => `<div class="uyari">⚠ ${esc(u)}</div>`).join("");
   const l = suz();
@@ -203,10 +203,10 @@ function ciz() {
       <td class="sub">${esc(s.uygulamalar.join(" | "))}</td><td class="sub">${esc(s.muhafiz ?? "")}${s.isletenBirim ? `<div>${esc(s.isletenBirim)}</div>` : ""}</td>
       <td>${durumR(s.durum)}</td>`
       + v.cveler.map(c => { const d = s.cveler.find(x => x.cve === c);
-          return `<td class="c">${!d ? '<span class="sub">—</span>' : d.yamali ? `<span class="r ok" title="${esc(d.kuruluKb.join(", ") + " · " + tarih(d.tarih))}">✓ ${esc(d.kuruluKb[0])}</span>` : '<span class="r err">KB yok</span>'}</td>`; }).join("")
+          return `<td class="c">${!d ? '<span class="sub">—</span>' : d.yamali ? `<span class="r ok" title="${esc((d.dolayli ? "Yerine geçen (daha yeni) KB kurulu — bu CVE'yi de kapatır · " : "") + d.kuruluKb.join(", ") + " · " + tarih(d.tarih))}">✓ ${esc(d.kuruluKb[0])}${d.dolayli ? " kapsıyor" : ""}</span>${d.dolayli ? `<div class="sub">doğrudan KB'si kurulu değil</div>` : ""}` : '<span class="r err">KB yok</span>'}</td>`; }).join("")
       + `<td class="sub">${tarih(s.sonGuncelleme)}<div>${fmt(s.guncellemeSayisi)} KB</div></td></tr>`
       + (ac ? `<tr class="detay"><td colspan="${8 + v.cveler.length}"><b>Kurulu KB'ler (seçili CVE'ler):</b> <span class="kb">${esc(s.kuruluKblar.join(", ")) || "yok"}</span>
-          <div class="sub">Son log: ${tarih(s.sonLog)} · Bir CVE'nin KB'lerinden biri kuruluysa "yamalı" sayılır. "KB yok" kesin yamasız demek değil: daha yeni bir kümülatif güncelleme kurulmuş ya da CVE bu sunucunun ürününe uygulanmıyor olabilir.</div></td></tr>` : ""); }).join("")
+          <div class="sub">Son log: ${tarih(s.sonLog)} · Bir CVE'nin KB'lerinden biri ya da onların yerini alan daha yeni bir KB (Supercedence; "KBxxxx kapsıyor" yazar) kuruluysa "yamalı" sayılır. "KB yok" kesin yamasız demek değil: CVE bu sunucunun ürününe uygulanmıyor olabilir ya da kurulum Splunk'a loglanmamış olabilir.</div></td></tr>` : ""); }).join("")
     || `<tr><td colspan="${8 + v.cveler.length}" class="sub">Gösterilecek sunucu yok.</td></tr>`;
 }
 $("#getir").addEventListener("click", () => getir(false));

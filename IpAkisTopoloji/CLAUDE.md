@@ -1801,3 +1801,9 @@ HATA DÜZELTİLDİ (canlı: 7.483 sunucunun hepsi "KB görülmedi"): SPL `$"""` 
 CVE ADLARI (kullanıcı: "CVE'lerin ismi de yazsın, koddan bir şey anlaşılmıyor"): `Update:CveAdlari` {CVE: ad} (üç bilinen varsayılan: NemesIIS, iis2bleed, IIS Forms atlatma),
 yoksa katalogdan "ürün ailesi · etki" (`Aile`: sürüm / "on …" atılır, `EtkiTr` Türkçe). `UpdCveOzet.Ad`, `UpdCveSecenek.Ad`, `UpdRapor.Adlar`; sayfada çiplerde, CVE özetinde,
 tablo başlıklarında ve aramada; Excel CVE özeti AD kolonu, Sunucular başlığı "CVE (ad)".
+SUPERCEDENCE (kullanıcı tüm kolonlarla yeni tablo yükledi: doku.dbo.[CVE-KKB] — Release_date, Product_Family, Product, Platform, Impact, Max_Severity, Article, Article_Link,
+Supercedence, Download, Download_Link, Build_Number, Details, Details_Link, Base_Score, Temporal_Score, Vector_String, Assigning_CNA, CWE): `Update:KbTablosu` varsayılanı artık
+dbo.[CVE-KKB]. `UpdKb.Yerine` (Supercedence'taki 6–8 haneli sayılar → KB), `Aile` (Product_Family), `Skor` (Base_Score). Rapor: eski KB → yeni KB haritası tüm katalogdan,
+CVE'nin KB'lerinden zincirleme yerine geçenler (`cveKapsayan`, en çok 500) Splunk TERM listesine de girer; doğrudan KB yoksa kapsayan kuruluysa `UpdCveDurum.Dolayli`=true, yamalı.
+Kullanıcı: "doğrudan KB kurulu değilse 'XXXX KB'si kapsıyor' yazsın" → hücrede "✓ KB5143580 kapsıyor · doğrudan KB'si kurulu değil", Excel'de aynı metin; CVE özetinde
+"↑ yerine geçen: …" ve CVSS; Excel CVE özeti CVSS + YERİNE GEÇEN KB'LER, CVE → KB sayfasında SUPERCEDENCE. Kapsama yalnız tablodaki aylar kadar (sonraki ayın KB'si için tablo güncellenmeli).
