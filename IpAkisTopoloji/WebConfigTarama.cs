@@ -219,7 +219,7 @@ sealed partial class UcmdbService
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException) { lock (j) j.Mesajlar.Add("İnternete açıklık okunamadı: " + ex.Message); }
                 var (liste, ozet) = WcKapsam(req, env, dmz, dmzAd, j);
-                foreach (var ip in liste.Select(x => x.Ip).Concat(liste.SelectMany(x => x.B.Ipler)).OfType<string>().Distinct())
+                foreach (var ip in liste.Select(x => x.Ip).Concat(liste.SelectMany(x => x.B.Ipler ?? [])).OfType<string>().Distinct())
                     if (env.FindSegment(ip)?.Domain is { Length: > 0 } dm) j.Domain[ip] = dm;
                 j.Kapsam = ozet; j.Toplam = liste.Count;
                 if (j.BelgesizIpler.Count > 0) lock (j) j.Mesajlar.Add($"{j.BelgesizIpler.Count} IP için UCMDB'de hiç config bulunamadı (Belgeler sekmesinin altında liste).");
