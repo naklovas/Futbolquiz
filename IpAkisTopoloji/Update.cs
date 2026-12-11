@@ -18,9 +18,9 @@ using Microsoft.Data.SqlClient;
 
 record UpdKb(string Cve, string Kb, string? Urun, string? Platform, string? Onem, string? Etki, string? Tarih, string? Build, List<string>? Yerine = null, string? Aile = null, string? Skor = null);
 record UpdCveOzet(string Cve, string? Onem, string? Etki, string? Tarih, List<string> Kblar, List<string> Urunler, int Yamali, int Eksik, string? Ad = null, List<string>? Kapsayan = null, string? Skor = null);
-record UpdCveDurum(string Cve, bool Yamali, List<string> KuruluKb, DateTime? Tarih, bool Dolayli = false, string? Kapsam = null, bool Kosullu = false, string? KapsadigiUrun = null);
+record UpdCveDurum(string Cve, bool Yamali, List<string> KuruluKb, DateTime? Tarih, bool Dolayli = false, string? Kapsam = null, bool Kosullu = false, string? KapsadigiUrun = null, bool Gecersiz = false);
 record UpdSunucu(string Host, List<string> Ipler, string? Segment, string? Domain, string? Vlan, List<string> Uygulamalar, string? Muhafiz, string? IsletenBirim,
-    string? DisAcik, DateTime? SonLog, DateTime? SonGuncelleme, int GuncellemeSayisi, List<string> KuruluKblar, List<UpdCveDurum> Cveler, string Durum, bool ErtteYok);
+    string? DisAcik, DateTime? SonLog, DateTime? SonGuncelleme, int GuncellemeSayisi, List<string> KuruluKblar, List<UpdCveDurum> Cveler, string Durum, bool ErtteYok, string? Os = null, string? OsKaynak = null);
 record UpdRapor(DateTime Tarih, int Gun, List<string> Cveler, List<UpdCveOzet> Ozet, List<UpdSunucu> Sunucular, List<UpdKb> Kblar, List<string> Uyarilar,
     string KbTablo, string Index, string? DisAcikBilgi, Dictionary<string, string>? Adlar = null);
 record UpdCveSecenek(string Cve, string? Onem, string? Etki, string? Tarih, int Kb, int Urun, string? Ad = null);
@@ -71,6 +71,56 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
             .GroupBy(x => x, StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Count()).Select(g => g.Key).Take(2).ToList();
         var etki = EtkiTr(l.Select(x => x.Etki).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)));
         return string.Join(" · ", new[] { string.Join(" / ", aileler), etki }.Where(x => x.Length > 0));
+    }
+
+    // ---- işletim sistemi: MSY dbo.Envanter.Os + ÇSY (RVTools) OS kolonu — İşlev haritası / fiziksel envanterle aynı tablolar (Islev:Tablolar:Msy / Csy), 30 dk önbellek ----
+    (Dictionary<string, (string Os, string Kaynak)> Ad, Dictionary<string, (string Os, string Kaynak)> Ip, string? Uyari)? _os; DateTime _osZaman;
+    async Task<(Dictionary<string, (string Os, string Kaynak)> Ad, Dictionary<string, (string Os, string Kaynak)> Ip, string? Uyari)> OsHaritaAsync(CancellationToken ct)
+    {
+        if (_os is { } o && DateTime.UtcNow - _osZaman < TimeSpan.FromMinutes(30)) return o;
+        var ad = new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase); var ip = new Dictionary<string, (string, string)>(); var uy = new List<string>();
+        string T(string k, string d) => cfg[$"Islev:Tablolar:{k}"] is { } t && Regex.IsMatch(t, @"^[\w\.\[\]\-]+$") ? t : d;
+        try
+        {
+            await using var conn = new SqlConnection(cfg.GetConnectionString("Envanter"));
+            await conn.OpenAsync(ct);
+            foreach (var (kaynak, tablo, ipK, adK) in new[] { ("MSY", T("Msy", "dbo.Envanter"), new[] { "Ip" }, new[] { "Vm", "DnsName" }),
+                ("ÇSY", T("Csy", "dbo.CsyEnvanter"), new[] { "Primary_IP_Address" }, new[] { "VM", "DNS_Name" }) })
+                try
+                {
+                    await using var cmd = new SqlCommand($"SELECT * FROM {tablo} WITH (NOLOCK)", conn) { CommandTimeout = 120 };
+                    await using var rd = await cmd.ExecuteReaderAsync(ct);
+                    var k = Enumerable.Range(0, rd.FieldCount).ToDictionary(i => rd.GetName(i), i => i, StringComparer.OrdinalIgnoreCase);
+                    // OS kolonu: Update:OsKolonu, yoksa Os / Guest_OS / "OS according to the VMware Tools" / "OS according to the configuration file" …
+                    var osK = (U["OsKolonu"] is { Length: > 0 } ok ? new[] { ok } : [])
+                        .Concat(new[] { "Os", "OsName", "Guest_OS", "GuestOS", "OS_according_to_the_VMware_Tools", "OS according to the VMware Tools",
+                            "OS_according_to_the_configuration_file", "OS according to the configuration file" })
+                        .Concat(k.Keys.Where(x => x.StartsWith("OS", StringComparison.OrdinalIgnoreCase))).Where(k.ContainsKey).ToList();
+                    if (osK.Count == 0) { uy.Add($"{kaynak}: OS kolonu yok"); continue; }
+                    string? S(string a) => k.TryGetValue(a, out int i) && !rd.IsDBNull(i) ? Convert.ToString(rd.GetValue(i))?.Trim() is { Length: > 0 } v ? v : null : null;
+                    while (await rd.ReadAsync(ct))
+                    {
+                        if (osK.Select(S).FirstOrDefault(x => x != null) is not { } os) continue;
+                        foreach (var a in adK.Select(S).OfType<string>().Select(KisaAd).Where(a => a.Length > 0)) ad.TryAdd(a, (os, kaynak));
+                        foreach (var a in ipK.Select(S).OfType<string>().SelectMany(x => x.Split(new[] { ',', ';', ' ', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries)))
+                            if (LookupQuery.TryParseIpv4(a, out _)) ip.TryAdd(a, (os, kaynak));
+                    }
+                }
+                catch (SqlException ex) { uy.Add($"{kaynak} ({tablo}): {ex.Message}"); }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { uy.Add(ex.Message); }
+        _os = (ad, ip, uy.Count > 0 ? "İşletim sistemi bilgisi: " + string.Join("; ", uy) : null); _osZaman = DateTime.UtcNow;
+        return _os.Value;
+    }
+    // "Microsoft Windows Server 2016 (64-bit)" / "Windows Server 2016 (Server Core installation)" → "ws2016"; "… 2012 R2" → "ws2012r2"; Windows 10 / 11 → w10 / w11; Linux → linux; tanınmazsa null
+    internal static string? OsAnahtar(string? s)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return null;
+        var l = s.ToLowerInvariant();
+        if (Regex.Match(l, @"server[^0-9]{0,12}(20\d\d)(\s*r2)?") is { Success: true } m) return "ws" + m.Groups[1].Value + (m.Groups[2].Success ? "r2" : "");
+        if (Regex.Match(l, @"windows\s*(10|11)\b") is { Success: true } w) return "w" + w.Groups[1].Value;
+        if (Regex.IsMatch(l, @"linux|red ?hat|rhel|centos|ubuntu|suse|oracle linux|debian")) return "linux";
+        return null;
     }
 
     static readonly Regex _cveRx = new(@"CVE-\d{4}-\d{4,7}", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -179,6 +229,11 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
             | stats max(_time) as t by host kb
             """, q, cfg, factory.CreateClient("splunk"), ct, "Update: kurulan güncellemeler", sure);
         var env = await envanter.GetAsync(false, ct);
+        var osH = await OsHaritaAsync(ct);
+        if (osH.Uyari != null) uyari.Add(osH.Uyari);
+        // CVE başına KB ürünlerinin OS anahtarları; OS dışı ürün (.NET, Office…) varsa OS'a göre "geçerli değil" denmez
+        var cveOs = kbs.GroupBy(x => x.Cve).ToDictionary(g => g.Key, g => (Os: g.Select(x => OsAnahtar(x.Urun)).OfType<string>().ToHashSet(), Disi: g.Any(x => OsAnahtar(x.Urun) == null)));
+        var kbOs = katalog.GroupBy(x => x.Kb, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Select(x => OsAnahtar(x.Urun)).ToList(), StringComparer.OrdinalIgnoreCase);
         Dictionary<string, string> dis = new(); string? disBilgi = null;
         try
         {
@@ -221,11 +276,19 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
             var apps = ipler.SelectMany(env.AppsOnIp).ToList();
             var seg = ipler.Select(env.FindSegment).FirstOrDefault(s => s != null);
             var kur = kurulu.GetValueOrDefault(k) ?? new(StringComparer.OrdinalIgnoreCase);
+            (string Os, string Kaynak)? osB = osH.Ad.TryGetValue(k, out var oa) ? oa : ipler.Select(i => osH.Ip.TryGetValue(i, out var oi) ? oi : ((string, string)?)null).FirstOrDefault(x => x != null);
+            var osA = OsAnahtar(osB?.Os);
             var cd = secili.Where(cveKb.ContainsKey).Select(c =>
             {
                 var es = kur.Where(x => cveKb[c].Contains(x.Key)).OrderByDescending(x => x.Value).ToList();
                 if (es.Count > 0) return new UpdCveDurum(c, true, es.Select(x => x.Key).ToList(), es.Select(x => x.Value).FirstOrDefault());
-                var ky = kur.Where(x => cveKapsayan[c].ContainsKey(x.Key)).OrderByDescending(x => x.Value).ToList();
+                // OS biliniyor, CVE'nin yalnız işletim sistemi KB'leri var ve hiçbiri bu OS için değil → bu sunucuya uygulanmaz
+                if (osA != null && cveOs.TryGetValue(c, out var co) && !co.Disi && co.Os.Count > 0 && !co.Os.Contains(osA))
+                    return new UpdCveDurum(c, false, [], null, Gecersiz: true, Kapsam: $"Bu CVE'nin KB'leri {string.Join(", ", co.Os)} için; sunucu {osB?.Os}");
+                // kapsayan KB başka bir OS'un güncellemesiyse sayılmaz
+                var ky = kur.Where(x => cveKapsayan[c].ContainsKey(x.Key)
+                        && (osA == null || kbOs.GetValueOrDefault(x.Key) is not { } ko || ko.Contains(null) || ko.Contains(osA)))
+                    .OrderByDescending(x => x.Value).ToList();
                 if (ky.Count == 0) return new UpdCveDurum(c, false, [], null);
                 var yeni = ky[0].Key; var kok = cveKapsayan[c][yeni];
                 var kokUrun = kbs.Where(x => x.Cve == c && x.Kb.Equals(kok, StringComparison.OrdinalIgnoreCase)).Select(x => x.Urun).OfType<string>().Distinct().ToList();
@@ -234,15 +297,16 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
                 string kapsam = $"{yeni} ({string.Join(", ", yeniUrun.Take(2))}) → {kok} yerine geçiyor; {kok}'nin ürünü: {string.Join(", ", kokUrun.Take(2))}";
                 return new UpdCveDurum(c, true, ky.Select(x => x.Key).ToList(), ky[0].Value, true, kapsam, kosullu, string.Join(" | ", kokUrun.Take(2)));
             }).ToList();
-            string durum = cd.Count == 0 ? "bilinmiyor" : cd.All(x => x.Yamali) ? "yamalı" : cd.Any(x => x.Yamali) ? "kısmen" : "KB görülmedi";
+            var gecerli = cd.Where(x => !x.Gecersiz).ToList();
+            string durum = cd.Count == 0 ? "bilinmiyor" : gecerli.Count == 0 ? "bu OS'a uygulanmaz" : gecerli.All(x => x.Yamali) ? "yamalı" : gecerli.Any(x => x.Yamali) ? "kısmen" : "KB görülmedi";
             sunucular.Add(new UpdSunucu(ad, ipler, seg?.Label, seg?.Domain, seg?.Vlan,
                 apps.Select(a => a.AppName).OfType<string>().Where(a => a.Length > 0 && !env.IsSystemApp(a)).Distinct().Take(6).ToList(),
                 apps.Select(a => a.VarlikMuhafizi).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)),
                 apps.Select(a => a.SunucuIsletenBirim).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)),
                 ipler.Select(i => dis.GetValueOrDefault(i)).FirstOrDefault(x => x != null),
-                sonLog, kur.Values.Max(), kur.Count, kur.OrderByDescending(x => x.Value).Select(x => x.Key).Take(30).ToList(), cd, durum, ipler.Count == 0));
+                sonLog, kur.Values.Max(), kur.Count, kur.OrderByDescending(x => x.Value).Select(x => x.Key).Take(30).ToList(), cd, durum, ipler.Count == 0, osB?.Os, osB?.Kaynak));
         }
-        string[] sira = ["KB görülmedi", "kısmen", "bilinmiyor", "yamalı"];
+        string[] sira = ["KB görülmedi", "kısmen", "bilinmiyor", "yamalı", "bu OS'a uygulanmaz"];
         sunucular = [.. sunucular.OrderBy(s => s.DisAcik == null ? 1 : 0).ThenBy(s => Array.IndexOf(sira, s.Durum)).ThenBy(s => s.Host, StringComparer.OrdinalIgnoreCase)];
 
         var ozet = secili.Select(c =>
@@ -250,7 +314,7 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
             var l = kbs.Where(x => x.Cve == c).ToList();
             return new UpdCveOzet(c, l.Select(x => x.Onem).FirstOrDefault(x => x != null), l.Select(x => x.Etki).FirstOrDefault(x => x != null), l.Select(x => x.Tarih).FirstOrDefault(x => x != null),
                 l.Select(x => x.Kb).Distinct().ToList(), l.Select(x => x.Urun).OfType<string>().Distinct().ToList(),
-                sunucular.Count(s => s.Cveler.Any(x => x.Cve == c && x.Yamali)), sunucular.Count(s => s.Cveler.Any(x => x.Cve == c && !x.Yamali)), CveAd(c, l),
+                sunucular.Count(s => s.Cveler.Any(x => x.Cve == c && x.Yamali)), sunucular.Count(s => s.Cveler.Any(x => x.Cve == c && !x.Yamali && !x.Gecersiz)), CveAd(c, l),
                 cveKapsayan.GetValueOrDefault(c)?.Keys.OrderBy(x => x).ToList() ?? [], l.Select(x => x.Skor).Where(x => !string.IsNullOrEmpty(x)).Max());
         }).ToList();
         var rapor = new UpdRapor(DateTime.Now, g, secili, ozet, sunucular, kbs.OrderBy(x => x.Cve).ThenBy(x => x.Urun).ToList(), uyari, KbTablo, idx, disBilgi, ozet.Where(o => !string.IsNullOrEmpty(o.Ad)).ToDictionary(o => o.Cve, o => o.Ad!));
@@ -262,12 +326,12 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
     public static byte[] Excel(UpdRapor r)
     {
         static string T(DateTime? d) => d?.ToString("dd.MM.yyyy HH:mm") ?? "";
-        var s1 = new List<object?[]> { new object?[] { "SUNUCU", "IP", "DOMAIN", "SEGMENT", "VLAN", "İNTERNETE AÇIK", "UYGULAMA (ERT)", "VARLIK MUHAFIZI", "İŞLETEN BİRİM", "DURUM" }
+        var s1 = new List<object?[]> { new object?[] { "SUNUCU", "IP", "DOMAIN", "SEGMENT", "VLAN", "İNTERNETE AÇIK", "UYGULAMA (ERT)", "VARLIK MUHAFIZI", "İŞLETEN BİRİM", "İŞLETİM SİSTEMİ", "DURUM" }
             .Concat(r.Cveler.Select(c => (object?)(r.Adlar?.GetValueOrDefault(c) is { } ad ? $"{c} ({ad})" : c))).Concat(new object?[] { "SON KURULUM (SEÇİLİ KB)", "KURULU SEÇİLİ KB SAYISI", "KURULU KB'LER (SEÇİLİ CVE'LER)", "SON LOG", "ERT'DE" }).ToArray() };
         foreach (var s in r.Sunucular)
             s1.Add(new object?[] { s.Host, string.Join(", ", s.Ipler), s.Domain, s.Segment, s.Vlan, s.DisAcik != null ? "evet · " + s.DisAcik : "", string.Join(" | ", s.Uygulamalar),
-                    s.Muhafiz, s.IsletenBirim, s.Durum }
-                .Concat(r.Cveler.Select(c => s.Cveler.FirstOrDefault(x => x.Cve == c) is { } d ? (object?)(d.Yamali ? (d.Dolayli ? (d.Kosullu ? $"KOŞULLU yamalı · {d.KuruluKb[0]} kapsıyor — yalnız {d.KapsadigiUrun} için (sunucuda başka sürüm, ör. .NET 4.8 varsa ayrı güncelleme gerekir)" : $"yamalı · {string.Join(", ", d.KuruluKb)} kapsıyor (doğrudan KB'si kurulu değil)") : "yamalı · " + string.Join(", ", d.KuruluKb)) + " · " + T(d.Tarih) : "KB görülmedi") : "—"))
+                    s.Muhafiz, s.IsletenBirim, s.Os, s.Durum }
+                .Concat(r.Cveler.Select(c => s.Cveler.FirstOrDefault(x => x.Cve == c) is { } d ? (object?)(d.Yamali ? (d.Dolayli ? (d.Kosullu ? $"KOŞULLU yamalı · {d.KuruluKb[0]} kapsıyor — yalnız {d.KapsadigiUrun} için (sunucuda başka sürüm, ör. .NET 4.8 varsa ayrı güncelleme gerekir)" : $"yamalı · {string.Join(", ", d.KuruluKb)} kapsıyor (doğrudan KB'si kurulu değil)") : "yamalı · " + string.Join(", ", d.KuruluKb)) + " · " + T(d.Tarih) : d.Gecersiz ? "bu OS'a uygulanmaz" : "KB görülmedi") : "—"))
                 .Concat(new object?[] { T(s.SonGuncelleme), s.GuncellemeSayisi, string.Join(", ", s.KuruluKblar), T(s.SonLog), s.ErtteYok ? "yok" : "var" }).ToArray());
         var s2 = new List<object?[]> { new object?[] { "CVE", "AD", "ÖNEM", "CVSS", "ETKİ", "YAYIN", "KB'LER", "YERİNE GEÇEN (KAPSAYAN) KB'LER", "ÜRÜNLER", "YAMALI SUNUCU", "KB GÖRÜLMEYEN SUNUCU" } };
         s2.AddRange(r.Ozet.Select(o => new object?[] { o.Cve, o.Ad, o.Onem, o.Skor, o.Etki, o.Tarih, string.Join(", ", o.Kblar), string.Join(", ", o.Kapsayan ?? []), string.Join(" | ", o.Urunler), o.Yamali, o.Eksik }));

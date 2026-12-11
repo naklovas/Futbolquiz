@@ -1812,3 +1812,9 @@ KB'si — Server 2016'da yerleşik .NET'in düzeltmesi Windows güncellemesinde;
 aldığı CVE KB'si); kapsayan KB'nin ürün ailesi (`Aile`) kökün ürün ailesiyle hiç kesişmiyorsa `UpdCveDurum.Kosullu`=true, `Kapsam` (açıklama), `KapsadigiUrun`. Sayfada turuncu
 "⚠ KBx kapsıyor (koşullu) · yalnız <ürün> için", CVE özetinde "Koşullu" kolonu (tıkla → o sunucular), Durum süzgecinde "koşullu kapsama"; Excel "KOŞULLU yamalı · … yalnız … için".
 Sunucu durumu yine yamalı sayılır (kartlar değişmedi).
+İŞLETİM SİSTEMİ (kullanıcı: "sunucu OS bilgisi var bizde, bir yerden almıyor muyduk" → "MSY ÇSY bilgisi de koyalım"): `OsHaritaAsync` (30 dk önbellek) MSY dbo.Envanter + ÇSY
+dbo.CsyEnvanter (Islev:Tablolar:Msy / Csy) SELECT *, OS kolonu `Update:OsKolonu` ya da Os / OsName / Guest_OS / OS_according_to_the_VMware_Tools / …_configuration_file / OS ile
+başlayan ilk kolon; eşleşme önce Splunk host kısa adı ↔ Vm / DnsName / VM / DNS_Name kısa adı, sonra ERT IP'leri. `UpdSunucu.Os` + `OsKaynak` (MSY | ÇSY). `OsAnahtar`: ws2016 /
+ws2012r2 / ws2022 / w10 / w11 / linux. Uygulanabilirlik: OS biliniyor, CVE'nin yalnız OS ürünlü KB'leri var (.NET gibi OS dışı ürün yok) ve hiçbiri bu OS için değilse
+`UpdCveDurum.Gecersiz` → hücre "— bu OS'ta yok", eksik sayılmaz; tüm seçili CVE'ler geçersizse durum "bu OS'a uygulanmaz". Kapsayan KB başka OS'un güncellemesiyse sayılmaz.
+Sayfada "İşletim sistemi" kolonu (kısaltılmış ad + MSY / ÇSY rozeti), aramada, Durum süzgecinde; Excel Sunucular İŞLETİM SİSTEMİ. .NET sürümü (4.8 mi) yine bilinmiyor.

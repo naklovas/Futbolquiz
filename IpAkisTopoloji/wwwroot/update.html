@@ -104,7 +104,7 @@
   <section class="panel" style="display:grid;gap:10px">
     <div class="tools">
       <input type="search" id="q" placeholder="ara: sunucu, IP, uygulama, varlık muhafızı, domain, KB…" style="min-width:320px">
-      <select id="durumF"><option value="">Durum: hepsi</option><option value="eksik">yamasız / eksik (KB görülmedi, kısmen)</option><option value="KB görülmedi">KB görülmedi</option><option value="kısmen">kısmen</option><option value="yamalı">yamalı</option><option value="kosullu">koşullu kapsama (⚠ doğrulanmalı)</option></select>
+      <select id="durumF"><option value="">Durum: hepsi</option><option value="eksik">yamasız / eksik (KB görülmedi, kısmen)</option><option value="KB görülmedi">KB görülmedi</option><option value="kısmen">kısmen</option><option value="yamalı">yamalı</option><option value="bu OS'a uygulanmaz">bu OS'a uygulanmaz</option><option value="kosullu">koşullu kapsama (⚠ doğrulanmalı)</option></select>
       <select id="domF"><option value="">Domain: hepsi</option></select>
       <label class="sub"><input type="checkbox" id="disF"> yalnız internete açık</label>
       <label class="sub"><input type="checkbox" id="ertF"> ERT'de olmayanları gizle</label>
@@ -168,13 +168,13 @@ async function getir(yenile) {
   finally { $("#getir").disabled = $("#yenile").disabled = false; }
 }
 const EKSIK = ["KB görülmedi", "kısmen"];
-const durumR = d => `<span class="r ${d === "yamalı" ? "ok" : d === "kısmen" ? "warn" : d === "bilinmiyor" ? "" : "err"}">${esc(d)}</span>`;
+const durumR = d => `<span class="r ${d === "yamalı" ? "ok" : d === "kısmen" ? "warn" : d === "bilinmiyor" || d === "bu OS'a uygulanmaz" ? "" : "err"}">${esc(d)}</span>`;
 function suz() {
   const v = st.veri, q = $("#q").value.trim().toLocaleLowerCase("tr"), df = $("#durumF").value, dom = $("#domF").value, k = st.kart;
   return v.sunucular.filter(s => (!df || (df === "eksik" ? EKSIK.includes(s.durum) : df === "kosullu" ? s.cveler.some(c => c.kosullu) : s.durum === df))
     && (!dom || (dom === "-" ? !s.domain : s.domain === dom)) && (!$("#disF").checked || s.disAcik) && (!$("#ertF").checked || !s.ertteYok)
-    && (!k || (k === "dis" ? s.disAcik && EKSIK.includes(s.durum) : k.startsWith("cve:") ? s.cveler.some(c => c.cve === k.slice(4) && !c.yamali) : k.startsWith("kos:") ? s.cveler.some(c => c.cve === k.slice(4) && c.kosullu) : s.durum === k))
-    && (!q || [s.host, ...s.ipler, s.domain, s.segment, s.muhafiz, s.isletenBirim, ...s.uygulamalar, ...s.kuruluKblar].some(x => String(x ?? "").toLocaleLowerCase("tr").includes(q))));
+    && (!k || (k === "dis" ? s.disAcik && EKSIK.includes(s.durum) : k.startsWith("cve:") ? s.cveler.some(c => c.cve === k.slice(4) && !c.yamali && !c.gecersiz) : k.startsWith("kos:") ? s.cveler.some(c => c.cve === k.slice(4) && c.kosullu) : s.durum === k))
+    && (!q || [s.host, ...s.ipler, s.os, s.osKaynak, s.domain, s.segment, s.muhafiz, s.isletenBirim, ...s.uygulamalar, ...s.kuruluKblar].some(x => String(x ?? "").toLocaleLowerCase("tr").includes(q))));
 }
 function ciz() {
   const v = st.veri; if (!v) return;
@@ -193,7 +193,7 @@ function ciz() {
   $("#uyari").innerHTML = v.uyarilar.map(u => `<div class="uyari">⚠ ${esc(u)}</div>`).join("");
   const l = suz();
   $("#say").textContent = `${fmt(l.length)} / ${fmt(S.length)} sunucu`;
-  $("#thead").innerHTML = `<tr><th>Sunucu</th><th>IP</th><th>Domain · segment</th><th>İnternete açık</th><th>Uygulama (ERT)</th><th>Varlık muhafızı</th><th>Durum</th>`
+  $("#thead").innerHTML = `<tr><th>Sunucu</th><th>IP</th><th>Domain · segment</th><th>İnternete açık</th><th>Uygulama (ERT)</th><th>Varlık muhafızı</th><th>İşletim sistemi</th><th>Durum</th>`
     + v.cveler.map(c => `<th title="${esc(cveAd(c))}"><span class="mono">${esc(c)}</span>${cveAd(c) ? `<div class="sub" style="font-weight:400;max-width:180px;white-space:normal">${esc(cveAd(c))}</div>` : ""}</th>`).join("") + `<th>Son kurulum</th></tr>`;
   $("#body").innerHTML = l.slice(0, 2000).map(s => { const ac = st.acik.has(s.host);
     return `<tr class="vip ${ac ? "acik" : ""}" data-h="${esc(s.host)}"><td><b>${esc(s.host)}</b>${s.ertteYok ? ` <span class="r" title="Splunk'taki sunucu adı ERT UNIXNAME'de bulunamadı">ERT'de yok</span>` : ""}</td>
@@ -201,14 +201,15 @@ function ciz() {
       <td>${esc(s.domain ?? "")}<div class="sub">${esc([s.segment, s.vlan ? "VLAN " + s.vlan : ""].filter(Boolean).join(" · "))}</div></td>
       <td>${s.disAcik ? `<span class="r err" title="${esc(s.disAcik)}">🌐 evet</span><div class="sub">${esc(s.disAcik)}</div>` : '<span class="sub">—</span>'}</td>
       <td class="sub">${esc(s.uygulamalar.join(" | "))}</td><td class="sub">${esc(s.muhafiz ?? "")}${s.isletenBirim ? `<div>${esc(s.isletenBirim)}</div>` : ""}</td>
+      <td>${s.os ? `<span title="${esc(s.os)}" style="white-space:nowrap">${esc(s.os.replace(/^Microsoft\s+/i, "").replace(/\s*\((32|64)-bit\)/i, "").replace(/^Windows Server/i, "Server"))}</span> <span class="r" title="İşletim sistemi bilgisinin kaynağı (sanal sunucu envanteri)">${esc(s.osKaynak ?? "")}</span>` : '<span class="sub" title="MSY / ÇSY envanterinde bulunamadı">—</span>'}</td>
       <td>${durumR(s.durum)}</td>`
       + v.cveler.map(c => { const d = s.cveler.find(x => x.cve === c);
           return `<td class="c">${!d ? '<span class="sub">—</span>' : d.yamali && d.kosullu ? `<span class="r warn" title="${esc(d.kapsam + " · Kapsama yalnız bu ürün için geçerli; sunucuda başka sürüm (ör. .NET 4.8) kuruluysa onun güncellemesi ayrıca gerekir · " + tarih(d.tarih))}">⚠ ${esc(d.kuruluKb[0])} kapsıyor (koşullu)</span><div class="sub">yalnız ${esc(d.kapsadigiUrun ?? "")} için</div>`
-            : d.yamali ? `<span class="r ok" title="${esc((d.dolayli ? d.kapsam + " · " : "") + d.kuruluKb.join(", ") + " · " + tarih(d.tarih))}">✓ ${esc(d.kuruluKb[0])}${d.dolayli ? " kapsıyor" : ""}</span>${d.dolayli ? `<div class="sub">doğrudan KB'si kurulu değil</div>` : ""}` : '<span class="r err">KB yok</span>'}</td>`; }).join("")
+            : d.yamali ? `<span class="r ok" title="${esc((d.dolayli ? d.kapsam + " · " : "") + d.kuruluKb.join(", ") + " · " + tarih(d.tarih))}">✓ ${esc(d.kuruluKb[0])}${d.dolayli ? " kapsıyor" : ""}</span>${d.dolayli ? `<div class="sub">doğrudan KB'si kurulu değil</div>` : ""}` : d.gecersiz ? `<span class="sub" title="${esc(d.kapsam ?? "")}">— bu OS'ta yok</span>` : '<span class="r err">KB yok</span>'}</td>`; }).join("")
       + `<td class="sub">${tarih(s.sonGuncelleme)}<div>${fmt(s.guncellemeSayisi)} KB</div></td></tr>`
-      + (ac ? `<tr class="detay"><td colspan="${8 + v.cveler.length}"><b>Kurulu KB'ler (seçili CVE'ler):</b> <span class="kb">${esc(s.kuruluKblar.join(", ")) || "yok"}</span>
+      + (ac ? `<tr class="detay"><td colspan="${9 + v.cveler.length}"><b>Kurulu KB'ler (seçili CVE'ler):</b> <span class="kb">${esc(s.kuruluKblar.join(", ")) || "yok"}</span>
           <div class="sub">Son log: ${tarih(s.sonLog)} · Bir CVE'nin KB'lerinden biri ya da onların yerini alan daha yeni bir KB (Supercedence; "KBxxxx kapsıyor" yazar) kuruluysa "yamalı" sayılır. Kapsayan KB başka ürünün güncellemesiyse (ör. Server 2016 Windows güncellemesi → .NET 3.5/4.6.2–4.7.2) "⚠ koşullu": yalnız o ürün sürümü için geçerli, sunucuda .NET 4.8 gibi başka sürüm varsa ayrı güncelleme gerekir. "KB yok" kesin yamasız demek değil: CVE bu sunucunun ürününe uygulanmıyor olabilir ya da kurulum Splunk'a loglanmamış olabilir.</div></td></tr>` : ""); }).join("")
-    || `<tr><td colspan="${8 + v.cveler.length}" class="sub">Gösterilecek sunucu yok.</td></tr>`;
+    || `<tr><td colspan="${9 + v.cveler.length}" class="sub">Gösterilecek sunucu yok.</td></tr>`;
 }
 $("#getir").addEventListener("click", () => getir(false));
 $("#yenile").addEventListener("click", () => getir(true));
