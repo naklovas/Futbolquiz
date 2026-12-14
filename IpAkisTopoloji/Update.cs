@@ -25,7 +25,7 @@ record UpdRapor(DateTime Tarih, int Gun, List<string> Cveler, List<UpdCveOzet> O
     string KbTablo, string Index, string? DisAcikBilgi, Dictionary<string, string>? Adlar = null, bool Canli = false, string? Kaynak = null, DateTime? VeriZamani = null);
 record UpdCveSecenek(string Cve, string? Onem, string? Etki, string? Tarih, int Kb, int Urun, string? Ad = null, bool KodAdi = false);
 
-sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpClientFactory factory, DisErisimService disErisim, ILogger<UpdateService> log)
+sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpClientFactory factory, DisErisimService disErisim, ILogger<UpdateService> log, UcmdbService ucmdb)
 {
     // ---- Yama kontrol sayfasıyla (Yama.cs) ortak zenginleştirme: ERT ad → IP, segment, uygulama, internete açık, işletim sistemi ----
     internal sealed record Ortak(EnvanterSnapshot Env, Dictionary<string, List<string>> AdIp, Dictionary<string, string> Dis, string? DisBilgi,
@@ -52,6 +52,7 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
     }
     internal string? BaglantiCumlesi => Baglanti;
     internal IConfigurationSection Ayar => U;
+    internal UcmdbService Ucmdb => ucmdb;
 
     IConfigurationSection U => cfg.GetSection("Update");
     string? Baglanti => U["Baglanti"] is { Length: > 0 } b ? b : cfg.GetConnectionString("Envanter");

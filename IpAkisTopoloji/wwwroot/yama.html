@@ -129,7 +129,7 @@ async function getJson(u, o) {
 }
 const DURUM_AD = { "aylık yok": "aylık güncelleme yok", "log yok": "Update logu gelmiyor" };
 const durumR = (d, gec) => `<span class="r ${d === "aldı" ? "ok" : d === "almadı" || d === "aylık yok" ? "err" : ""}" title="${d === "log yok" ? "Sunucu Splunk'a Windows logu gönderiyor ama hiç Windows Update kurulum olayı yok — System logu toplanmıyor olabilir" : ""}">${esc(DURUM_AD[d] ?? d)}${d === "almadı" && gec ? ` · ${gec} ay geride` : ""}</span>`;
-const kayitH = k => k ? `<b>${esc(ayAd(k.ay))}</b> <span class="kb">${esc(k.kb)}</span><div class="sub">${tarih(k.tarih)}</div>` : '<span class="sub">—</span>';
+const kayitH = k => k ? `<b>${esc(ayAd(k.ay))}</b> <span class="kb">${esc(k.kb)}</span>${/\(UCMDB\)/.test(k.urun ?? "") ? ' <span class="r pq" title="Splunk\'ta kaydı yok ya da daha eski; UCMDB keşfinin gördüğü kurulu güncelleme">UCMDB</span>' : ""}<div class="sub">${tarih(k.tarih)}</div>` : '<span class="sub">—</span>';
 
 async function getir() {
   const ay = $("#ay").value;

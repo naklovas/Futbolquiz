@@ -92,3 +92,115 @@ sealed partial class UcmdbService
         return sb.ToString();
     }
 }
+
+// UCMDB kurulu güncellemeler (canlı tanı: MFUCMDB.CDM_INSTALLED_SOFTWARE_1 ~3,25 milyon satır; A_NAME "KB5134639" / "Update for (KB2504637)", A_INSTALLATION_DATE epoch ms,
+// A_SOFTWARE_DATA "12/10/2026", A_ROOT_CONTAINER = sunucu CI'ının CMDB_ID'si (küçük harf onaltılık)). Yama kontrol'de Splunk'a Windows Update logu gelmeyen sunucular için
+// ikinci kaynak. Sunucu adı düğüm tablolarından (Ucmdb:DugumTablolari; A_NAME / A_PRIMARY_DNS_NAME → kısa ad). YALNIZ OKUR, arka planda, Ucmdb:HotfixOnbellekSaat=6 önbellek.
+record UcmdbHotfix(Dictionary<string, List<(string Kb, DateTime? Tarih)>> Sunucu, DateTime Zaman, int Satir, int SunucuSayisi, string? Not);
+
+sealed partial class UcmdbService
+{
+    UcmdbHotfix? _hotfix; Task<UcmdbHotfix>? _hotfixIs; readonly object _hotfixKilit = new();
+    // hazırsa döner; değilse arka planda başlatır ve bekle süresi kadar bekler (dolarsa null — sayfa "hazırlanıyor" der)
+    public async Task<(UcmdbHotfix? Veri, string? Durum)> HotfixAsync(TimeSpan bekle, CancellationToken ct)
+    {
+        if (!Acik) return (null, null);
+        Task<UcmdbHotfix> t;
+        lock (_hotfixKilit)
+        {
+            var saat = Math.Max(1, C.GetValue("HotfixOnbellekSaat", 6));
+            if (_hotfix != null && DateTime.Now - _hotfix.Zaman < TimeSpan.FromHours(saat)) return (_hotfix, null);
+            if (_hotfixIs == null || _hotfixIs.IsCompleted)
+                _hotfixIs = Task.Run(async () =>
+                {
+                    try { var r = await HotfixOkuAsync(CancellationToken.None); _hotfix = r; return r; }
+                    catch (Exception ex) { log.LogWarning(ex, "UCMDB hotfix okunamadı"); throw; }
+                });
+            t = _hotfixIs;
+        }
+        try
+        {
+            var bit = await Task.WhenAny(t, Task.Delay(bekle, ct));
+            if (bit == t) return t.IsFaulted ? (_hotfix, "UCMDB kurulu güncellemeleri okunamadı: " + t.Exception?.GetBaseException().Message) : (t.Result, null);
+        }
+        catch (OperationCanceledException) { }
+        return (_hotfix, _hotfix == null ? "UCMDB kurulu güncellemeleri hazırlanıyor (ilk okuma birkaç dakika sürebilir) — biraz sonra sayfayı yenileyin." : null);
+    }
+
+    static readonly Regex _kbRx = new(@"KB\d{6,8}", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    async Task<UcmdbHotfix> HotfixOkuAsync(CancellationToken ct)
+    {
+        using var c = await AcAsync(ct);
+        var s = await SemaAsync(c, ct);
+        string yt = Ad(C["YazilimTablosu"] ?? "CDM_INSTALLED_SOFTWARE_1");
+        if (!s.Kolon.TryGetValue(yt, out var yk)) throw new InvalidOperationException($"{Sema}.{yt} bulunamadı.");
+        string? ust = new[] { "A_ROOT_CONTAINER", "INLINE_COMPOSITION_END1" }.FirstOrDefault(yk.ContainsKey);
+        if (ust == null || !yk.ContainsKey(s.AdK)) throw new InvalidOperationException($"{yt}: A_ROOT_CONTAINER / A_NAME kolonu yok.");
+        bool tarihK = yk.ContainsKey("A_INSTALLATION_DATE"), veriK = yk.ContainsKey("A_SOFTWARE_DATA");
+        long basMs = new DateTimeOffset(DateTime.Today.AddMonths(-Math.Clamp(C.GetValue("HotfixAy", 13), 1, 60))).ToUnixTimeMilliseconds();
+        string ustSec = yk[ust] == "RAW" ? $"RAWTOHEX({ust})" : $"UPPER({ust})";
+
+        // 1) KB kayıtları (kurulum tarihi son N ay ya da tarihsiz)
+        var kayit = new Dictionary<string, List<(string, DateTime?)>>(StringComparer.OrdinalIgnoreCase);   // kök kimlik → KB'ler
+        int satir = 0;
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.CommandText = $"SELECT {ustSec}, {s.AdK}{(tarihK ? ", A_INSTALLATION_DATE" : ", NULL")}{(veriK ? ", A_SOFTWARE_DATA" : ", NULL")} FROM {Sema}.{yt} " +
+                $"WHERE (UPPER({s.AdK}) LIKE 'KB%' OR UPPER({s.AdK}) LIKE '%(KB%')" + (tarihK ? $" AND (A_INSTALLATION_DATE IS NULL OR A_INSTALLATION_DATE >= {basMs})" : "");
+            cmd.CommandTimeout = Math.Max(SorguSn, C.GetValue("HotfixSorguSaniye", 600));
+            cmd.FetchSize = 4 * 1024 * 1024;
+            using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+            {
+                if (r.IsDBNull(0) || r.IsDBNull(1)) continue;
+                if (_kbRx.Match(r.GetString(1)) is not { Success: true } m) continue;
+                DateTime? t = null;
+                if (!r.IsDBNull(2) && double.TryParse(Deger(r.GetValue(2)), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ms) && ms > 0)
+                    t = DateTimeOffset.FromUnixTimeMilliseconds((long)ms).LocalDateTime;
+                else if (!r.IsDBNull(3) && DateTime.TryParse(Deger(r.GetValue(3)), System.Globalization.CultureInfo.GetCultureInfo("en-US"), System.Globalization.DateTimeStyles.None, out var d)) t = d;
+                var k = Deger(r.GetValue(0)).ToUpperInvariant();
+                if (!kayit.TryGetValue(k, out var l)) kayit[k] = l = [];
+                l.Add((m.Value.ToUpperInvariant(), t)); satir++;
+            }
+        }
+
+        // 2) kök kimlik → sunucu kısa adı (düğüm tabloları)
+        var dugumAd = C.GetSection("DugumTablolari").Get<string[]>() is { Length: > 0 } dt ? dt.Select(Ad).ToList() :
+            ["CDM_NT_1", "CDM_NODE_1", "CDM_HOST_NODE_1", "CDM_COMPUTER_1", "CDM_HOST_1", "CDM_UNIX_1"];
+        var ad = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var notlar = new List<string>();
+        foreach (var t in dugumAd.Where(s.Kolon.ContainsKey))
+        {
+            if (ad.Count >= kayit.Count && kayit.Keys.All(ad.ContainsKey)) break;
+            var kol = s.Kolon[t];
+            var adKol = new[] { "A_NAME", "A_PRIMARY_DNS_NAME" }.Where(kol.ContainsKey).ToList();
+            if (adKol.Count == 0 || !kol.ContainsKey(s.Id)) continue;
+            string idSec = kol[s.Id] == "RAW" ? $"RAWTOHEX({s.Id})" : $"UPPER({s.Id})";
+            try
+            {
+                using var cmd = c.CreateCommand();
+                cmd.CommandText = $"SELECT {idSec}, {string.Join(", ", adKol)} FROM {Sema}.{t}";
+                cmd.CommandTimeout = Math.Max(SorguSn, 300);
+                using var r = await cmd.ExecuteReaderAsync(ct);
+                int n = 0;
+                while (await r.ReadAsync(ct))
+                {
+                    if (r.IsDBNull(0)) continue;
+                    var id = Deger(r.GetValue(0)).ToUpperInvariant();
+                    if (!kayit.ContainsKey(id) || ad.ContainsKey(id)) continue;
+                    for (int i = 1; i <= adKol.Count; i++)
+                        if (!r.IsDBNull(i) && Deger(r.GetValue(i)).Trim() is { Length: > 0 } v && !_ipRx.IsMatch(v))
+                        { ad[id] = v.Split('.')[0].ToLowerInvariant(); n++; break; }
+                }
+                notlar.Add($"{t}: {n:N0}");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { notlar.Add($"{t}: okunamadı ({ex.Message})"); }
+        }
+        var sonuc = new Dictionary<string, List<(string Kb, DateTime? Tarih)>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (id, l) in kayit)
+            if (ad.TryGetValue(id, out var h)) { if (!sonuc.TryGetValue(h, out var x)) sonuc[h] = x = []; x.AddRange(l); }
+        log.LogInformation("UCMDB hotfix: {Satir} KB satırı, {Kok} kök, {Sunucu} sunucu adı", satir, kayit.Count, sonuc.Count);
+        return new UcmdbHotfix(sonuc, DateTime.Now, satir, sonuc.Count,
+            $"{satir:N0} KB kaydı · {kayit.Count:N0} sunucu kimliği · adı bulunan {sonuc.Count:N0} ({string.Join(", ", notlar)})");
+    }
+}

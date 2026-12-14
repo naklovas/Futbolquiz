@@ -13,7 +13,7 @@ using Microsoft.Data.SqlClient;
 record YamaKayit(string Ay, string Tur, string Kb, string? Urun, DateTime? Tarih);
 record YamaSunucu(string Host, List<string> Ipler, string? Segment, string? Domain, string? Vlan, List<string> Uygulamalar, string? Muhafiz, string? IsletenBirim,
     string? DisAcik, string? Os, string? OsKaynak, DateTime? SonLog, YamaKayit? Windows, YamaKayit? Net, string Durum, string NetDurum, int? Gecikme, bool ErtteYok,
-    List<YamaKayit> Gecmis, string? Guc = null);
+    List<YamaKayit> Gecmis, string? Guc = null, YamaKayit? UcmdbWindows = null, string? Kaynak = null);
 record YamaAy(string Ay, int Windows, int Net);
 record YamaRapor(DateTime Tarih, string Ay, List<string> Aylar, List<YamaAy> SonAyDagilimi, List<YamaSunucu> Sunucular, List<string> Uyarilar, string? Kaynak,
     DateTime? VeriZamani, string? DisAcikBilgi, DateTime? VeriBaslangic = null);
@@ -134,6 +134,11 @@ sealed partial class UpdateService
         if (kayit.Count == 0)
             uyari.Add("Tabloda aylık güncelleme mesajı bulunamadı — job'un MESAJ kolonunu doldurduğundan emin olun (\"2026-12 Cumulative Update for …\" metni buradan okunur).");
 
+        // 1b) UCMDB kurulu güncellemeleri (Splunk'a Update logu gelmeyen sunucular için ikinci kaynak; ay / tür KB kataloğundan)
+        var (hf, hfDurum) = await Ucmdb.HotfixAsync(TimeSpan.FromSeconds(Math.Clamp(Ayar.GetValue("UcmdbBekleSaniye", 15), 0, 300)), ct);
+        if (hfDurum != null) uyari.Add(hfDurum);
+        int ucmdbIle = 0;
+
         // 2) zenginleştirme
         var o2 = await OrtakAsync(uyari, ct);
         var env = o2.Env;
@@ -146,8 +151,18 @@ sealed partial class UpdateService
             (string Os, string Kaynak)? osB = o2.OsAd.TryGetValue(k, out var oa) ? oa
                 : ipler.Select(i => o2.OsIp.TryGetValue(i, out var oi) ? oi : ((string, string)?)null).FirstOrDefault(x => x != null);
             var gecmis = (kayit.GetValueOrDefault(k).L ?? []).OrderByDescending(x => x.Ay).ThenByDescending(x => x.Tarih).ToList();
-            var win = gecmis.FirstOrDefault(x => x.Tur == "Windows");
-            var net = gecmis.FirstOrDefault(x => x.Tur == ".NET");
+            var ucm = (hf?.Sunucu.GetValueOrDefault(k) ?? [])
+                .Select(x => kbAy.TryGetValue(x.Kb, out var ka) ? new YamaKayit(ka.Ay, ka.Tur, x.Kb, ka.Urun + " (UCMDB)", x.Tarih) : null).OfType<YamaKayit>()
+                .OrderByDescending(x => x.Ay).ThenByDescending(x => x.Tarih).ToList();
+            var sWin = gecmis.FirstOrDefault(x => x.Tur == "Windows");
+            var uWin = ucm.FirstOrDefault(x => x.Tur == "Windows");
+            // iki kaynaktan daha yeni ay geçerli; eşitse Splunk
+            var win = uWin != null && (sWin == null || string.CompareOrdinal(uWin.Ay, sWin.Ay) > 0) ? uWin : sWin;
+            var uNet = ucm.FirstOrDefault(x => x.Tur == ".NET"); var sNet = gecmis.FirstOrDefault(x => x.Tur == ".NET");
+            var net = uNet != null && (sNet == null || string.CompareOrdinal(uNet.Ay, sNet.Ay) > 0) ? uNet : sNet;
+            string? kaynakS = win == null ? null : win == uWin ? "UCMDB" : "Splunk";
+            if (win != null && win == uWin) ucmdbIle++;
+            if (ucm.Count > 0) gecmis = [.. gecmis.Concat(ucm.Where(u => !gecmis.Any(g => g.Kb == u.Kb)).Take(20)).OrderByDescending(x => x.Ay).ThenByDescending(x => x.Tarih)];
             bool logVar = olayVar.Contains(k);
             // MSY / ÇSY işletim sistemi Linux ise Windows Update beklenmez (kullanıcı: "Linux olan sunucularımız da var"; Linux takibi ayrı, sonra)
             bool linux = OsAnahtar(osB?.Os) == "linux";
@@ -160,7 +175,7 @@ sealed partial class UpdateService
                 apps.Select(a => a.SunucuIsletenBirim).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)),
                 ipler.Select(i => o2.Dis.GetValueOrDefault(i)).FirstOrDefault(x => x != null),
                 osB?.Os, osB?.Kaynak, sonLog, win, net, durum, netDurum, gecikme, ipler.Count == 0, gecmis.Take(40).ToList(),
-                o2.GucAd.TryGetValue(k, out var ga) ? ga : ipler.Select(i => o2.GucIp.GetValueOrDefault(i)).FirstOrDefault(x => x != null)));
+                o2.GucAd.TryGetValue(k, out var ga) ? ga : ipler.Select(i => o2.GucIp.GetValueOrDefault(i)).FirstOrDefault(x => x != null), uWin, kaynakS));
         }
         string[] sira = ["almadı", "aylık yok", "log yok", "aldı", "Linux"];
         sunucular = [.. sunucular.OrderBy(s => s.DisAcik == null ? 1 : 0).ThenBy(s => Array.IndexOf(sira, s.Durum)).ThenByDescending(s => s.Gecikme ?? 99)
@@ -173,6 +188,7 @@ sealed partial class UpdateService
         string kaynak = $"Saatlik tablo: {KurulumTablo} + {HostTablo}" + (son is { } t2 ? $" · son yükleme {t2:dd.MM.yyyy HH:mm}" : " · tablo boş")
             + $" · İşletim sistemi: MSY {sunucular.Count(x => x.OsKaynak == "MSY"):N0}, ÇSY {sunucular.Count(x => x.OsKaynak == "ÇSY"):N0}, bulunamadı {sunucular.Count(x => x.Os == null):N0}";
         if (enEski is { } ee2) kaynak += $" · veri {ee2:dd.MM.yyyy}'den beri";
+        if (hf != null) kaynak += $" · UCMDB: {hf.Not} (okuma {hf.Zaman:dd.MM HH:mm}) · {ucmdbIle:N0} sunucunun son Windows güncellemesi UCMDB'den";
         if (katalogIle > 0) kaynak += $" · {katalogIle:N0} kurulumun ayı mesajdan değil KB kataloğundan ({KbTablo})";
         var r = new YamaRapor(DateTime.Now, secAy, aylar, dag, sunucular, uyari, kaynak, son, o2.DisBilgi, enEski);
         _yamaOnbellek[secAy] = (DateTime.UtcNow, r);
@@ -183,10 +199,10 @@ sealed partial class UpdateService
     {
         static string T(DateTime? d) => d?.ToString("dd.MM.yyyy HH:mm") ?? "";
         var s1 = new List<object?[]> { new object?[] { "SUNUCU", "IP", "DOMAIN", "SEGMENT", "VLAN", "İNTERNETE AÇIK", "UYGULAMA (ERT)", "VARLIK MUHAFIZI", "İŞLETEN BİRİM",
-            "İŞLETİM SİSTEMİ", $"WINDOWS {r.Ay}", "SON WINDOWS GÜNCELLEMESİ (AY)", "KB", "KURULUM", "GERİDE (AY)", $".NET {r.Ay}", "SON .NET GÜNCELLEMESİ (AY)", ".NET KB", "SON LOG", "GÜÇ DURUMU (MSY / ÇSY)", "ERT'DE" } };
+            "İŞLETİM SİSTEMİ", $"WINDOWS {r.Ay}", "SON WINDOWS GÜNCELLEMESİ (AY)", "KB", "KURULUM", "GERİDE (AY)", $".NET {r.Ay}", "SON .NET GÜNCELLEMESİ (AY)", ".NET KB", "SON LOG", "GÜÇ DURUMU (MSY / ÇSY)", "KAYNAK", "UCMDB SON WINDOWS (AY · KB)", "ERT'DE" } };
         foreach (var s in r.Sunucular)
             s1.Add([s.Host, string.Join(", ", s.Ipler), s.Domain, s.Segment, s.Vlan, s.DisAcik != null ? "evet · " + s.DisAcik : "", string.Join(" | ", s.Uygulamalar),
-                s.Muhafiz, s.IsletenBirim, s.Os, s.Durum, s.Windows?.Ay, s.Windows?.Kb, T(s.Windows?.Tarih), s.Gecikme, s.NetDurum, s.Net?.Ay, s.Net?.Kb, T(s.SonLog), s.Guc, s.ErtteYok ? "yok" : "var"]);
+                s.Muhafiz, s.IsletenBirim, s.Os, s.Durum, s.Windows?.Ay, s.Windows?.Kb, T(s.Windows?.Tarih), s.Gecikme, s.NetDurum, s.Net?.Ay, s.Net?.Kb, T(s.SonLog), s.Guc, s.Kaynak, s.UcmdbWindows is { } uw ? $"{uw.Ay} · {uw.Kb}" : "", s.ErtteYok ? "yok" : "var"]);
         var s2 = new List<object?[]> { new object?[] { "AY", "SON WINDOWS GÜNCELLEMESİ BU AY OLAN SUNUCU", "SON .NET GÜNCELLEMESİ BU AY OLAN SUNUCU" } };
         s2.AddRange(r.SonAyDagilimi.Select(a => new object?[] { a.Ay, a.Windows, a.Net }));
         var s3 = new List<object?[]> { new object?[] { "SUNUCU", "AY", "TÜR", "KB", "ÜRÜN", "KURULUM" } };

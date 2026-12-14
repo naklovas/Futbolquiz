@@ -1873,3 +1873,11 @@ var ama MESAJ'da ay metni yok / XML'de 500 karakterde kesilmiş. KB KATALOĞU YE
 hepsi Windows OS ürünü (OsAnahtar) → Windows, diğer ürün → yok sayılır); kurulum sorgusu artık MESAJ LIKE süzgeci yerine son 13 ayın tüm satırları (Defender KB2267602,
 MSRT KB890830, KB4052623, KB915597 hariç); AylikCoz null ise KB katalogdaysa ay oradan ("… (ay KB kataloğundan)", mesajında Preview varsa sayılmaz); bantta
 "N kurulumun ayı KB kataloğundan". Bant dışı (OOB) KB'ler de katalogdaysa kendi ayına sayılır (kümülatif oldukları için doğru).
+UCMDB KURULU GÜNCELLEMELER (kullanıcının tanı çıktısı: MFUCMDB.CDM_INSTALLED_SOFTWARE_1 ~3,25 M satır, A_NAME "KB5134639" / "Update for (KB2504637)", A_INSTALLATION_DATE epoch ms,
+A_SOFTWARE_DATA "12/10/2026", A_ROOT_CONTAINER küçük harf onaltılık = sunucu CI'ı; kullanıcı UCMDB'ye yalnız kodla erişebiliyor): `UcmdbYama.cs` `UcmdbService.HotfixAsync(bekle)` —
+arka planda tek iş, `Ucmdb:HotfixOnbellekSaat`=6; SELECT kök, A_NAME, A_INSTALLATION_DATE, A_SOFTWARE_DATA WHERE A_NAME LIKE 'KB%' / '%(KB%' AND tarih son `Ucmdb:HotfixAy`=13 ay
+ya da boş (`Ucmdb:YazilimTablosu`, `HotfixSorguSaniye`=600); kök → sunucu kısa adı düğüm tablolarından (`Ucmdb:DugumTablolari`, varsayılan CDM_NT_1, CDM_NODE_1…; A_NAME / A_PRIMARY_DNS_NAME,
+RAWTOHEX ↔ UPPER). `UcmdbHotfix` (kısa ad → [(KB, tarih)], Not). UpdateService'e `UcmdbService ucmdb` (DI). YamaAsync `Update:UcmdbBekleSaniye`=15 bekler (hazır değilse uyarı
+"hazırlanıyor", sonraki açılışta gelir); UCMDB KB'leri kbAy (CVE-KKB) ile aya çevrilir, Splunk'tan daha yeni ay ise o geçerli (`YamaSunucu.Kaynak` Splunk | UCMDB, `UcmdbWindows`),
+geçmişe "(UCMDB)" notuyla eklenir; sayfada mor "UCMDB" rozeti, bantta "UCMDB: N KB kaydı · … · M sunucunun son Windows güncellemesi UCMDB'den"; Excel KAYNAK + UCMDB SON WINDOWS.
+Bağlantı yok / hata → uyarı, sayfa Splunk'la çalışır (erişilemez Oracle ile 1 sn'de döndü). Oracle'da denenmedi.
