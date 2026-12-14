@@ -16,7 +16,7 @@ record YamaSunucu(string Host, List<string> Ipler, string? Segment, string? Doma
     List<YamaKayit> Gecmis);
 record YamaAy(string Ay, int Windows, int Net);
 record YamaRapor(DateTime Tarih, string Ay, List<string> Aylar, List<YamaAy> SonAyDagilimi, List<YamaSunucu> Sunucular, List<string> Uyarilar, string? Kaynak,
-    DateTime? VeriZamani, string? DisAcikBilgi);
+    DateTime? VeriZamani, string? DisAcikBilgi, DateTime? VeriBaslangic = null);
 
 sealed partial class UpdateService
 {
@@ -53,7 +53,7 @@ sealed partial class UpdateService
         // 1) saatlik tablo: son 13 ayın aylık güncelleme kayıtları + log gönderen sunucular
         var kayit = new Dictionary<string, (string Ad, List<YamaKayit> L)>();
         var hostlar = new Dictionary<string, (string Ad, DateTime? SonLog)>();
-        DateTime? son = null;
+        DateTime? son = null, enEski = null;
         await using (var c = new SqlConnection(BaglantiCumlesi ?? throw new InvalidOperationException("ConnectionStrings:Envanter tanımlı değil.")))
         {
             await c.OpenAsync(ct);
@@ -69,6 +69,9 @@ sealed partial class UpdateService
                         if (!hostlar.TryGetValue(k, out var e) || t > e.SonLog) hostlar[k] = (h, t);
                         if (!rd.IsDBNull(2) && (son == null || rd.GetDateTime(2) > son)) son = rd.GetDateTime(2);
                     }
+                // tablodaki en eski kurulum (canlı: job geçmiş yüklemeden başladı → veri 02.12'den beri, "kayıt yok" şişti)
+                await using (var cmd = new SqlCommand($"SELECT MIN(SON_KURULUM) FROM {KurulumTablo} WITH (NOLOCK)", c) { CommandTimeout = 120 })
+                    if (await cmd.ExecuteScalarAsync(ct) is DateTime mn) enEski = mn;
                 await using (var cmd = new SqlCommand($"""
                     SELECT HOST, KB, SON_KURULUM, MESAJ, GUNCELLEME FROM {KurulumTablo} WITH (NOLOCK)
                     WHERE SON_KURULUM >= DATEADD(month, -13, GETDATE())
@@ -93,6 +96,9 @@ sealed partial class UpdateService
         foreach (var (k, e) in kayit) if (!hostlar.ContainsKey(k)) hostlar[k] = (e.Ad, null);
         if (son is { } ts && DateTime.Now - ts > TimeSpan.FromHours(Math.Max(1, Ayar.GetValue("TabloEskiSaat", 3))))
             uyari.Add($"Saatlik tablo {ts:dd.MM.yyyy HH:mm}'den beri güncellenmemiş — envanter job'unu kontrol edin.");
+        // seçilen aydan önceki ayın güncellemeleri de görülebilmeli (almadı / kaç ay geride); veri daha yeni başlıyorsa "kayıt yok" yanıltıcı
+        if (enEski is { } ee && DateTime.TryParseExact(secAy + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var ayBas) && ee > ayBas.AddMonths(-1))
+            uyari.Add($"Kurulum tablosundaki veri {ee:dd.MM.yyyy}'den başlıyor: sunucuların önceki aylarda kurduğu güncellemeler görünmüyor, bu yüzden \"kayıt yok\" sayısı yüksek (aslında çoğu \"almadı\" ya da \"aldı\" olabilir). Job'la geçmiş aylık güncellemeleri bir kez yükleyin (sql/update_kurulum.sql, GEÇMİŞ YÜKLEME).");
         if (kayit.Count == 0)
             uyari.Add("Tabloda aylık güncelleme mesajı bulunamadı — job'un MESAJ kolonunu doldurduğundan emin olun (\"2026-12 Cumulative Update for …\" metni buradan okunur).");
 
@@ -130,7 +136,8 @@ sealed partial class UpdateService
         var dag = aylar.Select(a => new YamaAy(a, sunucular.Count(s => s.Windows?.Ay == a), sunucular.Count(s => s.Net?.Ay == a))).ToList();
         string kaynak = $"Saatlik tablo: {KurulumTablo} + {HostTablo}" + (son is { } t2 ? $" · son yükleme {t2:dd.MM.yyyy HH:mm}" : " · tablo boş")
             + $" · İşletim sistemi: MSY {sunucular.Count(x => x.OsKaynak == "MSY"):N0}, ÇSY {sunucular.Count(x => x.OsKaynak == "ÇSY"):N0}, bulunamadı {sunucular.Count(x => x.Os == null):N0}";
-        var r = new YamaRapor(DateTime.Now, secAy, aylar, dag, sunucular, uyari, kaynak, son, o2.DisBilgi);
+        if (enEski is { } ee2) kaynak += $" · veri {ee2:dd.MM.yyyy}'den beri";
+        var r = new YamaRapor(DateTime.Now, secAy, aylar, dag, sunucular, uyari, kaynak, son, o2.DisBilgi, enEski);
         _yamaOnbellek[secAy] = (DateTime.UtcNow, r);
         return r;
     }

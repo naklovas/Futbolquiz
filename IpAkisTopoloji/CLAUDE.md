@@ -1853,3 +1853,7 @@ Sunucu = HostTablosu ∪ kaydı olanlar; Windows ve .NET için son ay; seçilen 
 Uçlar GET `/api/yama?ay=yyyy-MM&yenile=`, `/api/yama/excel?ay=` (Disari; Sunucular, Aylara göre, Güncelleme geçmişi, Bilgi). Yetki `/api/yama` → Update | Zafiyet.
 Sayfa (tablodan, hızlı olduğu için açılışta yüklenir): ay seçici, kartlar (aldı / almadı / kayıt yok / internete açık + almadı / .NET almadı; tıkla süz), son kurulan ay çubukları
 (tıkla), süzgeçler (Windows / .NET durumu, işletim sistemi, domain, internete açık, ERT dışı), satıra tıkla → aylık güncelleme geçmişi. LINUX: henüz yok (kaynak belirlenmedi).
+CANLI (kullanıcı: "çok fazla kayıt yok geliyor"): DF_UPDATE_KURULUM 9.467 satır, 4.493 sunucu, en eski 02.12.2026 (job geçmiş yüklemesiz başlamış), MESAJ dolu, aylık 2.559;
+DF_UPDATE_HOST 7.441 sunucudan 4.269'unun kaydı var → "kayıt yok" = 02.12 öncesi kurulumlar tabloda yok. `YamaRapor.VeriBaslangic` (MIN(SON_KURULUM)); veri seçilen aydan
+bir önceki ayın başından yeniyse uyarı + "kayıt yok" kartında "<tarih>'den beri"; bantta "veri … den beri"; sayfa uyarıları artık gösteriliyor. sql/update_kurulum.sql'e
+GEÇMİŞ YÜKLEME (aylık güncellemeler, kelime süzgeçli, ayda bir parça, 6 ay) eklendi.

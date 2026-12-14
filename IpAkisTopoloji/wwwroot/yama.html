@@ -144,6 +144,7 @@ async function getir() {
     $("#domF").insertAdjacentHTML("beforeend", `<option value="-">(domain yok)</option>`);
     sec("#osF", [...new Set(v.sunucular.map(s => kisaOs(s.os)).filter(Boolean))].sort(), "İşletim sistemi: hepsi");
     $("#osF").insertAdjacentHTML("beforeend", `<option value="-">(bilinmiyor)</option>`);
+    $("#uyari").innerHTML = v.uyarilar.map(u => `<div class="uyari">⚠ ${esc(u)}</div>`).join("");
     ciz();
   } catch (e) { $("#run").className = "run hata"; $("#run").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
   finally { $("#getir").disabled = false; }
@@ -164,7 +165,7 @@ function ciz() {
   $("#stats").innerHTML = kart("", S.length, "sunucu", "Windows logu gönderen")
     + kart("aldı", n("aldı"), `Windows ${esc(ayAd(v.ay))} aldı`, "bu ayın ya da daha yeni güncelleme" + yuzde(n("aldı")), "ok")
     + kart("almadı", n("almadı"), "almadı", "son güncelleme daha eski bir ayın" + yuzde(n("almadı")), "err")
-    + kart("kayıt yok", n("kayıt yok"), "kayıt yok", "son 13 ayda aylık güncelleme kaydı yok", "warn")
+    + kart("kayıt yok", n("kayıt yok"), "kayıt yok", v.veriBaslangic ? `${new Date(v.veriBaslangic).toLocaleDateString("tr-TR")}'den beri aylık güncelleme kaydı yok` : "son 13 ayda aylık güncelleme kaydı yok", "warn")
     + kart("dis", S.filter(s => s.disAcik && s.durum !== "aldı").length, "internete açık + almadı / kayıt yok", "öncelik", "err")
     + kart("net:almadı", S.filter(s => s.netDurum === "almadı").length, ".NET almadı", ".NET aylık güncellemesi eski", "warn");
   const mx = Math.max(1, ...v.sonAyDagilimi.map(a => a.windows));

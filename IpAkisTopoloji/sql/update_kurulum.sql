@@ -52,6 +52,19 @@ GO
 --   UPDATE TOP (1) dbo.DF_UPDATE_HOST SET GUNCELLEME = SYSDATETIME();  (ADIM 2 zaten yapar)
 --
 -- ---------------------------------------------------------------------------
+-- GEÇMİŞ YÜKLEME (bir kez; Yama kontrol sayfası için): yalnız aylık güncellemeler, kelime süzgeciyle hızlı.
+-- Ayda bir parça, geriye 6 ay (ör. earliest=-1mon@mon latest=<saatlik job'un başladığı gün>, sonra earliest=-2mon@mon latest=-1mon@mon …),
+-- sonuç ADIM 1'deki MERGE ile aynı tabloya:
+--
+--   index=wineventlog EventCode=19 ("Cumulative Update for" OR "Quality Rollup for" OR "Quality Update for")
+--   | rex field=_raw max_match=5 "(?<kb>KB\d{6,8})"
+--   | mvexpand kb
+--   | eval mesaj=substr(coalesce(Message, _raw), 1, 500)
+--   | stats max(_time) as t latest(mesaj) as mesaj by host kb
+--   | eval son_kurulum=strftime(t, "%Y-%m-%d %H:%M:%S")
+--   | table host kb son_kurulum mesaj
+--
+-- ---------------------------------------------------------------------------
 -- JOB ADIM 2 · Log gönderen sunucular (Splunk, saat başı, hızlı):
 --
 --   | tstats max(_time) as t where index=wineventlog earliest=-1d by host
