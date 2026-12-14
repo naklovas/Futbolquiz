@@ -1823,3 +1823,11 @@ for x64" kurulu, rapor NemesIIS'te "KB yok" dedi — MS tablosu Server 2022 içi
 CVE'de .NET ürünü varsa SPL'e `OR "Cumulative Update for .NET Framework"` + rex (nay = yyyy-MM, nsur, nplat) eklenir; `netCu` host → [(kb, ay, platform, sürümler)]. Doğrudan KB yoksa,
 ay ≥ CVE'nin .NET satırlarının en erken yayın ayı ve platform OS anahtarı (`OsAnahtar`: "server operating system version 21H2" = ws2022, 24H2 = ws2025) CVE'nin .NET satırlarının
 Platform'larında ve sunucu OS'uyla uyumluysa yamalı (Dolayli, Kapsam "KBx = ay .NET toplu güncellemesi (…); tablodaki alt KB'leri (…) içerir").
+SAATLİK TABLO (kullanıcı: "KB tablosu artık saat başı otomatik doluyor, envanter jobıma ekledim; sunucu taramasını da ekleyeyim, her defasında çekmeyelim; anlık veri getir
+butonu olsun, ünlemli, yavaş olduğunu belirt; basmadıkça anlık gelmesin; sayfa açılınca veri gelmesin, CVE'leri seçeyim"): `sql/update_kurulum.sql` dbo.DF_UPDATE_KURULUM (HOST,
+KB PK; SON_KURULUM, MESAJ (.NET ay / platform buradan), GUNCELLEME) + dbo.DF_UPDATE_HOST (HOST PK, SON_LOG, GUNCELLEME) — KULLANICININ JOB'U doldurur (betikte iki SPL + MERGE /
+DELETE-INSERT şablonu; kurulum son 2 saat, ilk yüklemede -90d), DeltaFlow YALNIZ OKUR (`Update:KurulumTablosu` / `HostTablosu`). `RaporAsync(..., canli)`: varsayılan
+`TabloOkuAsync` (KB IN @k… (≤2000) OR MESAJ .NET CU, SON_KURULUM ≥ dönem başı; satırlar Splunk sonucu biçimine çevrilir, aynı hesap), `Update:TabloOnbellekDakika`=2; canli=true
+eski Splunk yolu (OnbellekDakika=15). `UpdRapor.Canli / Kaynak / VeriZamani`; son yükleme `Update:TabloEskiSaat`=3 saatten eskiyse uyarı; tablo yoksa (208/207) açık hata.
+Uçlar `/api/update?canli=true`, `/api/update/excel?canli=`. Sayfa: açılışta istek YOK ("CVE seçip Getir'e basın"); "Getir" = tablo, "⚠ Anlık veri getir (yavaş)" onaylı
+(canli+yenile); bantta "🕐 Saatlik tablo … son yükleme" / "⚡ Anlık: Splunk"; Excel son kullanılan kaynakla.

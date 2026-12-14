@@ -22,7 +22,7 @@ record UpdCveDurum(string Cve, bool Yamali, List<string> KuruluKb, DateTime? Tar
 record UpdSunucu(string Host, List<string> Ipler, string? Segment, string? Domain, string? Vlan, List<string> Uygulamalar, string? Muhafiz, string? IsletenBirim,
     string? DisAcik, DateTime? SonLog, DateTime? SonGuncelleme, int GuncellemeSayisi, List<string> KuruluKblar, List<UpdCveDurum> Cveler, string Durum, bool ErtteYok, string? Os = null, string? OsKaynak = null);
 record UpdRapor(DateTime Tarih, int Gun, List<string> Cveler, List<UpdCveOzet> Ozet, List<UpdSunucu> Sunucular, List<UpdKb> Kblar, List<string> Uyarilar,
-    string KbTablo, string Index, string? DisAcikBilgi, Dictionary<string, string>? Adlar = null);
+    string KbTablo, string Index, string? DisAcikBilgi, Dictionary<string, string>? Adlar = null, bool Canli = false, string? Kaynak = null, DateTime? VeriZamani = null);
 record UpdCveSecenek(string Cve, string? Onem, string? Etki, string? Tarih, int Kb, int Urun, string? Ad = null);
 
 sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpClientFactory factory, DisErisimService disErisim, ILogger<UpdateService> log)
@@ -124,6 +124,59 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
         return null;
     }
 
+    const string NetRx = @"(?<nay>\d{4}-\d{2}) Cumulative Update for \.NET Framework (?<nsur>.+?) for (?<nplat>.+?) \(KB";
+    public string KurulumTablo => U["KurulumTablosu"] is { Length: > 0 } t && Regex.IsMatch(t, @"^[\w\.\[\]\-]+$") ? t : "dbo.DF_UPDATE_KURULUM";
+    public string HostTablo => U["HostTablosu"] is { Length: > 0 } t && Regex.IsMatch(t, @"^[\w\.\[\]\-]+$") ? t : "dbo.DF_UPDATE_HOST";
+
+    // Saatlik tablodan oku → Splunk sonucuyla aynı biçim (host, son | host, kb, t, nay, nplat, nsur; t = unix saniye)
+    async Task<(SplunkResult Host, SplunkResult Kb, DateTime? Son, string? Uyari)> TabloOkuAsync(DateTime bas, HashSet<string> kblar, bool net, CancellationToken ct)
+    {
+        static string Ep(DateTime d) => (new DateTimeOffset(d).ToUnixTimeMilliseconds() / 1000.0).ToString(CultureInfo.InvariantCulture);
+        var hostR = new List<Dictionary<string, string>>(); var kbR = new List<Dictionary<string, string>>(); DateTime? son = null;
+        await using var c = new SqlConnection(Baglanti ?? throw new InvalidOperationException("ConnectionStrings:Envanter tanımlı değil."));
+        await c.OpenAsync(ct);
+        try
+        {
+            await using (var cmd = new SqlCommand($"SELECT HOST, SON_LOG, GUNCELLEME FROM {HostTablo} WITH (NOLOCK)", c) { CommandTimeout = 120 })
+            await using (var rd = await cmd.ExecuteReaderAsync(ct))
+                while (await rd.ReadAsync(ct))
+                {
+                    if (rd.IsDBNull(0)) continue;
+                    var d = new Dictionary<string, string> { ["host"] = rd.GetString(0) };
+                    if (!rd.IsDBNull(1)) d["son"] = Ep(rd.GetDateTime(1));
+                    if (!rd.IsDBNull(2) && (son == null || rd.GetDateTime(2) > son)) son = rd.GetDateTime(2);
+                    hostR.Add(d);
+                }
+            var kl = kblar.Take(2000).ToList();
+            var w = new List<string>();
+            if (kl.Count > 0) w.Add($"KB IN ({string.Join(",", kl.Select((_, i) => "@k" + i))})");
+            if (net) w.Add("MESAJ LIKE N'%Cumulative Update for .NET Framework%'");
+            if (w.Count > 0)
+            {
+                await using var cmd = new SqlCommand($"SELECT HOST, KB, SON_KURULUM, MESAJ, GUNCELLEME FROM {KurulumTablo} WITH (NOLOCK) WHERE SON_KURULUM >= @bas AND ({string.Join(" OR ", w)})", c) { CommandTimeout = 120 };
+                cmd.Parameters.AddWithValue("@bas", bas);
+                for (int i = 0; i < kl.Count; i++) cmd.Parameters.AddWithValue("@k" + i, kl[i]);
+                await using var rd = await cmd.ExecuteReaderAsync(ct);
+                while (await rd.ReadAsync(ct))
+                {
+                    if (rd.IsDBNull(0) || rd.IsDBNull(1)) continue;
+                    var d = new Dictionary<string, string> { ["host"] = rd.GetString(0), ["kb"] = rd.GetString(1) };
+                    if (!rd.IsDBNull(2)) d["t"] = Ep(rd.GetDateTime(2));
+                    if (!rd.IsDBNull(3) && Regex.Match(rd.GetString(3), NetRx) is { Success: true } m)
+                    { d["nay"] = m.Groups["nay"].Value; d["nplat"] = m.Groups["nplat"].Value; d["nsur"] = m.Groups["nsur"].Value; }
+                    if (!rd.IsDBNull(4) && (son == null || rd.GetDateTime(4) > son)) son = rd.GetDateTime(4);
+                    kbR.Add(d);
+                }
+            }
+        }
+        catch (SqlException ex) when (ex.Number is 208 or 207)
+        {
+            throw new InvalidOperationException($"Saatlik tablo okunamadı ({KurulumTablo} / {HostTablo}): {ex.Message} — sql/update_kurulum.sql betiğini çalıştırın ve envanter job'una ekleyin; o zamana kadar 'Anlık veri getir'i kullanın.");
+        }
+        return (new SplunkResult(hostR, [], 0), new SplunkResult(kbR, [], 0), son,
+            hostR.Count == 0 ? $"{HostTablo} boş — log gönderen sunucu listesi job'dan gelmemiş; yalnız kurulum kaydı olan sunucular listelenir." : null);
+    }
+
     internal static bool NetMi(string? urun) => urun != null && urun.Contains(".NET", StringComparison.OrdinalIgnoreCase);
 
     static readonly Regex _cveRx = new(@"CVE-\d{4}-\d{4,7}", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -184,14 +237,16 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
 
     // ---- rapor (aynı CVE + gün için Update:OnbellekDakika=15 önbellek) ----
     readonly ConcurrentDictionary<string, (DateTime Zaman, UpdRapor R)> _onbellek = new();
-    public async Task<UpdRapor> RaporAsync(List<string>? cveler, int? gun, bool yenile, CancellationToken ct)
+    public async Task<UpdRapor> RaporAsync(List<string>? cveler, int? gun, bool yenile, CancellationToken ct, bool canli = false)
     {
         var secili = (cveler is { Count: > 0 } ? cveler : VarsayilanCve).Select(x => _cveRx.Match(x)).Where(m => m.Success)
             .Select(m => m.Value.ToUpperInvariant()).Distinct().ToList();
         if (secili.Count == 0) throw new InvalidOperationException("Geçerli bir CVE numarası verin (CVE-YYYY-NNNN).");
         int g = Math.Clamp(gun ?? U.GetValue("Gun", 30), 1, 365);
-        string anahtar = g + "|" + string.Join(",", secili.OrderBy(x => x));
-        if (!yenile && _onbellek.TryGetValue(anahtar, out var o) && DateTime.UtcNow - o.Zaman < TimeSpan.FromMinutes(Math.Max(1, U.GetValue("OnbellekDakika", 15)))) return o.R;
+        string anahtar = (canli ? "C|" : "T|") + g + "|" + string.Join(",", secili.OrderBy(x => x));
+        // anlık (Splunk) sonucu Update:OnbellekDakika=15, saatlik tablo sonucu Update:TabloOnbellekDakika=2 dk önbellekte
+        var onb = canli ? U.GetValue("OnbellekDakika", 15) : U.GetValue("TabloOnbellekDakika", 2);
+        if (!yenile && _onbellek.TryGetValue(anahtar, out var o) && DateTime.UtcNow - o.Zaman < TimeSpan.FromMinutes(Math.Max(1, onb))) return o.R;
 
         var uyari = new List<string>();
         var katalog = await KatalogAsync(ct, yenile);
@@ -222,15 +277,19 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
         // HIZ (canlı: 30 günlük tüm wineventlog taraması 300 sn'de 0 satırla kesildi): log gönderen sunucular yalnız son Update:HostGun (1) gün;
         // kurulum olayları yalnız seçili CVE'lerin KB'leriyle (terim araması → Splunk yalnız bu KB'lerin geçtiği olayları okur)
         var qHost = new LookupQuery("0.0.0.0", simdi.AddDays(-Math.Clamp(U.GetValue("HostGun", 1), 1, 30)), simdi);
-        var tHost = SplunkService.ExportAsync($"| tstats count as olay max(_time) as son where index={idx} by host", qHost, cfg, factory.CreateClient("splunk"), ct, "Update: log gönderen sunucular", sure);
+        // SAATLİK TABLO (kullanıcı: "sunucu taramasını saat başı envanter jobuma ekleyeyim, her defasında çekmeyelim; anlık veri butonu olsun, basmadıkça anlık gelmesin"):
+        // varsayılan kaynak job'un doldurduğu Update:KurulumTablosu / Update:HostTablosu (sql/update_kurulum.sql); canli=true → Splunk
+        string? kaynak = null; DateTime? veriZamani = null;
+        var tHost = canli ? SplunkService.ExportAsync($"| tstats count as olay max(_time) as son where index={idx} by host", qHost, cfg, factory.CreateClient("splunk"), ct, "Update: log gönderen sunucular", sure)
+            : Task.FromResult(new SplunkResult([], [], 0));
         var kbTerim = string.Join(" OR ", kbs.Select(x => x.Kb).Concat(cveKapsayan.Values.SelectMany(x => x.Keys)).Distinct(StringComparer.OrdinalIgnoreCase).Select(k => $"TERM({k})"));
         const string kbRx = @"KB\d{6,8}"; // $""" içinde {6,8} yazılırsa C# biçim ifadesi sanıyor ("KB\d       6" oluyordu → hiç KB yakalanmıyordu)
         // .NET TOPLU GÜNCELLEME (canlı: Server 2022'de "2026-12 Cumulative Update for .NET Framework 3.5, 4.8 and 4.8.1 for Microsoft server operating system version 21H2
         // for x64 (KB5139776)" kurulu, ama MS tablosu NemesIIS için alt KB'leri (KB5137284 / KB5137287) listeliyor; ana KB tabloda hiç yok) → bu olaylar da alınır,
         // mesajdan ay + platform okunur
         bool netVar = kbs.Any(x => NetMi(x.Urun));
-        const string netRx = @"(?<nay>\d{4}-\d{2}) Cumulative Update for \.NET Framework (?<nsur>.+?) for (?<nplat>.+?) \(KB";
-        var tKb = kbTerim.Length == 0 ? Task.FromResult(new SplunkResult([], [], 0)) : SplunkService.ExportAsync($"""
+        const string netRx = NetRx;
+        var tKb = !canli || kbTerim.Length == 0 ? Task.FromResult(new SplunkResult([], [], 0)) : SplunkService.ExportAsync($"""
             search index={idx} EventCode=19 (({kbTerim}){(netVar ? " OR \"Cumulative Update for .NET Framework\"" : "")})
             | rex field=_raw max_match=5 "(?<kb>{kbRx})"
             | rex field=_raw "{netRx}"
@@ -256,6 +315,16 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { uyari.Add("İnternete açıklık okunamadı: " + ex.Message); }
         var rHost = await tHost; var rKb = await tKb;
+        if (canli) { kaynak = $"Anlık: Splunk index={idx}"; veriZamani = DateTime.Now; }
+        else
+        {
+            var tb = await TabloOkuAsync(DateTime.Now.AddDays(-g), kbs.Select(x => x.Kb).Concat(cveKapsayan.Values.SelectMany(x => x.Keys)).ToHashSet(StringComparer.OrdinalIgnoreCase), netVar, ct);
+            rHost = tb.Host; rKb = tb.Kb; veriZamani = tb.Son;
+            kaynak = $"Saatlik tablo: {KurulumTablo} + {HostTablo}" + (tb.Son is { } ts ? $" · son yükleme {ts:dd.MM.yyyy HH:mm}" : " · tablo boş");
+            if (tb.Son is { } ts2 && DateTime.Now - ts2 > TimeSpan.FromHours(Math.Max(1, U.GetValue("TabloEskiSaat", 3))))
+                uyari.Add($"Saatlik tablo {ts2:dd.MM.yyyy HH:mm}'den beri güncellenmemiş — envanter job'unu kontrol edin ya da 'Anlık veri getir'i kullanın.");
+            if (tb.Uyari != null) uyari.Add(tb.Uyari);
+        }
         foreach (var m in rHost.Messages.Concat(rKb.Messages).Where(m => m.StartsWith("WARN") || m.StartsWith("ERROR"))) uyari.Add("Splunk: " + m);
 
         static DateTime? Zaman(string? v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var t)
@@ -281,7 +350,7 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
                 }
             }
         static string? Ilk(string? v) => v?.Split(new[] { "|||", "\n" }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).FirstOrDefault(x => x.Length > 0);
-        if (rHost.Rows.Count == 0 && !rHost.Messages.Any(m => m.Contains("sınırında"))) uyari.Add($"Splunk'ta index={idx} için son 1 günde log gönderen sunucu bulunamadı (Update:Index ayarını kontrol edin).");
+        if (canli && rHost.Rows.Count == 0 && !rHost.Messages.Any(m => m.Contains("sınırında"))) uyari.Add($"Splunk'ta index={idx} için son 1 günde log gönderen sunucu bulunamadı (Update:Index ayarını kontrol edin).");
 
         // ERT: kısa sunucu adı → IP'ler
         var adIp = new Dictionary<string, List<string>>();
@@ -351,7 +420,7 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
                 sunucular.Count(s => s.Cveler.Any(x => x.Cve == c && x.Yamali)), sunucular.Count(s => s.Cveler.Any(x => x.Cve == c && !x.Yamali && !x.Gecersiz)), CveAd(c, l),
                 cveKapsayan.GetValueOrDefault(c)?.Keys.OrderBy(x => x).ToList() ?? [], l.Select(x => x.Skor).Where(x => !string.IsNullOrEmpty(x)).Max());
         }).ToList();
-        var rapor = new UpdRapor(DateTime.Now, g, secili, ozet, sunucular, kbs.OrderBy(x => x.Cve).ThenBy(x => x.Urun).ToList(), uyari, KbTablo, idx, disBilgi, ozet.Where(o => !string.IsNullOrEmpty(o.Ad)).ToDictionary(o => o.Cve, o => o.Ad!));
+        var rapor = new UpdRapor(DateTime.Now, g, secili, ozet, sunucular, kbs.OrderBy(x => x.Cve).ThenBy(x => x.Urun).ToList(), uyari, KbTablo, idx, disBilgi, ozet.Where(o => !string.IsNullOrEmpty(o.Ad)).ToDictionary(o => o.Cve, o => o.Ad!), canli, kaynak, veriZamani);
         _onbellek[anahtar] = (DateTime.UtcNow, rapor);
         log.LogInformation("Update raporu: {Cve} CVE, {Sunucu} sunucu, {Gun} gün", secili.Count, sunucular.Count, g);
         return rapor;
@@ -373,6 +442,7 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
         s3.AddRange(r.Kblar.Select(k => new object?[] { k.Cve, k.Kb, k.Urun, k.Platform, k.Onem, k.Etki, k.Tarih, k.Build, string.Join(", ", k.Yerine ?? []) }));
         var s4 = new List<object?[]> { new object?[] { "BİLGİ" },
             new object?[] { $"Rapor: {r.Tarih:dd.MM.yyyy HH:mm} · son {r.Gun} gün · KB tablosu {r.KbTablo} · Splunk index={r.Index} (EventCode 19 = Windows Update kurulum başarılı)" },
+            new object?[] { "Veri kaynağı: " + (r.Kaynak ?? "") },
             new object?[] { "Bir CVE'nin KB'lerinden biri ya da onların yerini alan (Supercedence zinciri, tablodaki aylar kadar) daha yeni bir KB sunucuda kuruluysa 'yamalı' ('KBxxxx kapsıyor' notuyla). 'KB görülmedi' kesin yamasız demek değil: CVE o sunucunun ürününe uygulanmıyor olabilir ya da kurulum Splunk'a loglanmamış olabilir." },
             new object?[] { "Sunucu listesi: son 1 günde Splunk'a Windows logu gönderen sunucular + seçili KB'lerden birini kurmuş sunucular. Log göndermeyen sunucular listede görünmez. Yalnız seçili CVE'lerin KB'leri aranır (diğer güncellemeler sayılmaz)." } };
         if (r.DisAcikBilgi != null) s4.Add([r.DisAcikBilgi]);

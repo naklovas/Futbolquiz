@@ -91,8 +91,8 @@
       <datalist id="cveListe"></datalist>
       <a href="#" id="varsayilan" class="sub">varsayılan</a>
       <label class="sub">Dönem <select id="gun"><option value="7">7 gün</option><option value="30" selected>30 gün</option><option value="60">60 gün</option><option value="90">90 gün</option></select></label>
-      <button type="button" id="getir" class="primary">Getir</button>
-      <button type="button" id="yenile" title="Önbelleği atlayıp Splunk ve KB tablosunu yeniden okur">↻ Yenile</button>
+      <button type="button" id="getir" class="primary" title="Envanter job'unun saat başı doldurduğu tablodan getirir (hızlı)">Getir</button>
+      <button type="button" id="yenile" title="Saatlik tabloyu atlayıp Splunk'ı şimdi sorgular — birkaç dakika sürebilir">⚠ Anlık veri getir <span class="sub">(yavaş)</span></button>
       <span class="sp"></span>
       <button type="button" id="excel">📊 Excel</button>
     </div>
@@ -152,14 +152,15 @@ $("#cveEkle").addEventListener("keydown", e => { if (e.key === "Enter") { e.prev
 $("#cveler").addEventListener("click", e => { const b = e.target.closest("[data-sil]"); if (!b) return; st.cveler = st.cveler.filter(c => c !== b.dataset.sil); kaydet(); cveCiz(); });
 $("#varsayilan").addEventListener("click", e => { e.preventDefault(); st.cveler = [...st.varsayilan]; kaydet(); cveCiz(); });
 
-async function getir(yenile) {
+async function getir(canli) {
   if (!st.cveler.length) { $("#run").innerHTML = `<span class="err">En az bir CVE seçin.</span>`; return; }
-  $("#run").className = "run"; $("#run").innerHTML = `<span><span class="spinner"></span> Splunk'tan seçili KB'lerin kurulum kayıtları ve envanter okunuyor…</span>`;
+  $("#run").className = "run"; $("#run").innerHTML = `<span><span class="spinner"></span> ${canli ? "⚠ Anlık: Splunk'tan seçili KB'lerin kurulum kayıtları okunuyor — birkaç dakika sürebilir…" : "Saatlik tablodan kurulum kayıtları ve envanter okunuyor…"}</span>`;
   $("#getir").disabled = $("#yenile").disabled = true;
   try {
-    st.veri = await getJson(`api/update?cve=${encodeURIComponent(st.cveler.join(","))}&gun=${$("#gun").value}${yenile ? "&yenile=true" : ""}`); cveCiz();
+    st.veri = await getJson(`api/update?cve=${encodeURIComponent(st.cveler.join(","))}&gun=${$("#gun").value}${canli ? "&canli=true&yenile=true" : ""}`); cveCiz(); st.canli = !!canli;
     const v = st.veri;
-    $("#run").innerHTML = `<span><b>${fmt(v.sunucular.length)}</b> sunucu · son ${v.gun} gün · KB tablosu <span class="mono">${esc(v.kbTablo)}</span> · Splunk index=<span class="mono">${esc(v.index)}</span> · ${tarih(v.tarih)}</span>`
+    $("#run").innerHTML = `<span><b>${fmt(v.sunucular.length)}</b> sunucu · son ${v.gun} gün · KB tablosu <span class="mono">${esc(v.kbTablo)}</span> · ${tarih(v.tarih)}</span>`
+      + `<span class="sub">${v.canli ? "⚡ " : "🕐 "}${esc(v.kaynak ?? "")}</span>`
       + (v.disAcikBilgi ? `<span class="sub">${esc(v.disAcikBilgi)}</span>` : "");
     const doms = [...new Set(v.sunucular.map(s => s.domain).filter(Boolean))].sort((a, b) => a.localeCompare(b, "tr"));
     const dv = $("#domF").value; $("#domF").innerHTML = `<option value="">Domain: hepsi</option>` + doms.map(d => `<option${d === dv ? " selected" : ""}>${esc(d)}</option>`).join("") + `<option value="-">(domain yok)</option>`;
@@ -212,8 +213,8 @@ function ciz() {
     || `<tr><td colspan="${9 + v.cveler.length}" class="sub">Gösterilecek sunucu yok.</td></tr>`;
 }
 $("#getir").addEventListener("click", () => getir(false));
-$("#yenile").addEventListener("click", () => getir(true));
-$("#excel").addEventListener("click", () => { if (st.cveler.length) location.href = `api/update/excel?cve=${encodeURIComponent(st.cveler.join(","))}&gun=${$("#gun").value}`; });
+$("#yenile").addEventListener("click", () => { if (confirm("Anlık veri Splunk'tan şimdi sorgulanır ve birkaç dakika sürebilir. Devam edilsin mi?")) getir(true); });
+$("#excel").addEventListener("click", () => { if (st.cveler.length) location.href = `api/update/excel?cve=${encodeURIComponent(st.cveler.join(","))}&gun=${$("#gun").value}${st.canli ? "&canli=true" : ""}`; });
 ["#q", "#durumF", "#domF", "#disF", "#ertF"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", ciz));
 $("#stats").addEventListener("click", e => { const s = e.target.closest(".stat"); if (!s) return; st.kart = st.kart === s.dataset.kart ? "" : s.dataset.kart; ciz(); });
 $("#ozet").addEventListener("click", e => { const t = e.target.closest("[data-kart]"); if (!t) return; st.kart = st.kart === t.dataset.kart ? "" : t.dataset.kart; ciz(); });
@@ -234,7 +235,7 @@ $("#body").addEventListener("click", e => { const tr = e.target.closest("tr.vip"
   let k = null; try { k = JSON.parse(localStorage.getItem("df.updCve") || "null"); } catch {}
   st.cveler = Array.isArray(k) && k.length ? k : [...st.varsayilan];
   cveCiz();
-  if (st.cveler.length) getir(false);
+  // sayfa açılınca veri gelmez (kullanıcı: "CVE'leri seçeyim, ona göre gelsin") — Getir'e basılır
 })();
 </script>
 </body>
