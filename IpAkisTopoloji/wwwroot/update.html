@@ -89,6 +89,7 @@
       <div id="cveler"></div>
       <input id="cveEkle" list="cveListe" placeholder="CVE ekle (numara, ürün ya da KB ile ara)…" style="min-width:300px">
       <datalist id="cveListe"></datalist>
+      <label class="sub" title="Varsayılan listede yalnız Kritik (Critical) ve kod adı olan CVE'ler var"><input type="checkbox" id="kritikDisi"> kritik olmayanları da göster <span id="gizliSay"></span></label>
       <a href="#" id="varsayilan" class="sub">varsayılan</a>
       <label class="sub">Dönem <select id="gun"><option value="7">7 gün</option><option value="30" selected>30 gün</option><option value="60">60 gün</option><option value="90">90 gün</option></select></label>
       <button type="button" id="getir" class="primary" title="Envanter job'unun saat başı doldurduğu tablodan getirir (hızlı)">Getir</button>
@@ -121,31 +122,39 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = n => n == null ? "" : Number(n).toLocaleString("tr-TR");
 const tarih = d => d ? new Date(d).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) : "—";
-const st = { veri: null, cveler: [], varsayilan: [], secenek: [], kart: "", acik: new Set() };
+const st = { veri: null, cveler: [], varsayilan: [], secenek: [], bilinen: {}, kart: "", acik: new Set() };
 async function getJson(u, o) {
   const r = await fetch(u, o); const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j;
 }
 function kaydet() { try { localStorage.setItem("df.updCve", JSON.stringify(st.cveler)); } catch {} }
 // CVE'nin okunur adı: rapordan, yoksa seçenek listesinden
-function cveAd(c) { return st.veri?.adlar?.[c] ?? st.secenek.find(x => x.cve === c)?.ad ?? ""; }
+function cveAd(c) { return st.veri?.adlar?.[c] ?? st.bilinen[c]?.ad ?? ""; }
+// seçenek listesi: yayın tarihi (yeni → eski) · ★ kod adı · ad · önem
+function secenekYaz(j) {
+  st.secenek = j.cveler; for (const c of j.cveler) st.bilinen[c.cve] = c;
+  $("#cveListe").innerHTML = j.cveler.map(c => `<option value="${esc(c.cve)}">${esc([c.tarih, (c.kodAdi ? "★ " : "") + (c.ad ?? ""), ({ Critical: "KRİTİK", Important: "Önemli", Moderate: "Orta", Low: "Düşük" })[c.onem] ?? c.onem, c.kb + " KB"].filter(Boolean).join(" · "))}</option>`).join("");
+  $("#gizliSay").textContent = !$("#kritikDisi").checked && j.gizlenen ? `(${fmt(j.gizlenen)} gizli)` : "";
+}
+const listeUrl = q => `api/update/cveler?q=${encodeURIComponent(q ?? "")}${$("#kritikDisi").checked ? "&hepsi=true" : ""}`;
 function cveCiz() {
-  $("#cveler").innerHTML = st.cveler.map(c => { const s = st.secenek.find(x => x.cve === c);
-    return `<span class="cve" title="${esc(s ? `${s.onem ?? ""} · ${s.etki ?? ""} · ${s.kb} KB, ${s.urun} ürün` : "")}">${esc(c)}${cveAd(c) ? ` <span class="sub">${esc(cveAd(c))}</span>` : ""}<button type="button" data-sil="${esc(c)}" title="Kaldır">×</button></span>`; }).join("")
+  $("#cveler").innerHTML = st.cveler.map(c => { const s = st.bilinen[c]; const tr = s?.tarih ?? st.veri?.ozet?.find(o => o.cve === c)?.tarih;
+    return `<span class="cve" title="${esc(s ? `${s.onem ?? ""} · ${s.etki ?? ""} · ${s.kb} KB, ${s.urun} ürün` : "")}">${s?.onem === "Critical" ? '<span class="r err" style="margin-right:4px">KRİTİK</span>' : ""}${esc(c)}${cveAd(c) ? ` <span class="sub">${s?.kodAdi ? "★ " : ""}${esc(cveAd(c))}</span>` : ""}${tr ? ` <span class="sub">· ${esc(tr)}</span>` : ""}<button type="button" data-sil="${esc(c)}" title="Kaldır">×</button></span>`; }).join("")
     || `<span class="sub">CVE seçilmedi</span>`;
 }
 function cveEkle(v) {
   const m = String(v || "").toUpperCase().match(/CVE-\d{4}-\d{4,7}/g) || [];
   for (const c of m) if (!st.cveler.includes(c)) st.cveler.push(c);
   $("#cveEkle").value = ""; kaydet(); cveCiz();
+  for (const c of m.filter(c => !st.bilinen[c]))
+    getJson(`api/update/cveler?q=${encodeURIComponent(c)}&hepsi=true`).then(t => { for (const x of t.cveler) st.bilinen[x.cve] = x; cveCiz(); }).catch(() => {});
 }
 let araZam;
 $("#cveEkle").addEventListener("input", e => {
   const v = e.target.value;
   if (/CVE-\d{4}-\d{4,7}$/i.test(v) && st.secenek.some(s => s.cve === v.toUpperCase())) { cveEkle(v); return; }
   clearTimeout(araZam); araZam = setTimeout(async () => {
-    try { const j = await getJson("api/update/cveler?q=" + encodeURIComponent(v)); st.secenek = j.cveler;
-      $("#cveListe").innerHTML = j.cveler.map(c => `<option value="${esc(c.cve)}">${esc([c.ad, c.onem, c.kb + " KB"].filter(Boolean).join(" · "))}</option>`).join(""); } catch {}
+    try { secenekYaz(await getJson(listeUrl(v))); } catch {}
   }, 250);
 });
 $("#cveEkle").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); cveEkle(e.target.value); } });
@@ -228,12 +237,21 @@ $("#body").addEventListener("click", e => { const tr = e.target.closest("tr.vip"
     document.querySelectorAll("button").forEach(b => b.disabled = true); return;
   }
   if (me?.yetki && !me.yetki.disari) $("#excel").disabled = true;
-  try { const j = await getJson("api/update/cveler"); st.varsayilan = j.varsayilan; st.secenek = j.cveler;
-    $("#cveListe").innerHTML = j.cveler.map(c => `<option value="${esc(c.cve)}">${esc([c.ad, c.onem, c.kb + " KB"].filter(Boolean).join(" · "))}</option>`).join(""); }
+  try { $("#kritikDisi").checked = localStorage.getItem("df.updKritikDisi") === "1"; } catch {}
+  $("#kritikDisi").addEventListener("change", async () => {
+    try { localStorage.setItem("df.updKritikDisi", $("#kritikDisi").checked ? "1" : "0"); } catch {}
+    try { secenekYaz(await getJson(listeUrl($("#cveEkle").value))); } catch {}
+  });
+  // seçili CVE'lerin bilgisi (kritik olmasalar da) için tüm liste bir kez okunur
+  try { const j = await getJson(listeUrl("")); st.varsayilan = j.varsayilan; secenekYaz(j); }
   catch (e) { $("#uyari").innerHTML = `<div class="uyari">⚠ KB ↔ CVE listesi okunamadı: ${esc(e.message)}</div>`;
     try { const r = await fetch("api/update/cveler").then(r => r.json()); st.varsayilan = r.varsayilan ?? []; } catch {} }
   let k = null; try { k = JSON.parse(localStorage.getItem("df.updCve") || "null"); } catch {}
   st.cveler = Array.isArray(k) && k.length ? k : [...st.varsayilan];
+  cveCiz();
+  // listede olmayan (kritik olmayan / eski) seçili CVE'lerin tarih ve önemi
+  await Promise.all(st.cveler.filter(c => !st.bilinen[c]).slice(0, 20).map(async c => {
+    try { const t = await getJson(`api/update/cveler?q=${encodeURIComponent(c)}&hepsi=true`); for (const x of t.cveler) st.bilinen[x.cve] = x; } catch {} }));
   cveCiz();
   // sayfa açılınca veri gelmez (kullanıcı: "CVE'leri seçeyim, ona göre gelsin") — Getir'e basılır
 })();

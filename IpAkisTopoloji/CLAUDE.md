@@ -1831,3 +1831,8 @@ DELETE-INSERT şablonu; kurulum son 2 saat, ilk yüklemede -90d), DeltaFlow YALN
 eski Splunk yolu (OnbellekDakika=15). `UpdRapor.Canli / Kaynak / VeriZamani`; son yükleme `Update:TabloEskiSaat`=3 saatten eskiyse uyarı; tablo yoksa (208/207) açık hata.
 Uçlar `/api/update?canli=true`, `/api/update/excel?canli=`. Sayfa: açılışta istek YOK ("CVE seçip Getir'e basın"); "Getir" = tablo, "⚠ Anlık veri getir (yavaş)" onaylı
 (canli+yenile); bantta "🕐 Saatlik tablo … son yükleme" / "⚡ Anlık: Splunk"; Excel son kullanılan kaynakla.
+CVE SEÇİM LİSTESİ (kullanıcı: "neye göre sıralanıyor, çıkış tarihleri yazsın, kritikler gözüksün, kritik olmayanları göster işaretlersem gelsin, NemesIIS gibi kod adı koyalım"):
+`CvelerAsync(q, ct, hepsi)` → (liste, gizlenen); sıra yayın tarihi (en erken Release_date) yeni → eski, sonra Critical, kod adlı, CVE no; varsayılan yalnız Critical + kod adı olan
+(`Update:CveAdlari`; Important olan iis2bleed / IIS Forms kod adlı olduğu için görünür), `?hepsi=true` tümü (en çok 500); arama CVE, ürün, KB, ad. `UpdCveSecenek.KodAdi`, Tarih
+"dd.MM.yyyy". Sayfa: datalist satırı "tarih · ★ ad · KRİTİK/Önemli · N KB", "kritik olmayanları da göster (N gizli)" kutucuğu (localStorage `df.updKritikDisi`); çiplerde KRİTİK rozeti,
+★ kod adı, yayın tarihi (`st.bilinen`, listede olmayan seçili CVE'ler tek tek `?q=CVE&hepsi=true` ile). Kod adı yalnız config'ten (MS dışa aktarımında yok).

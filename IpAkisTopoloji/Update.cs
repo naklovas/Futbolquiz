@@ -23,7 +23,7 @@ record UpdSunucu(string Host, List<string> Ipler, string? Segment, string? Domai
     string? DisAcik, DateTime? SonLog, DateTime? SonGuncelleme, int GuncellemeSayisi, List<string> KuruluKblar, List<UpdCveDurum> Cveler, string Durum, bool ErtteYok, string? Os = null, string? OsKaynak = null);
 record UpdRapor(DateTime Tarih, int Gun, List<string> Cveler, List<UpdCveOzet> Ozet, List<UpdSunucu> Sunucular, List<UpdKb> Kblar, List<string> Uyarilar,
     string KbTablo, string Index, string? DisAcikBilgi, Dictionary<string, string>? Adlar = null, bool Canli = false, string? Kaynak = null, DateTime? VeriZamani = null);
-record UpdCveSecenek(string Cve, string? Onem, string? Etki, string? Tarih, int Kb, int Urun, string? Ad = null);
+record UpdCveSecenek(string Cve, string? Onem, string? Etki, string? Tarih, int Kb, int Urun, string? Ad = null, bool KodAdi = false);
 
 sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpClientFactory factory, DisErisimService disErisim, ILogger<UpdateService> log)
 {
@@ -224,15 +224,27 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
         finally { _kilit.Release(); }
     }
 
-    public async Task<List<UpdCveSecenek>> CvelerAsync(string? q, CancellationToken ct)
+    // CVE seçim listesi (kullanıcı: "neye göre sıralanıyor, çıkış tarihleri yazsın, kritikler gözüksün, 'kritik olmayanları göster' işaretlersem onlar da gelsin, kod adı
+    // varsa (NemesIIS) koyalım"): yayın tarihi yeni → eski, sonra kritik, sonra CVE no; varsayılan yalnız Critical + kod adı olanlar (Update:CveAdlari; iis2bleed / IIS Forms
+    // Important ama kod adlı), hepsi=true tümü. Arama CVE no, ürün, KB ve addaki metinde.
+    public async Task<(List<UpdCveSecenek> Liste, int Gizlenen)> CvelerAsync(string? q, CancellationToken ct, bool hepsi = false)
     {
         var k = await KatalogAsync(ct);
-        return k.GroupBy(x => x.Cve)
-            .Where(g => string.IsNullOrWhiteSpace(q) || g.Key.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)
-                || g.Any(x => (x.Urun ?? "").Contains(q.Trim(), StringComparison.OrdinalIgnoreCase) || x.Kb.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)))
-            .Select(g => new UpdCveSecenek(g.Key, g.Select(x => x.Onem).FirstOrDefault(x => x != null), g.Select(x => x.Etki).FirstOrDefault(x => x != null),
-                g.Select(x => x.Tarih).FirstOrDefault(x => x != null), g.Select(x => x.Kb).Distinct().Count(), g.Select(x => x.Urun).Distinct().Count(), CveAd(g.Key, g)))
-            .OrderByDescending(x => x.Onem == "Critical").ThenBy(x => x.Cve).Take(300).ToList();
+        var adlar = CveAdlari; var t = q?.Trim() ?? "";
+        static DateTime? Tar(string? v) => DateTime.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
+        var tum = k.GroupBy(x => x.Cve)
+            .Select(g => (Tarih: g.Select(x => Tar(x.Tarih)).Where(x => x != null).Min(), S: new UpdCveSecenek(g.Key,
+                g.Select(x => x.Onem).FirstOrDefault(x => x == "Critical") ?? g.Select(x => x.Onem).FirstOrDefault(x => x != null),
+                g.Select(x => x.Etki).FirstOrDefault(x => x != null), null, g.Select(x => x.Kb).Distinct().Count(), g.Select(x => x.Urun).Distinct().Count(),
+                CveAd(g.Key, g), adlar.ContainsKey(g.Key)), Metin: string.Join(" ", g.Select(x => x.Urun + " " + x.Kb))))
+            .Where(x => t.Length == 0 || x.S.Cve.Contains(t, StringComparison.OrdinalIgnoreCase) || x.Metin.Contains(t, StringComparison.OrdinalIgnoreCase)
+                || (x.S.Ad ?? "").Contains(t, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        bool Gor((DateTime? Tarih, UpdCveSecenek S, string Metin) x) => hepsi || x.S.Onem == "Critical" || x.S.KodAdi;
+        var liste = tum.Where(Gor)
+            .OrderByDescending(x => x.Tarih ?? DateTime.MinValue).ThenByDescending(x => x.S.Onem == "Critical").ThenByDescending(x => x.S.KodAdi).ThenByDescending(x => x.S.Cve)
+            .Take(500).Select(x => x.S with { Tarih = x.Tarih?.ToString("dd.MM.yyyy") }).ToList();
+        return (liste, tum.Count(x => !Gor(x)));
     }
 
     // ---- rapor (aynı CVE + gün için Update:OnbellekDakika=15 önbellek) ----

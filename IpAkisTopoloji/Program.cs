@@ -1429,9 +1429,9 @@ app.MapGet("/api/update", async (string? cve, int? gun, bool? yenile, bool? canl
     try { return Results.Ok(await u.RaporAsync(UpdCve(cve), gun, yenile == true, ct, canli == true)); }
     catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message }); }
 });
-app.MapGet("/api/update/cveler", async (string? q, UpdateService u, CancellationToken ct) =>
+app.MapGet("/api/update/cveler", async (string? q, bool? hepsi, UpdateService u, CancellationToken ct) =>
 {
-    try { return Results.Ok(new { varsayilan = u.VarsayilanCve, tablo = u.KbTablo, cveler = await u.CvelerAsync(q, ct) }); }
+    try { var (l, gizli) = await u.CvelerAsync(q, ct, hepsi == true); return Results.Ok(new { varsayilan = u.VarsayilanCve, tablo = u.KbTablo, cveler = l, gizlenen = gizli }); }
     catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message, varsayilan = u.VarsayilanCve, tablo = u.KbTablo }); }
 });
 app.MapGet("/api/update/excel", async (string? cve, int? gun, bool? canli, HttpContext ctx, IConfiguration cfg, UpdateService u, CancellationToken ct) =>
