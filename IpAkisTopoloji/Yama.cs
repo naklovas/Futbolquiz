@@ -1,0 +1,157 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Microsoft.Data.SqlClient;
+
+// Yama kontrol (wwwroot/yama.html; kullanıcı: "Zafiyet vs Güncelleme zafiyet temelliydi; şimdi yama bakış açısından: aylık güncellemeleri alan / almayan makineler —
+// önce Windows, Linux sonra"). Kaynak: saatlik tablo (Update:KurulumTablosu / HostTablosu, kullanıcının job'u doldurur) — MESAJ'daki
+// "2026-12 Cumulative Update for <ürün> (KBn)" / "Security Monthly Quality Rollup" / "Security Only Quality Update" satırlarından ay + ürün okunur.
+// Windows (işletim sistemi) ve .NET Framework aylık güncellemeleri ayrı izlenir; seçilen ay ve sonrasının güncellemesi kuruluysa "aldı".
+// Preview (isteğe bağlı önizleme) güncellemeleri sayılmaz. Bant dışı (OOB) "Security Update for Windows (KBn)" ay içermez, sayılmaz.
+// Sunucu listesi = Windows logu gönderenler (HostTablosu) ∪ aylık güncelleme kaydı olanlar. Zenginleştirme Zafiyet vs Güncelleme ile ortak (UpdateService.OrtakAsync).
+
+record YamaKayit(string Ay, string Tur, string Kb, string? Urun, DateTime? Tarih);
+record YamaSunucu(string Host, List<string> Ipler, string? Segment, string? Domain, string? Vlan, List<string> Uygulamalar, string? Muhafiz, string? IsletenBirim,
+    string? DisAcik, string? Os, string? OsKaynak, DateTime? SonLog, YamaKayit? Windows, YamaKayit? Net, string Durum, string NetDurum, int? Gecikme, bool ErtteYok,
+    List<YamaKayit> Gecmis);
+record YamaAy(string Ay, int Windows, int Net);
+record YamaRapor(DateTime Tarih, string Ay, List<string> Aylar, List<YamaAy> SonAyDagilimi, List<YamaSunucu> Sunucular, List<string> Uyarilar, string? Kaynak,
+    DateTime? VeriZamani, string? DisAcikBilgi);
+
+sealed partial class UpdateService
+{
+    // ay + tür + ürün + KB; "Cumulative Update Preview for" ve "Dynamic Cumulative Update" eşleşmez (tür'den hemen sonra " for " ve ay'dan hemen sonra tür gerekir)
+    static readonly Regex _aylikRx = new(@"(?<ay>\d{4}-\d{2}) (?<tur>Cumulative Update|Security Monthly Quality Rollup|Security Only Quality Update|Cumulative Security Update) for (?<urun>.+?) \(KB(?<kb>\d{6,8})\)",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    internal static YamaKayit? AylikCoz(string? mesaj, DateTime? tarih)
+    {
+        if (mesaj == null || _aylikRx.Match(mesaj) is not { Success: true } m) return null;
+        var urun = m.Groups["urun"].Value.Trim();
+        string tur = urun.Contains(".NET", StringComparison.OrdinalIgnoreCase) ? ".NET"
+            : Regex.IsMatch(urun, @"windows|server operating system", RegexOptions.IgnoreCase) ? "Windows" : "Diğer";
+        return new YamaKayit(m.Groups["ay"].Value, tur, "KB" + m.Groups["kb"].Value, urun, tarih);
+    }
+    // varsayılan ay: ayın 2. salısı (Patch Tuesday) geçtiyse bu ay, geçmediyse önceki ay
+    internal static string VarsayilanAy(DateTime bugun)
+    {
+        var ilk = new DateTime(bugun.Year, bugun.Month, 1);
+        var sali = ilk.AddDays(((int)DayOfWeek.Tuesday - (int)ilk.DayOfWeek + 7) % 7 + 7);
+        return (bugun.Date >= sali ? ilk : ilk.AddMonths(-1)).ToString("yyyy-MM");
+    }
+    static int AyFarki(string a, string b) // a - b (ay)
+        => DateTime.TryParseExact(a + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var x)
+           && DateTime.TryParseExact(b + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var y)
+            ? (x.Year - y.Year) * 12 + x.Month - y.Month : 0;
+
+    readonly ConcurrentDictionary<string, (DateTime Zaman, YamaRapor R)> _yamaOnbellek = new();
+    public async Task<YamaRapor> YamaAsync(string? ay, bool yenile, CancellationToken ct)
+    {
+        string secAy = ay is { Length: 7 } && Regex.IsMatch(ay, @"^\d{4}-\d{2}$") ? ay : VarsayilanAy(DateTime.Today);
+        if (!yenile && _yamaOnbellek.TryGetValue(secAy, out var o) && DateTime.UtcNow - o.Zaman < TimeSpan.FromMinutes(Math.Max(1, Ayar.GetValue("TabloOnbellekDakika", 2)))) return o.R;
+
+        var uyari = new List<string>();
+        // 1) saatlik tablo: son 13 ayın aylık güncelleme kayıtları + log gönderen sunucular
+        var kayit = new Dictionary<string, (string Ad, List<YamaKayit> L)>();
+        var hostlar = new Dictionary<string, (string Ad, DateTime? SonLog)>();
+        DateTime? son = null;
+        await using (var c = new SqlConnection(BaglantiCumlesi ?? throw new InvalidOperationException("ConnectionStrings:Envanter tanımlı değil.")))
+        {
+            await c.OpenAsync(ct);
+            try
+            {
+                await using (var cmd = new SqlCommand($"SELECT HOST, SON_LOG, GUNCELLEME FROM {HostTablo} WITH (NOLOCK)", c) { CommandTimeout = 120 })
+                await using (var rd = await cmd.ExecuteReaderAsync(ct))
+                    while (await rd.ReadAsync(ct))
+                    {
+                        if (rd.IsDBNull(0)) continue;
+                        var h = rd.GetString(0); var k = KisaAd(h);
+                        DateTime? t = rd.IsDBNull(1) ? null : rd.GetDateTime(1);
+                        if (!hostlar.TryGetValue(k, out var e) || t > e.SonLog) hostlar[k] = (h, t);
+                        if (!rd.IsDBNull(2) && (son == null || rd.GetDateTime(2) > son)) son = rd.GetDateTime(2);
+                    }
+                await using (var cmd = new SqlCommand($"""
+                    SELECT HOST, KB, SON_KURULUM, MESAJ, GUNCELLEME FROM {KurulumTablo} WITH (NOLOCK)
+                    WHERE SON_KURULUM >= DATEADD(month, -13, GETDATE())
+                      AND (MESAJ LIKE N'%Cumulative Update for%' OR MESAJ LIKE N'%Quality Rollup for%' OR MESAJ LIKE N'%Quality Update for%' OR MESAJ LIKE N'%Cumulative Security Update for%')
+                    """, c) { CommandTimeout = 120 })
+                await using (var rd = await cmd.ExecuteReaderAsync(ct))
+                    while (await rd.ReadAsync(ct))
+                    {
+                        if (rd.IsDBNull(0)) continue;
+                        if (!rd.IsDBNull(4) && (son == null || rd.GetDateTime(4) > son)) son = rd.GetDateTime(4);
+                        if (AylikCoz(rd.IsDBNull(3) ? null : rd.GetString(3), rd.IsDBNull(2) ? null : rd.GetDateTime(2)) is not { } y) continue;
+                        var h = rd.GetString(0); var k = KisaAd(h);
+                        if (!kayit.TryGetValue(k, out var e)) kayit[k] = e = (h, []);
+                        e.L.Add(y);
+                    }
+            }
+            catch (SqlException ex) when (ex.Number is 208 or 207)
+            {
+                throw new InvalidOperationException($"Saatlik tablo okunamadı ({KurulumTablo} / {HostTablo}): {ex.Message} — sql/update_kurulum.sql ve envanter job'u gerekli.");
+            }
+        }
+        foreach (var (k, e) in kayit) if (!hostlar.ContainsKey(k)) hostlar[k] = (e.Ad, null);
+        if (son is { } ts && DateTime.Now - ts > TimeSpan.FromHours(Math.Max(1, Ayar.GetValue("TabloEskiSaat", 3))))
+            uyari.Add($"Saatlik tablo {ts:dd.MM.yyyy HH:mm}'den beri güncellenmemiş — envanter job'unu kontrol edin.");
+        if (kayit.Count == 0)
+            uyari.Add("Tabloda aylık güncelleme mesajı bulunamadı — job'un MESAJ kolonunu doldurduğundan emin olun (\"2026-12 Cumulative Update for …\" metni buradan okunur).");
+
+        // 2) zenginleştirme
+        var o2 = await OrtakAsync(uyari, ct);
+        var env = o2.Env;
+        var sunucular = new List<YamaSunucu>();
+        foreach (var (k, (ad, sonLog)) in hostlar)
+        {
+            var ipler = o2.AdIp.GetValueOrDefault(k) ?? [];
+            var apps = ipler.SelectMany(env.AppsOnIp).ToList();
+            var seg = ipler.Select(env.FindSegment).FirstOrDefault(s => s != null);
+            (string Os, string Kaynak)? osB = o2.OsAd.TryGetValue(k, out var oa) ? oa
+                : ipler.Select(i => o2.OsIp.TryGetValue(i, out var oi) ? oi : ((string, string)?)null).FirstOrDefault(x => x != null);
+            var gecmis = (kayit.GetValueOrDefault(k).L ?? []).OrderByDescending(x => x.Ay).ThenByDescending(x => x.Tarih).ToList();
+            var win = gecmis.FirstOrDefault(x => x.Tur == "Windows");
+            var net = gecmis.FirstOrDefault(x => x.Tur == ".NET");
+            string durum = win == null ? "kayıt yok" : string.CompareOrdinal(win.Ay, secAy) >= 0 ? "aldı" : "almadı";
+            string netDurum = net == null ? "kayıt yok" : string.CompareOrdinal(net.Ay, secAy) >= 0 ? "aldı" : "almadı";
+            int? gecikme = win == null ? null : Math.Max(0, AyFarki(secAy, win.Ay));
+            sunucular.Add(new YamaSunucu(ad, ipler, seg?.Label, seg?.Domain, seg?.Vlan,
+                apps.Select(a => a.AppName).OfType<string>().Where(a => a.Length > 0 && !env.IsSystemApp(a)).Distinct().Take(6).ToList(),
+                apps.Select(a => a.VarlikMuhafizi).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)),
+                apps.Select(a => a.SunucuIsletenBirim).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)),
+                ipler.Select(i => o2.Dis.GetValueOrDefault(i)).FirstOrDefault(x => x != null),
+                osB?.Os, osB?.Kaynak, sonLog, win, net, durum, netDurum, gecikme, ipler.Count == 0, gecmis.Take(40).ToList()));
+        }
+        string[] sira = ["almadı", "kayıt yok", "aldı"];
+        sunucular = [.. sunucular.OrderBy(s => s.DisAcik == null ? 1 : 0).ThenBy(s => Array.IndexOf(sira, s.Durum)).ThenByDescending(s => s.Gecikme ?? 99)
+            .ThenBy(s => s.Host, StringComparer.OrdinalIgnoreCase)];
+
+        // ay seçenekleri (verideki aylar + varsayılan) ve "son kurulan ay" dağılımı
+        var aylar = kayit.Values.SelectMany(x => x.L).Select(x => x.Ay).Append(VarsayilanAy(DateTime.Today)).Append(secAy)
+            .Distinct().OrderByDescending(x => x).Take(13).ToList();
+        var dag = aylar.Select(a => new YamaAy(a, sunucular.Count(s => s.Windows?.Ay == a), sunucular.Count(s => s.Net?.Ay == a))).ToList();
+        string kaynak = $"Saatlik tablo: {KurulumTablo} + {HostTablo}" + (son is { } t2 ? $" · son yükleme {t2:dd.MM.yyyy HH:mm}" : " · tablo boş")
+            + $" · İşletim sistemi: MSY {sunucular.Count(x => x.OsKaynak == "MSY"):N0}, ÇSY {sunucular.Count(x => x.OsKaynak == "ÇSY"):N0}, bulunamadı {sunucular.Count(x => x.Os == null):N0}";
+        var r = new YamaRapor(DateTime.Now, secAy, aylar, dag, sunucular, uyari, kaynak, son, o2.DisBilgi);
+        _yamaOnbellek[secAy] = (DateTime.UtcNow, r);
+        return r;
+    }
+
+    public static byte[] YamaExcel(YamaRapor r)
+    {
+        static string T(DateTime? d) => d?.ToString("dd.MM.yyyy HH:mm") ?? "";
+        var s1 = new List<object?[]> { new object?[] { "SUNUCU", "IP", "DOMAIN", "SEGMENT", "VLAN", "İNTERNETE AÇIK", "UYGULAMA (ERT)", "VARLIK MUHAFIZI", "İŞLETEN BİRİM",
+            "İŞLETİM SİSTEMİ", $"WINDOWS {r.Ay}", "SON WINDOWS GÜNCELLEMESİ (AY)", "KB", "KURULUM", "GERİDE (AY)", $".NET {r.Ay}", "SON .NET GÜNCELLEMESİ (AY)", ".NET KB", "SON LOG", "ERT'DE" } };
+        foreach (var s in r.Sunucular)
+            s1.Add([s.Host, string.Join(", ", s.Ipler), s.Domain, s.Segment, s.Vlan, s.DisAcik != null ? "evet · " + s.DisAcik : "", string.Join(" | ", s.Uygulamalar),
+                s.Muhafiz, s.IsletenBirim, s.Os, s.Durum, s.Windows?.Ay, s.Windows?.Kb, T(s.Windows?.Tarih), s.Gecikme, s.NetDurum, s.Net?.Ay, s.Net?.Kb, T(s.SonLog), s.ErtteYok ? "yok" : "var"]);
+        var s2 = new List<object?[]> { new object?[] { "AY", "SON WINDOWS GÜNCELLEMESİ BU AY OLAN SUNUCU", "SON .NET GÜNCELLEMESİ BU AY OLAN SUNUCU" } };
+        s2.AddRange(r.SonAyDagilimi.Select(a => new object?[] { a.Ay, a.Windows, a.Net }));
+        var s3 = new List<object?[]> { new object?[] { "SUNUCU", "AY", "TÜR", "KB", "ÜRÜN", "KURULUM" } };
+        foreach (var s in r.Sunucular) foreach (var g in s.Gecmis) s3.Add([s.Host, g.Ay, g.Tur, g.Kb, g.Urun, T(g.Tarih)]);
+        var s4 = new List<object?[]> { new object?[] { "BİLGİ" },
+            new object?[] { $"Rapor: {r.Tarih:dd.MM.yyyy HH:mm} · seçilen ay {r.Ay}" },
+            new object?[] { "Veri kaynağı: " + (r.Kaynak ?? "") },
+            new object?[] { "Windows Update kurulum olaylarının mesajındaki 'yyyy-MM Cumulative Update / Security Monthly Quality Rollup for …' metninden ay okunur. Seçilen ayın ya da daha yeni bir ayın aylık güncellemesi kuruluysa 'aldı'. Önizleme (Preview) ve bant dışı (OOB) güncellemeler sayılmaz." },
+            new object?[] { "'kayıt yok': sunucu Windows logu gönderiyor ama tabloda (son 13 ay) hiç aylık güncelleme kaydı yok — job'un ilk yükleme aralığından eski olabilir ya da güncelleme başka yolla kuruluyor olabilir." } };
+        return Xlsx.Yaz([("Sunucular", s1), ("Aylara göre", s2), ("Güncelleme geçmişi", s3), ("Bilgi", s4)]);
+    }
+}

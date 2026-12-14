@@ -25,8 +25,33 @@ record UpdRapor(DateTime Tarih, int Gun, List<string> Cveler, List<UpdCveOzet> O
     string KbTablo, string Index, string? DisAcikBilgi, Dictionary<string, string>? Adlar = null, bool Canli = false, string? Kaynak = null, DateTime? VeriZamani = null);
 record UpdCveSecenek(string Cve, string? Onem, string? Etki, string? Tarih, int Kb, int Urun, string? Ad = null, bool KodAdi = false);
 
-sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpClientFactory factory, DisErisimService disErisim, ILogger<UpdateService> log)
+sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpClientFactory factory, DisErisimService disErisim, ILogger<UpdateService> log)
 {
+    // ---- Yama kontrol sayfasıyla (Yama.cs) ortak zenginleştirme: ERT ad → IP, segment, uygulama, internete açık, işletim sistemi ----
+    internal sealed record Ortak(EnvanterSnapshot Env, Dictionary<string, List<string>> AdIp, Dictionary<string, string> Dis, string? DisBilgi,
+        Dictionary<string, (string Os, string Kaynak)> OsAd, Dictionary<string, (string Os, string Kaynak)> OsIp);
+    internal async Task<Ortak> OrtakAsync(List<string> uyari, CancellationToken ct)
+    {
+        var env = await envanter.GetAsync(false, ct);
+        var osH = await OsHaritaAsync(ct);
+        if (osH.Uyari != null) uyari.Add(osH.Uyari);
+        Dictionary<string, string> dis = new(); string? disBilgi = null;
+        try
+        {
+            var dl = await disErisim.ListeAsync(1, ct);
+            dis = UcmdbService.DisAcikHarita(dl, env);
+            disBilgi = $"İnternete açık: {dis.Count:N0} IP (internetten erişilen servisler · son gün {dl.SonGun:dd.MM.yyyy}; VIP üyeleri dahil)";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { uyari.Add("İnternete açıklık okunamadı: " + ex.Message); }
+        var adIp = new Dictionary<string, List<string>>();
+        foreach (var ip in env.HostIps)
+            foreach (var a in env.AppsOnIp(ip).Select(a => a.UnixName).Where(a => !string.IsNullOrWhiteSpace(a)).Select(KisaAd).Distinct())
+            { if (!adIp.TryGetValue(a, out var l)) adIp[a] = l = []; if (!l.Contains(ip)) l.Add(ip); }
+        return new Ortak(env, adIp, dis, disBilgi, osH.Ad, osH.Ip);
+    }
+    internal string? BaglantiCumlesi => Baglanti;
+    internal IConfigurationSection Ayar => U;
+
     IConfigurationSection U => cfg.GetSection("Update");
     string? Baglanti => U["Baglanti"] is { Length: > 0 } b ? b : cfg.GetConnectionString("Envanter");
     // tablo adı yalnız harf, rakam, _ . - [ ] (SQL'e metin olarak girer)

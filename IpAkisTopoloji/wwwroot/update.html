@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DeltaFlow · Update raporu</title>
+<title>DeltaFlow · Zafiyet vs Güncelleme</title>
 <link rel="icon" href="deltaflow.svg">
 <!--
   Update (güncelleme) raporu (Update.cs): seçilen CVE'ler için sunucularda gerekli KB kurulmuş mu.
@@ -74,9 +74,10 @@
 <body>
 <header>
   <img src="deltaflow.svg" alt="">
-  <div><h1>Update raporu</h1>
+  <div><h1>Zafiyet vs Güncelleme</h1>
     <div class="sub">Seçilen CVE'ler için sunucularda gerekli güncelleme (KB) kurulmuş mu · Windows Update kurulum logu (Splunk) + Microsoft KB ↔ CVE listesi + envanter</div></div>
   <span class="sp"></span>
+  <a href="yama.html" target="_blank" rel="noopener">Yama kontrol ↗</a>
   <a href="zafiyet.html" target="_blank" rel="noopener">Açıklık taraması ↗</a>
   <a href="webconfig.html" target="_blank" rel="noopener">config taraması ↗</a>
   <a href="./">← DeltaFlow</a>
@@ -233,7 +234,7 @@ $("#body").addEventListener("click", e => { const tr = e.target.closest("tr.vip"
   const me = await fetch("api/me").then(r => r.ok ? r.json() : null).catch(() => null);
   $("#me").textContent = me?.name || "—";
   if (me?.yetki && !me.yetki.update && !me.yetki.zafiyet) {
-    $("#run").className = "run hata"; $("#run").innerHTML = `<span class="err">🔒 Update raporu yetkiniz yok. Yetki DokuPanel'den verilir (Yetki:Update ya da açıklık taraması yetkisi).</span>`;
+    $("#run").className = "run hata"; $("#run").innerHTML = `<span class="err">🔒 Zafiyet vs Güncelleme yetkiniz yok. Yetki DokuPanel'den verilir (Yetki:Update ya da açıklık taraması yetkisi).</span>`;
     document.querySelectorAll("button").forEach(b => b.disabled = true); return;
   }
   if (me?.yetki && !me.yetki.disari) $("#excel").disabled = true;

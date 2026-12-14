@@ -61,7 +61,8 @@ topoloji çizer ve şirket içi AI'a etki analizi yaptırır. Canlıda IIS'te, W
 | `../DisErisimServisi/` | AYRI Windows servisi (repo kökünde): her gece önceki günün firewall + Carbon Black verisinden internetten erişilen iç servisleri DF_DIS_ERISIM*'e yazar |
 | `Kripto.cs` | Kripto envanteri (`wwwroot/kripto.html`): Nessus sertifika (10863) / şifre takımı (21643) / SSH (70657) / TLS sürümü sonuçlarından sunucu × port anahtar, imza, ileri gizlilik, PQC önceliği (DF_KRIPTO_ENVANTER) |
 | `Waf.cs` | WAF raporu (`wwwroot/waf.html`): kullanıcının WAF VIP tablosu (Waf:Tablo) → havuz (Entropi IP:port / IP; F5 dökümü yalnız tanımlıysa) → üyeler (F5 sağlık logu, DF_F5_HAVUZ_UYE) + Entropi karşılaştırması |
-| `Update.cs` | Update (güncelleme) raporu (`wwwroot/update.html`): seçilen CVE'ler için sunucularda KB kurulmuş mu — KB ↔ CVE doku tablosu (Update:KbTablosu, MS Security Update Guide dışa aktarımı) + Splunk Windows olay logu EventCode 19 + ERT / segment / internete açık |
+| `Update.cs` | Zafiyet vs Güncelleme (eski adı Update raporu; `wwwroot/update.html`): seçilen CVE'ler için sunucularda KB kurulmuş mu — KB ↔ CVE doku tablosu (Update:KbTablosu, MS Security Update Guide dışa aktarımı) + Splunk Windows olay logu EventCode 19 + ERT / segment / internete açık |
+| `Yama.cs` | Yama kontrol (`wwwroot/yama.html`, `partial UpdateService`): seçilen ayın aylık Windows / .NET güncellemesini alan / almayan sunucular — saatlik kurulum tablosunun MESAJ'ından ay |
 | `Yetki.cs` | İşlem + sayfa yetkileri (yazma, topoloji, dışa aktarma, toplu tahmin, TLS, fiziksel, açıklık taraması, erişim, işlev, etiket, eksik, imza, segment, dış erişim, kripto, dış erişim inceleme / dışlamalar / karar, config taraması) — DokuPanel site kayıtları |
 | `AuthHelper.cs` | Kullanıcının verdiği DokuPanel yetki helper'ı (namespace `AppRel`), anahtar config'den |
 
@@ -1840,3 +1841,15 @@ HATA (canlı: "İşletim sistemi bilgisi: An item with the same key has already 
 adlı kolonlar (id / ID; büyük-küçük harf duyarlı collation) → kolon sözlüğü OrdinalIgnoreCase ToDictionary patlıyordu → GroupBy + First (Update.cs OS ve katalog okuma,
 Etiket.cs SanalEnvanter). OsHaritaAsync'te kaynak başına her hata yakalanır (biri bozulsa diğeri okunur). Bant bilgisine "İşletim sistemi: MSY n, ÇSY m, bulunamadı k sunucu".
 Case-sensitive test DB'sinde id + ID kolonlu tabloyla denendi.
+
+## Yama kontrol (14.12.2026)
+Kullanıcı: "Update sayfasının adı Zafiyet vs Güncelleme olsun (zafiyet temelliydi); yama bakış açısından Yama Kontrol sayfası — aylık güncellemeleri alan / almayan makineler;
+Linux da lazım ama nasıl bilmiyorum, önce Windows". update.html başlığı / sekme bağlantısı "Zafiyet vs Güncelleme" (URL aynı), topoloji sekme çubuğunda "Yama kontrol ↗".
+`Yama.cs` (`sealed partial class UpdateService`; ortak zenginleştirme `OrtakAsync` → ERT ad → IP, env, internete açık, MSY / ÇSY OS): saatlik tablodan son 13 ayın aylık güncelleme
+satırları (MESAJ LIKE Cumulative Update for / Quality Rollup for / Quality Update for / Cumulative Security Update for) → `AylikCoz` regex `yyyy-MM <tür> for <ürün> (KBn)`
+(Preview ve "Dynamic Cumulative Update" eşleşmez; OOB "Security Update for Windows" ay içermez → sayılmaz); tür .NET / Windows (windows | server operating system) / Diğer.
+Sunucu = HostTablosu ∪ kaydı olanlar; Windows ve .NET için son ay; seçilen ay (varsayılan `VarsayilanAy`: ayın 2. salısı geçtiyse bu ay) ≥ → "aldı", eski → "almadı" + `Gecikme`
+(ay), hiç yok → "kayıt yok". Sıra internete açık önce, almadı, kayıt yok, aldı; gecikme büyük önce. `YamaRapor.Aylar` (seçici), `SonAyDagilimi` (son kurulan ay → sunucu).
+Uçlar GET `/api/yama?ay=yyyy-MM&yenile=`, `/api/yama/excel?ay=` (Disari; Sunucular, Aylara göre, Güncelleme geçmişi, Bilgi). Yetki `/api/yama` → Update | Zafiyet.
+Sayfa (tablodan, hızlı olduğu için açılışta yüklenir): ay seçici, kartlar (aldı / almadı / kayıt yok / internete açık + almadı / .NET almadı; tıkla süz), son kurulan ay çubukları
+(tıkla), süzgeçler (Windows / .NET durumu, işletim sistemi, domain, internete açık, ERT dışı), satıra tıkla → aylık güncelleme geçmişi. LINUX: henüz yok (kaynak belirlenmedi).

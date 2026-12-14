@@ -1440,6 +1440,18 @@ app.MapGet("/api/update/excel", async (string? cve, int? gun, bool? canli, HttpC
     try { return Results.File(UpdateService.Excel(await u.RaporAsync(UpdCve(cve), gun, false, ct, canli == true)), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"update_raporu_{DateTime.Now:yyyyMMdd_HHmm}.xlsx"); }
     catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message }); }
 });
+// Yama kontrol (Yama.cs): aylık Windows / .NET güncellemelerini alan / almayan sunucular (saatlik tablodan)
+app.MapGet("/api/yama", async (string? ay, bool? yenile, UpdateService u, CancellationToken ct) =>
+{
+    try { return Results.Ok(await u.YamaAsync(ay, yenile == true, ct)); }
+    catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message }); }
+});
+app.MapGet("/api/yama/excel", async (string? ay, HttpContext ctx, IConfiguration cfg, UpdateService u, CancellationToken ct) =>
+{
+    if (!Yetki.Var(cfg, ctx, Yetki.Disari)) return Yetki.Red(ctx, "Dışa aktarma");
+    try { return Results.File(UpdateService.YamaExcel(await u.YamaAsync(ay, false, ct)), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"yama_kontrol_{DateTime.Now:yyyyMMdd_HHmm}.xlsx"); }
+    catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message }); }
+});
 app.MapPost("/api/waf/f5", (WafF5Istek? r, WafService w) => Results.Ok(new { basladi = w.F5Baslat(r?.Bastan == true) }));
 app.MapGet("/api/waf/excel", async (HttpContext ctx, IConfiguration cfg, WafService w, CancellationToken ct) =>
 {
