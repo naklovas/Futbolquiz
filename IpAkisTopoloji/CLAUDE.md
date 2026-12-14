@@ -1818,3 +1818,8 @@ başlayan ilk kolon; eşleşme önce Splunk host kısa adı ↔ Vm / DnsName / V
 ws2012r2 / ws2022 / w10 / w11 / linux. Uygulanabilirlik: OS biliniyor, CVE'nin yalnız OS ürünlü KB'leri var (.NET gibi OS dışı ürün yok) ve hiçbiri bu OS için değilse
 `UpdCveDurum.Gecersiz` → hücre "— bu OS'ta yok", eksik sayılmaz; tüm seçili CVE'ler geçersizse durum "bu OS'a uygulanmaz". Kapsayan KB başka OS'un güncellemesiyse sayılmaz.
 Sayfada "İşletim sistemi" kolonu (kısaltılmış ad + MSY / ÇSY rozeti), aramada, Durum süzgecinde; Excel Sunucular İŞLETİM SİSTEMİ. .NET sürümü (4.8 mi) yine bilinmiyor.
+.NET TOPLU GÜNCELLEME (canlı: Server 2022'de KB5139776 "2026-12 Cumulative Update for .NET Framework 3.5, 4.8 and 4.8.1 for Microsoft server operating system version 21H2
+for x64" kurulu, rapor NemesIIS'te "KB yok" dedi — MS tablosu Server 2022 için alt KB'leri KB5137284 (3.5 + 4.8.1) / KB5137287 (3.5 + 4.8) listeliyor, ana KB tabloda hiç yok):
+CVE'de .NET ürünü varsa SPL'e `OR "Cumulative Update for .NET Framework"` + rex (nay = yyyy-MM, nsur, nplat) eklenir; `netCu` host → [(kb, ay, platform, sürümler)]. Doğrudan KB yoksa,
+ay ≥ CVE'nin .NET satırlarının en erken yayın ayı ve platform OS anahtarı (`OsAnahtar`: "server operating system version 21H2" = ws2022, 24H2 = ws2025) CVE'nin .NET satırlarının
+Platform'larında ve sunucu OS'uyla uyumluysa yamalı (Dolayli, Kapsam "KBx = ay .NET toplu güncellemesi (…); tablodaki alt KB'leri (…) içerir").

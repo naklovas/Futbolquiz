@@ -117,11 +117,14 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
     {
         if (string.IsNullOrWhiteSpace(s)) return null;
         var l = s.ToLowerInvariant();
+        if (Regex.Match(l, @"server operating system,? version (21h2|23h2|24h2)") is { Success: true } so) return so.Groups[1].Value == "24h2" ? "ws2025" : "ws2022";
         if (Regex.Match(l, @"server[^0-9]{0,12}(20\d\d)(\s*r2)?") is { Success: true } m) return "ws" + m.Groups[1].Value + (m.Groups[2].Success ? "r2" : "");
         if (Regex.Match(l, @"windows\s*(10|11)\b") is { Success: true } w) return "w" + w.Groups[1].Value;
         if (Regex.IsMatch(l, @"linux|red ?hat|rhel|centos|ubuntu|suse|oracle linux|debian")) return "linux";
         return null;
     }
+
+    internal static bool NetMi(string? urun) => urun != null && urun.Contains(".NET", StringComparison.OrdinalIgnoreCase);
 
     static readonly Regex _cveRx = new(@"CVE-\d{4}-\d{4,7}", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     internal static string? KbAd(string? s) => s != null && Regex.Match(s, @"(\d{6,8})") is { Success: true } m ? "KB" + m.Groups[1].Value : null;
@@ -222,17 +225,27 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
         var tHost = SplunkService.ExportAsync($"| tstats count as olay max(_time) as son where index={idx} by host", qHost, cfg, factory.CreateClient("splunk"), ct, "Update: log gönderen sunucular", sure);
         var kbTerim = string.Join(" OR ", kbs.Select(x => x.Kb).Concat(cveKapsayan.Values.SelectMany(x => x.Keys)).Distinct(StringComparer.OrdinalIgnoreCase).Select(k => $"TERM({k})"));
         const string kbRx = @"KB\d{6,8}"; // $""" içinde {6,8} yazılırsa C# biçim ifadesi sanıyor ("KB\d       6" oluyordu → hiç KB yakalanmıyordu)
+        // .NET TOPLU GÜNCELLEME (canlı: Server 2022'de "2026-12 Cumulative Update for .NET Framework 3.5, 4.8 and 4.8.1 for Microsoft server operating system version 21H2
+        // for x64 (KB5139776)" kurulu, ama MS tablosu NemesIIS için alt KB'leri (KB5137284 / KB5137287) listeliyor; ana KB tabloda hiç yok) → bu olaylar da alınır,
+        // mesajdan ay + platform okunur
+        bool netVar = kbs.Any(x => NetMi(x.Urun));
+        const string netRx = @"(?<nay>\d{4}-\d{2}) Cumulative Update for \.NET Framework (?<nsur>.+?) for (?<nplat>.+?) \(KB";
         var tKb = kbTerim.Length == 0 ? Task.FromResult(new SplunkResult([], [], 0)) : SplunkService.ExportAsync($"""
-            search index={idx} EventCode=19 ({kbTerim})
+            search index={idx} EventCode=19 (({kbTerim}){(netVar ? " OR \"Cumulative Update for .NET Framework\"" : "")})
             | rex field=_raw max_match=5 "(?<kb>{kbRx})"
+            | rex field=_raw "{netRx}"
             | mvexpand kb
-            | stats max(_time) as t by host kb
+            | stats max(_time) as t values(nay) as nay values(nplat) as nplat values(nsur) as nsur by host kb
             """, q, cfg, factory.CreateClient("splunk"), ct, "Update: kurulan güncellemeler", sure);
         var env = await envanter.GetAsync(false, ct);
         var osH = await OsHaritaAsync(ct);
         if (osH.Uyari != null) uyari.Add(osH.Uyari);
         // CVE başına KB ürünlerinin OS anahtarları; OS dışı ürün (.NET, Office…) varsa OS'a göre "geçerli değil" denmez
         var cveOs = kbs.GroupBy(x => x.Cve).ToDictionary(g => g.Key, g => (Os: g.Select(x => OsAnahtar(x.Urun)).OfType<string>().ToHashSet(), Disi: g.Any(x => OsAnahtar(x.Urun) == null)));
+        // CVE'nin .NET satırları: yayın ayı (yyyy-MM, en erken) ve platform OS anahtarları
+        var cveNet = kbs.Where(x => NetMi(x.Urun)).GroupBy(x => x.Cve).ToDictionary(g => g.Key, g => (
+            Ay: g.Select(x => DateTime.TryParse(x.Tarih, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) ? dt.ToString("yyyy-MM") : null).OfType<string>().DefaultIfEmpty("").Min()!,
+            Os: g.Select(x => OsAnahtar(x.Platform)).OfType<string>().ToHashSet()));
         var kbOs = katalog.GroupBy(x => x.Kb, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Select(x => OsAnahtar(x.Urun)).ToList(), StringComparer.OrdinalIgnoreCase);
         Dictionary<string, string> dis = new(); string? disBilgi = null;
         try
@@ -252,6 +265,7 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
         foreach (var r in rHost.Rows)
             if (r.GetValueOrDefault("host") is { Length: > 0 } h) { var k = KisaAd(h); var t = Zaman(r.GetValueOrDefault("son")); if (!hostlar.TryGetValue(k, out var e) || t > e.SonLog) hostlar[k] = (h, t); }
         var kurulu = new Dictionary<string, Dictionary<string, DateTime?>>();
+        var netCu = new Dictionary<string, List<(string Kb, string Ay, string? Plat, string? Sur, DateTime? T)>>();
         foreach (var r in rKb.Rows)
             if (r.GetValueOrDefault("host") is { Length: > 0 } h && KbAd(r.GetValueOrDefault("kb")) is { } kb)
             {
@@ -260,7 +274,13 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
                 var t = Zaman(r.GetValueOrDefault("t"));
                 if (!d.TryGetValue(kb, out var e) || t > e) d[kb] = t;
                 if (!hostlar.ContainsKey(k)) hostlar[k] = (h, t);
+                if (Ilk(r.GetValueOrDefault("nay")) is { } nay)
+                {
+                    if (!netCu.TryGetValue(k, out var nl)) netCu[k] = nl = [];
+                    nl.Add((kb, nay, Ilk(r.GetValueOrDefault("nplat")), Ilk(r.GetValueOrDefault("nsur")), t));
+                }
             }
+        static string? Ilk(string? v) => v?.Split(new[] { "|||", "\n" }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).FirstOrDefault(x => x.Length > 0);
         if (rHost.Rows.Count == 0 && !rHost.Messages.Any(m => m.Contains("sınırında"))) uyari.Add($"Splunk'ta index={idx} için son 1 günde log gönderen sunucu bulunamadı (Update:Index ayarını kontrol edin).");
 
         // ERT: kısa sunucu adı → IP'ler
@@ -282,6 +302,20 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
             {
                 var es = kur.Where(x => cveKb[c].Contains(x.Key)).OrderByDescending(x => x.Value).ToList();
                 if (es.Count > 0) return new UpdCveDurum(c, true, es.Select(x => x.Key).ToList(), es.Select(x => x.Value).FirstOrDefault());
+                // .NET toplu güncellemesi: aynı ya da sonraki ayın, aynı Windows sürümünün .NET Cumulative Update'i kuruluysa CVE'nin .NET KB'leri içinde sayılır
+                if (cveNet.TryGetValue(c, out var cn) && netCu.GetValueOrDefault(k) is { } nl2)
+                {
+                    var uy = nl2.Where(n => string.CompareOrdinal(n.Ay, cn.Ay) >= 0
+                            && (OsAnahtar(n.Plat) is not { } np || cn.Os.Count == 0 || cn.Os.Contains(np)) && (osA == null || OsAnahtar(n.Plat) is not { } np2 || np2 == osA))
+                        .OrderByDescending(n => n.T).ToList();
+                    if (uy.Count > 0)
+                    {
+                        var n0 = uy[0];
+                        var alt = kbs.Where(x => x.Cve == c && NetMi(x.Urun) && (OsAnahtar(n0.Plat) is not { } p0 || OsAnahtar(x.Platform) == p0)).Select(x => x.Kb).Distinct().ToList();
+                        return new UpdCveDurum(c, true, uy.Select(n => n.Kb).Distinct().ToList(), n0.T, true,
+                            $"{n0.Kb} = {n0.Ay} .NET Framework toplu güncellemesi ({n0.Sur} · {n0.Plat}); tablodaki alt KB'leri ({string.Join(", ", alt)}) içerir", false, ".NET " + n0.Ay + " toplu güncellemesi");
+                    }
+                }
                 // OS biliniyor, CVE'nin yalnız işletim sistemi KB'leri var ve hiçbiri bu OS için değil → bu sunucuya uygulanmaz
                 if (osA != null && cveOs.TryGetValue(c, out var co) && !co.Disi && co.Os.Count > 0 && !co.Os.Contains(osA))
                     return new UpdCveDurum(c, false, [], null, Gecersiz: true, Kapsam: $"Bu CVE'nin KB'leri {string.Join(", ", co.Os)} için; sunucu {osB?.Os}");
