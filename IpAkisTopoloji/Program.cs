@@ -1440,6 +1440,16 @@ app.MapGet("/api/update/excel", async (string? cve, int? gun, bool? canli, HttpC
     try { return Results.File(UpdateService.Excel(await u.RaporAsync(UpdCve(cve), gun, false, ct, canli == true)), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"update_raporu_{DateTime.Now:yyyyMMdd_HHmm}.xlsx"); }
     catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message }); }
 });
+// Yama kontrol · UCMDB tanısı (UcmdbYama.cs): UCMDB kurulu güncellemeleri topluyor mu (düz metin, yalnız okur); yetki /api/update → Update | Zafiyet
+app.MapGet("/api/update/ucmdbtani", async (int? ornek, bool? indir, UcmdbService u, CancellationToken ct) =>
+{
+    string metin;
+    try { metin = await u.YamaTaniAsync(ornek ?? 3, ct); }
+    catch (Exception ex) when (ex is not OperationCanceledException) { metin = "UCMDB tanısı alınamadı: " + ex.Message; }
+    return indir == true
+        ? Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(metin)).ToArray(), "text/plain; charset=utf-8", $"ucmdb_yama_tani_{DateTime.Now:yyyyMMdd_HHmm}.txt")
+        : Results.Text(metin, "text/plain; charset=utf-8");
+});
 // Yama kontrol (Yama.cs): aylık Windows / .NET güncellemelerini alan / almayan sunucular (saatlik tablodan)
 app.MapGet("/api/yama", async (string? ay, bool? yenile, UpdateService u, CancellationToken ct) =>
 {

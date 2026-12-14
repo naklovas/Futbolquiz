@@ -1863,3 +1863,8 @@ kurulum olayı yoksa (Defender imzası dahil; `olayVar` = DISTINCT HOST) "log yo
 AÇIK MI (kullanıcı: "makineler açık mı kontrol edebilir miyiz" — job'a ekleme YOK): tabloda "Son log · güç" kolonu: SON_LOG (DF_UPDATE_HOST, zaten vardı) + VMware güç durumu
 — `OsHaritaAsync` aynı MSY / ÇSY sorgusunda `Update:GucKolonu` ya da PowerState / Powerstate (RVTools) / Power_State / Guc okur → `_gucAd` / `_gucIp` ("poweredOn (MSY)"),
 `Ortak.GucAd / GucIp`, `YamaSunucu.Guc`; rozet On yeşil / Off kırmızı; aramada, Excel "GÜÇ DURUMU (MSY / ÇSY)". OS kolonu yoksa kaynak artık atlanmaz (güç yine okunur).
+"Update logu gelmiyor" ~4.000 sunucu için İKİNCİ KAYNAK arayışı (kullanıcı: "şu sayıyı düşürmemiz lazım"; önerilenler Nessus, SCCM, Splunk başka sourcetype, Carbon Black
+(TiWorker / TrustedInstaller / wusa procstart = yama faaliyeti, KB vermez; kullanıcıya Splunk sayım sorgusu verildi, sonuç bekleniyor), UCMDB): `UcmdbYama.cs`
+`UcmdbService.YamaTaniAsync` → GET `/api/update/ucmdbtani?ornek=&indir=` (Update | Zafiyet yetkisi; yama.html başlığında "UCMDB tanısı ↗"): adı HOTFIX / PATCH / QFE /
+UPDATE / SOFTWARE / INSTALLED geçen CDM tabloları (NUM_ROWS, A_ kolonlar), HOTFIX / KB / PATCH / BOOT / INSTALL tarihi / SERVICE PACK / OS sürümü kolonları, örnek satırlar
+(gizli adlı ***), yazılım tablolarında A_NAME 'KB…' / 'Update for' sayımı. Yalnız SELECT. Oracle'da denenmedi; çıktıya göre hotfix kaynağı Yama kontrol'e bağlanacak.
