@@ -1860,3 +1860,6 @@ GEÇMİŞ YÜKLEME (aylık güncellemeler, kelime süzgeçli, ayda bir parça, 6
 Kullanıcı Haziran'dan geçmişi elle yükledi (Splunk CSV → SSMS → MERGE): "kayıt yok" 6.153 → 4.522. Kalanı ayırmak için "kayıt yok" ikiye bölündü: tabloda sunucunun HİÇ
 kurulum olayı yoksa (Defender imzası dahil; `olayVar` = DISTINCT HOST) "log yok" (Update / System logu Splunk'a gelmiyor, durum bilinmiyor), olay var ama aylık yoksa "aylık yok"
 (asıl incelenecek). MSY / ÇSY OS'u Linux ise "Linux" (Windows Update beklenmez; kullanıcı: "Linux olan sunucularımız da var"). Kartlar, süzgeçler, Excel bilgisi buna göre.
+AÇIK MI (kullanıcı: "makineler açık mı kontrol edebilir miyiz" — job'a ekleme YOK): tabloda "Son log · güç" kolonu: SON_LOG (DF_UPDATE_HOST, zaten vardı) + VMware güç durumu
+— `OsHaritaAsync` aynı MSY / ÇSY sorgusunda `Update:GucKolonu` ya da PowerState / Powerstate (RVTools) / Power_State / Guc okur → `_gucAd` / `_gucIp` ("poweredOn (MSY)"),
+`Ortak.GucAd / GucIp`, `YamaSunucu.Guc`; rozet On yeşil / Off kırmızı; aramada, Excel "GÜÇ DURUMU (MSY / ÇSY)". OS kolonu yoksa kaynak artık atlanmaz (güç yine okunur).

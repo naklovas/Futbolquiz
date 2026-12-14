@@ -29,7 +29,8 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
 {
     // ---- Yama kontrol sayfasıyla (Yama.cs) ortak zenginleştirme: ERT ad → IP, segment, uygulama, internete açık, işletim sistemi ----
     internal sealed record Ortak(EnvanterSnapshot Env, Dictionary<string, List<string>> AdIp, Dictionary<string, string> Dis, string? DisBilgi,
-        Dictionary<string, (string Os, string Kaynak)> OsAd, Dictionary<string, (string Os, string Kaynak)> OsIp);
+        Dictionary<string, (string Os, string Kaynak)> OsAd, Dictionary<string, (string Os, string Kaynak)> OsIp,
+        Dictionary<string, string> GucAd, Dictionary<string, string> GucIp);
     internal async Task<Ortak> OrtakAsync(List<string> uyari, CancellationToken ct)
     {
         var env = await envanter.GetAsync(false, ct);
@@ -47,7 +48,7 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
         foreach (var ip in env.HostIps)
             foreach (var a in env.AppsOnIp(ip).Select(a => a.UnixName).Where(a => !string.IsNullOrWhiteSpace(a)).Select(KisaAd).Distinct())
             { if (!adIp.TryGetValue(a, out var l)) adIp[a] = l = []; if (!l.Contains(ip)) l.Add(ip); }
-        return new Ortak(env, adIp, dis, disBilgi, osH.Ad, osH.Ip);
+        return new Ortak(env, adIp, dis, disBilgi, osH.Ad, osH.Ip, _gucAd, _gucIp);
     }
     internal string? BaglantiCumlesi => Baglanti;
     internal IConfigurationSection Ayar => U;
@@ -100,10 +101,13 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
 
     // ---- işletim sistemi: MSY dbo.Envanter.Os + ÇSY (RVTools) OS kolonu — İşlev haritası / fiziksel envanterle aynı tablolar (Islev:Tablolar:Msy / Csy), 30 dk önbellek ----
     (Dictionary<string, (string Os, string Kaynak)> Ad, Dictionary<string, (string Os, string Kaynak)> Ip, string? Uyari)? _os; DateTime _osZaman;
+    // VMware güç durumu (aynı sorgudan; kullanıcı: "makineler açık mı kontrol edebilir miyiz") — kısa ad / IP → "poweredOn (MSY)"
+    Dictionary<string, string> _gucAd = new(StringComparer.OrdinalIgnoreCase), _gucIp = new();
     async Task<(Dictionary<string, (string Os, string Kaynak)> Ad, Dictionary<string, (string Os, string Kaynak)> Ip, string? Uyari)> OsHaritaAsync(CancellationToken ct)
     {
         if (_os is { } o && DateTime.UtcNow - _osZaman < TimeSpan.FromMinutes(30)) return o;
         var ad = new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase); var ip = new Dictionary<string, (string, string)>(); var uy = new List<string>();
+        var gAd = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); var gIp = new Dictionary<string, string>();
         string T(string k, string d) => cfg[$"Islev:Tablolar:{k}"] is { } t && Regex.IsMatch(t, @"^[\w\.\[\]\-]+$") ? t : d;
         try
         {
@@ -121,20 +125,27 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
                         .Concat(new[] { "Os", "OsName", "Guest_OS", "GuestOS", "OS_according_to_the_VMware_Tools", "OS according to the VMware Tools",
                             "OS_according_to_the_configuration_file", "OS according to the configuration file" })
                         .Concat(k.Keys.Where(x => x.StartsWith("OS", StringComparison.OrdinalIgnoreCase))).Where(k.ContainsKey).ToList();
-                    if (osK.Count == 0) { uy.Add($"{kaynak}: OS kolonu yok"); continue; }
+                    if (osK.Count == 0) uy.Add($"{kaynak}: OS kolonu yok");
+                    // güç kolonu: Update:GucKolonu, yoksa PowerState / Powerstate (RVTools) / Power_State / Guc
+                    var gucK = (U["GucKolonu"] is { Length: > 0 } gk ? new[] { gk } : []).Concat(new[] { "PowerState", "Powerstate", "Power_State", "Power state", "Guc" })
+                        .Where(k.ContainsKey).ToList();
                     string? S(string a) => k.TryGetValue(a, out int i) && !rd.IsDBNull(i) ? Convert.ToString(rd.GetValue(i))?.Trim() is { Length: > 0 } v ? v : null : null;
                     while (await rd.ReadAsync(ct))
                     {
-                        if (osK.Select(S).FirstOrDefault(x => x != null) is not { } os) continue;
-                        foreach (var a in adK.Select(S).OfType<string>().Select(KisaAd).Where(a => a.Length > 0)) ad.TryAdd(a, (os, kaynak));
+                        var os = osK.Select(S).FirstOrDefault(x => x != null);
+                        var guc = gucK.Select(S).FirstOrDefault(x => x != null) is { } g0 ? $"{g0} ({kaynak})" : null;
+                        if (os == null && guc == null) continue;
+                        foreach (var a in adK.Select(S).OfType<string>().Select(KisaAd).Where(a => a.Length > 0))
+                        { if (os != null) ad.TryAdd(a, (os, kaynak)); if (guc != null) gAd.TryAdd(a, guc); }
                         foreach (var a in ipK.Select(S).OfType<string>().SelectMany(x => x.Split(new[] { ',', ';', ' ', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries)))
-                            if (LookupQuery.TryParseIpv4(a, out _)) ip.TryAdd(a, (os, kaynak));
+                            if (LookupQuery.TryParseIpv4(a, out _)) { if (os != null) ip.TryAdd(a, (os, kaynak)); if (guc != null) gIp.TryAdd(a, guc); }
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException) { uy.Add($"{kaynak} ({tablo}): {ex.Message}"); }  // bir kaynak hata verse de diğeri okunur
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { uy.Add(ex.Message); }
         _os = (ad, ip, uy.Count > 0 ? "İşletim sistemi bilgisi: " + string.Join("; ", uy) : null); _osZaman = DateTime.UtcNow;
+        (_gucAd, _gucIp) = (gAd, gIp);
         return _os.Value;
     }
     // "Microsoft Windows Server 2016 (64-bit)" / "Windows Server 2016 (Server Core installation)" → "ws2016"; "… 2012 R2" → "ws2012r2"; Windows 10 / 11 → w10 / w11; Linux → linux; tanınmazsa null

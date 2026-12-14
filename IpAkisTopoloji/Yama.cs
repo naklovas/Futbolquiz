@@ -13,7 +13,7 @@ using Microsoft.Data.SqlClient;
 record YamaKayit(string Ay, string Tur, string Kb, string? Urun, DateTime? Tarih);
 record YamaSunucu(string Host, List<string> Ipler, string? Segment, string? Domain, string? Vlan, List<string> Uygulamalar, string? Muhafiz, string? IsletenBirim,
     string? DisAcik, string? Os, string? OsKaynak, DateTime? SonLog, YamaKayit? Windows, YamaKayit? Net, string Durum, string NetDurum, int? Gecikme, bool ErtteYok,
-    List<YamaKayit> Gecmis);
+    List<YamaKayit> Gecmis, string? Guc = null);
 record YamaAy(string Ay, int Windows, int Net);
 record YamaRapor(DateTime Tarih, string Ay, List<string> Aylar, List<YamaAy> SonAyDagilimi, List<YamaSunucu> Sunucular, List<string> Uyarilar, string? Kaynak,
     DateTime? VeriZamani, string? DisAcikBilgi, DateTime? VeriBaslangic = null);
@@ -133,7 +133,8 @@ sealed partial class UpdateService
                 apps.Select(a => a.VarlikMuhafizi).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)),
                 apps.Select(a => a.SunucuIsletenBirim).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)),
                 ipler.Select(i => o2.Dis.GetValueOrDefault(i)).FirstOrDefault(x => x != null),
-                osB?.Os, osB?.Kaynak, sonLog, win, net, durum, netDurum, gecikme, ipler.Count == 0, gecmis.Take(40).ToList()));
+                osB?.Os, osB?.Kaynak, sonLog, win, net, durum, netDurum, gecikme, ipler.Count == 0, gecmis.Take(40).ToList(),
+                o2.GucAd.TryGetValue(k, out var ga) ? ga : ipler.Select(i => o2.GucIp.GetValueOrDefault(i)).FirstOrDefault(x => x != null)));
         }
         string[] sira = ["almadı", "aylık yok", "log yok", "aldı", "Linux"];
         sunucular = [.. sunucular.OrderBy(s => s.DisAcik == null ? 1 : 0).ThenBy(s => Array.IndexOf(sira, s.Durum)).ThenByDescending(s => s.Gecikme ?? 99)
@@ -155,10 +156,10 @@ sealed partial class UpdateService
     {
         static string T(DateTime? d) => d?.ToString("dd.MM.yyyy HH:mm") ?? "";
         var s1 = new List<object?[]> { new object?[] { "SUNUCU", "IP", "DOMAIN", "SEGMENT", "VLAN", "İNTERNETE AÇIK", "UYGULAMA (ERT)", "VARLIK MUHAFIZI", "İŞLETEN BİRİM",
-            "İŞLETİM SİSTEMİ", $"WINDOWS {r.Ay}", "SON WINDOWS GÜNCELLEMESİ (AY)", "KB", "KURULUM", "GERİDE (AY)", $".NET {r.Ay}", "SON .NET GÜNCELLEMESİ (AY)", ".NET KB", "SON LOG", "ERT'DE" } };
+            "İŞLETİM SİSTEMİ", $"WINDOWS {r.Ay}", "SON WINDOWS GÜNCELLEMESİ (AY)", "KB", "KURULUM", "GERİDE (AY)", $".NET {r.Ay}", "SON .NET GÜNCELLEMESİ (AY)", ".NET KB", "SON LOG", "GÜÇ DURUMU (MSY / ÇSY)", "ERT'DE" } };
         foreach (var s in r.Sunucular)
             s1.Add([s.Host, string.Join(", ", s.Ipler), s.Domain, s.Segment, s.Vlan, s.DisAcik != null ? "evet · " + s.DisAcik : "", string.Join(" | ", s.Uygulamalar),
-                s.Muhafiz, s.IsletenBirim, s.Os, s.Durum, s.Windows?.Ay, s.Windows?.Kb, T(s.Windows?.Tarih), s.Gecikme, s.NetDurum, s.Net?.Ay, s.Net?.Kb, T(s.SonLog), s.ErtteYok ? "yok" : "var"]);
+                s.Muhafiz, s.IsletenBirim, s.Os, s.Durum, s.Windows?.Ay, s.Windows?.Kb, T(s.Windows?.Tarih), s.Gecikme, s.NetDurum, s.Net?.Ay, s.Net?.Kb, T(s.SonLog), s.Guc, s.ErtteYok ? "yok" : "var"]);
         var s2 = new List<object?[]> { new object?[] { "AY", "SON WINDOWS GÜNCELLEMESİ BU AY OLAN SUNUCU", "SON .NET GÜNCELLEMESİ BU AY OLAN SUNUCU" } };
         s2.AddRange(r.SonAyDagilimi.Select(a => new object?[] { a.Ay, a.Windows, a.Net }));
         var s3 = new List<object?[]> { new object?[] { "SUNUCU", "AY", "TÜR", "KB", "ÜRÜN", "KURULUM" } };

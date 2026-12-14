@@ -107,7 +107,7 @@
       <span class="sp"></span><span class="sub" id="say"></span>
     </div>
     <div class="scroll"><table>
-      <thead><tr><th>Sunucu</th><th>IP</th><th>Domain · segment</th><th>İnternete açık</th><th>Uygulama (ERT)</th><th>Varlık muhafızı</th><th>İşletim sistemi</th>
+      <thead><tr><th>Sunucu</th><th>IP</th><th>Domain · segment</th><th>İnternete açık</th><th>Uygulama (ERT)</th><th>Varlık muhafızı</th><th>İşletim sistemi</th><th title="Splunk'a son Windows logu · VMware güç durumu (MSY / ÇSY)">Son log · güç</th>
         <th>Windows</th><th>Son Windows güncellemesi</th><th>.NET</th><th>Son .NET güncellemesi</th></tr></thead>
       <tbody id="body"></tbody>
     </table></div>
@@ -156,7 +156,7 @@ function suz() {
     && (!osf || (osf === "-" ? !s.os : kisaOs(s.os) === osf))
     && (!dom || (dom === "-" ? !s.domain : s.domain === dom)) && (!$("#disF").checked || s.disAcik) && (!$("#ertF").checked || !s.ertteYok)
     && (!k || (k === "dis" ? s.disAcik && (s.durum === "almadı" || s.durum === "aylık yok") : k.startsWith("son:") ? s.windows?.ay === k.slice(4) : k.startsWith("net:") ? s.netDurum === k.slice(4) : s.durum === k))
-    && (!q || [s.host, ...s.ipler, s.os, s.domain, s.segment, s.muhafiz, s.isletenBirim, ...s.uygulamalar, s.windows?.kb, s.net?.kb].some(x => String(x ?? "").toLocaleLowerCase("tr").includes(q))));
+    && (!q || [s.host, ...s.ipler, s.os, s.domain, s.segment, s.muhafiz, s.isletenBirim, ...s.uygulamalar, s.windows?.kb, s.net?.kb, s.guc].some(x => String(x ?? "").toLocaleLowerCase("tr").includes(q))));
 }
 function ciz() {
   const v = st.veri; if (!v) return;
@@ -184,13 +184,14 @@ function ciz() {
       <td>${s.disAcik ? `<span class="r err" title="${esc(s.disAcik)}">🌐 evet</span><div class="sub">${esc(s.disAcik)}</div>` : '<span class="sub">—</span>'}</td>
       <td class="sub">${esc(s.uygulamalar.join(" | "))}</td><td class="sub">${esc(s.muhafiz ?? "")}${s.isletenBirim ? `<div>${esc(s.isletenBirim)}</div>` : ""}</td>
       <td>${s.os ? `<span title="${esc(s.os)}" style="white-space:nowrap">${esc(kisaOs(s.os))}</span> <span class="r">${esc(s.osKaynak ?? "")}</span>` : '<span class="sub">—</span>'}</td>
+      <td class="c">${tarih(s.sonLog)}${s.guc ? `<div><span class="r ${/on/i.test(s.guc) ? "ok" : /off/i.test(s.guc) ? "err" : ""}" title="VMware güç durumu">${esc(s.guc.replace(/^powered/i, ""))}</span></div>` : ""}</td>
       <td class="c">${durumR(s.durum, s.gecikme)}</td><td>${kayitH(s.windows)}</td>
       <td class="c">${durumR(s.netDurum)}</td><td>${kayitH(s.net)}</td></tr>`
-      + (ac ? `<tr class="detay"><td colspan="11"><b>Aylık güncelleme geçmişi</b> <span class="sub">(son kayıtlar · son log ${tarih(s.sonLog)})</span>
+      + (ac ? `<tr class="detay"><td colspan="12"><b>Aylık güncelleme geçmişi</b> <span class="sub">(son kayıtlar · son log ${tarih(s.sonLog)})</span>
           <table style="margin-top:6px"><thead><tr><th>Ay</th><th>Tür</th><th>KB</th><th>Ürün</th><th>Kurulum</th></tr></thead><tbody>
           ${s.gecmis.map(g => `<tr><td>${esc(ayAd(g.ay))}</td><td>${esc(g.tur)}</td><td class="kb">${esc(g.kb)}</td><td class="sub">${esc(g.urun ?? "")}</td><td class="sub">${tarih(g.tarih)}</td></tr>`).join("")
             || '<tr><td colspan="5" class="sub">Tabloda aylık güncelleme kaydı yok.</td></tr>'}</tbody></table></td></tr>` : ""); }).join("")
-    || `<tr><td colspan="11" class="sub">Gösterilecek sunucu yok.</td></tr>`;
+    || `<tr><td colspan="12" class="sub">Gösterilecek sunucu yok.</td></tr>`;
 }
 $("#getir").addEventListener("click", getir);
 $("#ay").addEventListener("change", getir);
