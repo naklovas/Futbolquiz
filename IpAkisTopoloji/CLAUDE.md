@@ -1836,3 +1836,7 @@ CVE SEÇİM LİSTESİ (kullanıcı: "neye göre sıralanıyor, çıkış tarihle
 (`Update:CveAdlari`; Important olan iis2bleed / IIS Forms kod adlı olduğu için görünür), `?hepsi=true` tümü (en çok 500); arama CVE, ürün, KB, ad. `UpdCveSecenek.KodAdi`, Tarih
 "dd.MM.yyyy". Sayfa: datalist satırı "tarih · ★ ad · KRİTİK/Önemli · N KB", "kritik olmayanları da göster (N gizli)" kutucuğu (localStorage `df.updKritikDisi`); çiplerde KRİTİK rozeti,
 ★ kod adı, yayın tarihi (`st.bilinen`, listede olmayan seçili CVE'ler tek tek `?q=CVE&hepsi=true` ile). Kod adı yalnız config'ten (MS dışa aktarımında yok).
+HATA (canlı: "İşletim sistemi bilgisi: An item with the same key has already been added. Key: id", ÇSY'den hiç OS gelmiyordu): ÇSY tablosunda büyük / küçük harf farklı aynı
+adlı kolonlar (id / ID; büyük-küçük harf duyarlı collation) → kolon sözlüğü OrdinalIgnoreCase ToDictionary patlıyordu → GroupBy + First (Update.cs OS ve katalog okuma,
+Etiket.cs SanalEnvanter). OsHaritaAsync'te kaynak başına her hata yakalanır (biri bozulsa diğeri okunur). Bant bilgisine "İşletim sistemi: MSY n, ÇSY m, bulunamadı k sunucu".
+Case-sensitive test DB'sinde id + ID kolonlu tabloyla denendi.

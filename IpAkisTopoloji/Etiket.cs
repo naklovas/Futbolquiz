@@ -498,7 +498,7 @@ static class SanalEnvanter
                 {
                     await using var cmd = new SqlCommand($"SELECT * FROM {tablo} WITH (NOLOCK)", conn) { CommandTimeout = 120 };
                     await using var r = await cmd.ExecuteReaderAsync(ct);
-                    var k = Enumerable.Range(0, r.FieldCount).ToDictionary(i => r.GetName(i), i => i, StringComparer.OrdinalIgnoreCase);
+                    var k = Enumerable.Range(0, r.FieldCount).GroupBy(i => r.GetName(i), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase) /* aynı adlı kolon (id / ID) olabilir */;
                     string? S(string ad) => ad.Length > 0 && k.TryGetValue(ad, out int i) && !r.IsDBNull(i) ? Convert.ToString(r.GetValue(i))?.Trim() is { Length: > 0 } v ? v : null : null;
                     while (await r.ReadAsync(ct))
                     {

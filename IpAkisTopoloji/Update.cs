@@ -90,7 +90,7 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
                 {
                     await using var cmd = new SqlCommand($"SELECT * FROM {tablo} WITH (NOLOCK)", conn) { CommandTimeout = 120 };
                     await using var rd = await cmd.ExecuteReaderAsync(ct);
-                    var k = Enumerable.Range(0, rd.FieldCount).ToDictionary(i => rd.GetName(i), i => i, StringComparer.OrdinalIgnoreCase);
+                    var k = Enumerable.Range(0, rd.FieldCount).GroupBy(i => rd.GetName(i), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase) /* aynı adlı kolon (id / ID) olabilir */;
                     // OS kolonu: Update:OsKolonu, yoksa Os / Guest_OS / "OS according to the VMware Tools" / "OS according to the configuration file" …
                     var osK = (U["OsKolonu"] is { Length: > 0 } ok ? new[] { ok } : [])
                         .Concat(new[] { "Os", "OsName", "Guest_OS", "GuestOS", "OS_according_to_the_VMware_Tools", "OS according to the VMware Tools",
@@ -106,7 +106,7 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
                             if (LookupQuery.TryParseIpv4(a, out _)) ip.TryAdd(a, (os, kaynak));
                     }
                 }
-                catch (SqlException ex) { uy.Add($"{kaynak} ({tablo}): {ex.Message}"); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { uy.Add($"{kaynak} ({tablo}): {ex.Message}"); }  // bir kaynak hata verse de diğeri okunur
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { uy.Add(ex.Message); }
         _os = (ad, ip, uy.Count > 0 ? "İşletim sistemi bilgisi: " + string.Join("; ", uy) : null); _osZaman = DateTime.UtcNow;
@@ -200,7 +200,7 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
             try
             {
                 await using var r = await cmd.ExecuteReaderAsync(ct);
-                var ad = Enumerable.Range(0, r.FieldCount).ToDictionary(i => r.GetName(i), i => i, StringComparer.OrdinalIgnoreCase);
+                var ad = Enumerable.Range(0, r.FieldCount).GroupBy(i => r.GetName(i), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase) /* aynı adlı kolon (id / ID) olabilir */;
                 int? I(params string[] adlar) { foreach (var a in adlar) if (ad.TryGetValue(a, out var i)) return i; return null; }
                 int? iCve = I("Details", "CVE", "CVE_Number"), iKb = I("Article", "KB", "KBArticle"), iUrun = I("Product", "Urun"), iPlat = I("Platform"),
                     iOnem = I("Max_Severity", "Severity", "MaxSeverity"), iEtki = I("Impact"), iTarih = I("Release_date", "ReleaseDate"), iBuild = I("Build_Number", "BuildNumber"),
@@ -432,6 +432,8 @@ sealed class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpCl
                 sunucular.Count(s => s.Cveler.Any(x => x.Cve == c && x.Yamali)), sunucular.Count(s => s.Cveler.Any(x => x.Cve == c && !x.Yamali && !x.Gecersiz)), CveAd(c, l),
                 cveKapsayan.GetValueOrDefault(c)?.Keys.OrderBy(x => x).ToList() ?? [], l.Select(x => x.Skor).Where(x => !string.IsNullOrEmpty(x)).Max());
         }).ToList();
+        // OS eşleşme özeti (kullanıcı: "ÇSY'den hiç kayıt gelmiyor, boşlar var")
+        kaynak += $" · İşletim sistemi: MSY {sunucular.Count(x => x.OsKaynak == "MSY"):N0}, ÇSY {sunucular.Count(x => x.OsKaynak == "ÇSY"):N0}, bulunamadı {sunucular.Count(x => x.Os == null):N0} sunucu";
         var rapor = new UpdRapor(DateTime.Now, g, secili, ozet, sunucular, kbs.OrderBy(x => x.Cve).ThenBy(x => x.Urun).ToList(), uyari, KbTablo, idx, disBilgi, ozet.Where(o => !string.IsNullOrEmpty(o.Ad)).ToDictionary(o => o.Cve, o => o.Ad!), canli, kaynak, veriZamani);
         _onbellek[anahtar] = (DateTime.UtcNow, rapor);
         log.LogInformation("Update raporu: {Cve} CVE, {Sunucu} sunucu, {Gun} gün", secili.Count, sunucular.Count, g);
