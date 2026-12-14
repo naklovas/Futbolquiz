@@ -1868,3 +1868,8 @@ AÇIK MI (kullanıcı: "makineler açık mı kontrol edebilir miyiz" — job'a e
 `UcmdbService.YamaTaniAsync` → GET `/api/update/ucmdbtani?ornek=&indir=` (Update | Zafiyet yetkisi; yama.html başlığında "UCMDB tanısı ↗"): adı HOTFIX / PATCH / QFE /
 UPDATE / SOFTWARE / INSTALLED geçen CDM tabloları (NUM_ROWS, A_ kolonlar), HOTFIX / KB / PATCH / BOOT / INSTALL tarihi / SERVICE PACK / OS sürümü kolonları, örnek satırlar
 (gizli adlı ***), yazılım tablolarında A_NAME 'KB…' / 'Update for' sayımı. Yalnız SELECT. Oracle'da denenmedi; çıktıya göre hotfix kaynağı Yama kontrol'e bağlanacak.
+CANLI SAYILAR (geçmiş yükleme sonrası): 7.626 sunucu · aldı 1.091 · almadı 2.007 · aylık yok 3.072 · log yok 1.450. "aylık yok" çok yüksek → muhtemelen kurulum satırı
+var ama MESAJ'da ay metni yok / XML'de 500 karakterde kesilmiş. KB KATALOĞU YEDEĞİ: `YamaAsync` CVE-KKB'den KB → (en erken Release_date ayı, tür: ürünlerden biri .NET → .NET,
+hepsi Windows OS ürünü (OsAnahtar) → Windows, diğer ürün → yok sayılır); kurulum sorgusu artık MESAJ LIKE süzgeci yerine son 13 ayın tüm satırları (Defender KB2267602,
+MSRT KB890830, KB4052623, KB915597 hariç); AylikCoz null ise KB katalogdaysa ay oradan ("… (ay KB kataloğundan)", mesajında Preview varsa sayılmaz); bantta
+"N kurulumun ayı KB kataloğundan". Bant dışı (OOB) KB'ler de katalogdaysa kendi ayına sayılır (kümülatif oldukları için doğru).

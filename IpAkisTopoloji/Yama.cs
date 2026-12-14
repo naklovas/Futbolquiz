@@ -57,6 +57,24 @@ sealed partial class UpdateService
         // herhangi bir kurulum olayı (Defender imzası dahil) olan sunucular: hiç olayı yoksa Update (System) logu Splunk'a gelmiyor demektir
         // (canlı: geçmiş yüklemeden sonra da 7.441 sunucudan 4.522'si "kayıt yok" — çoğu büyük ihtimalle yalnız Security logu gönderiyor)
         var olayVar = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // KB → ay / tür CVE-KKB kataloğundan (canlı: 3.072 sunucu "aylık yok" — kurulum satırı var ama MESAJ'da "yyyy-MM Cumulative Update for" yok / XML'de kesilmiş;
+        // KB numarası her durumda yakalanıyor → yayın ayı ve ürün katalogdan)
+        var kbAy = new Dictionary<string, (string Ay, string Tur, string? Urun)>(StringComparer.OrdinalIgnoreCase);
+        int katalogIle = 0;
+        try
+        {
+            foreach (var g in (await KatalogAsync(ct)).GroupBy(x => x.Kb, StringComparer.OrdinalIgnoreCase))
+            {
+                var tarih = g.Select(x => DateTime.TryParse(x.Tarih, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : (DateTime?)null).Where(x => x != null).Min();
+                if (tarih == null) continue;
+                var urunler = g.Select(x => x.Urun).OfType<string>().ToList();
+                // .NET ürünlü KB → .NET; yalnız Windows ürünlü KB → Windows; başka ürün (Office, SQL…) aylık Windows / .NET sayılmaz
+                string? tur = urunler.Any(NetMi) ? ".NET" : urunler.Count > 0 && urunler.All(u => OsAnahtar(u) is { } o && o != "linux") ? "Windows" : null;
+                if (tur != null) kbAy[g.Key] = (tarih.Value.ToString("yyyy-MM"), tur, urunler.FirstOrDefault(u => tur == ".NET" ? NetMi(u) : true));
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { uyari.Add("KB kataloğu okunamadı (ay yalnız mesajdan): " + ex.Message); }
+
         await using (var c = new SqlConnection(BaglantiCumlesi ?? throw new InvalidOperationException("ConnectionStrings:Envanter tanımlı değil.")))
         {
             await c.OpenAsync(ct);
@@ -81,14 +99,22 @@ sealed partial class UpdateService
                 await using (var cmd = new SqlCommand($"""
                     SELECT HOST, KB, SON_KURULUM, MESAJ, GUNCELLEME FROM {KurulumTablo} WITH (NOLOCK)
                     WHERE SON_KURULUM >= DATEADD(month, -13, GETDATE())
-                      AND (MESAJ LIKE N'%Cumulative Update for%' OR MESAJ LIKE N'%Quality Rollup for%' OR MESAJ LIKE N'%Quality Update for%' OR MESAJ LIKE N'%Cumulative Security Update for%')
+                      AND KB NOT IN ('KB2267602', 'KB890830', 'KB4052623', 'KB915597')
                     """, c) { CommandTimeout = 120 })
                 await using (var rd = await cmd.ExecuteReaderAsync(ct))
                     while (await rd.ReadAsync(ct))
                     {
                         if (rd.IsDBNull(0)) continue;
                         if (!rd.IsDBNull(4) && (son == null || rd.GetDateTime(4) > son)) son = rd.GetDateTime(4);
-                        if (AylikCoz(rd.IsDBNull(3) ? null : rd.GetString(3), rd.IsDBNull(2) ? null : rd.GetDateTime(2)) is not { } y) continue;
+                        DateTime? kt = rd.IsDBNull(2) ? null : rd.GetDateTime(2);
+                        var y = AylikCoz(rd.IsDBNull(3) ? null : rd.GetString(3), kt);
+                        if (y == null && !rd.IsDBNull(1) && kbAy.TryGetValue(rd.GetString(1).Trim(), out var ka))
+                        {
+                            // mesaj "Preview" ise sayılmaz (isteğe bağlı önizleme)
+                            if (!rd.IsDBNull(3) && rd.GetString(3).Contains("Preview", StringComparison.OrdinalIgnoreCase)) continue;
+                            y = new YamaKayit(ka.Ay, ka.Tur, rd.GetString(1).Trim().ToUpperInvariant(), ka.Urun + " (ay KB kataloğundan)", kt); katalogIle++;
+                        }
+                        if (y == null) continue;
                         var h = rd.GetString(0); var k = KisaAd(h);
                         if (!kayit.TryGetValue(k, out var e)) kayit[k] = e = (h, []);
                         e.L.Add(y);
@@ -147,6 +173,7 @@ sealed partial class UpdateService
         string kaynak = $"Saatlik tablo: {KurulumTablo} + {HostTablo}" + (son is { } t2 ? $" · son yükleme {t2:dd.MM.yyyy HH:mm}" : " · tablo boş")
             + $" · İşletim sistemi: MSY {sunucular.Count(x => x.OsKaynak == "MSY"):N0}, ÇSY {sunucular.Count(x => x.OsKaynak == "ÇSY"):N0}, bulunamadı {sunucular.Count(x => x.Os == null):N0}";
         if (enEski is { } ee2) kaynak += $" · veri {ee2:dd.MM.yyyy}'den beri";
+        if (katalogIle > 0) kaynak += $" · {katalogIle:N0} kurulumun ayı mesajdan değil KB kataloğundan ({KbTablo})";
         var r = new YamaRapor(DateTime.Now, secAy, aylar, dag, sunucular, uyari, kaynak, son, o2.DisBilgi, enEski);
         _yamaOnbellek[secAy] = (DateTime.UtcNow, r);
         return r;
