@@ -98,8 +98,8 @@
   <section class="panel" style="display:grid;gap:10px">
     <div class="tools">
       <input type="search" id="q" placeholder="ara: sunucu, IP, uygulama, varlık muhafızı, domain, işletim sistemi, KB…" style="min-width:320px">
-      <select id="durumF"><option value="">Windows: hepsi</option><option value="almadı">almadı</option><option value="kayıt yok">kayıt yok</option><option value="aldı">aldı</option></select>
-      <select id="netF"><option value="">.NET: hepsi</option><option value="almadı">almadı</option><option value="kayıt yok">kayıt yok</option><option value="aldı">aldı</option></select>
+      <select id="durumF"><option value="">Windows: hepsi</option><option value="almadı">almadı</option><option value="aylık yok">aylık güncelleme yok</option><option value="log yok">Update logu gelmiyor</option><option value="Linux">Linux (Windows Update yok)</option><option value="aldı">aldı</option></select>
+      <select id="netF"><option value="">.NET: hepsi</option><option value="almadı">almadı</option><option value="aylık yok">aylık güncelleme yok</option><option value="log yok">Update logu gelmiyor</option><option value="Linux">Linux (Windows Update yok)</option><option value="aldı">aldı</option></select>
       <select id="osF"><option value="">İşletim sistemi: hepsi</option></select>
       <select id="domF"><option value="">Domain: hepsi</option></select>
       <label class="sub"><input type="checkbox" id="disF"> yalnız internete açık</label>
@@ -126,7 +126,8 @@ async function getJson(u, o) {
   const r = await fetch(u, o); const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j;
 }
-const durumR = (d, gec) => `<span class="r ${d === "aldı" ? "ok" : d === "almadı" ? "err" : ""}">${esc(d)}${d === "almadı" && gec ? ` · ${gec} ay geride` : ""}</span>`;
+const DURUM_AD = { "aylık yok": "aylık güncelleme yok", "log yok": "Update logu gelmiyor" };
+const durumR = (d, gec) => `<span class="r ${d === "aldı" ? "ok" : d === "almadı" || d === "aylık yok" ? "err" : ""}" title="${d === "log yok" ? "Sunucu Splunk'a Windows logu gönderiyor ama hiç Windows Update kurulum olayı yok — System logu toplanmıyor olabilir" : ""}">${esc(DURUM_AD[d] ?? d)}${d === "almadı" && gec ? ` · ${gec} ay geride` : ""}</span>`;
 const kayitH = k => k ? `<b>${esc(ayAd(k.ay))}</b> <span class="kb">${esc(k.kb)}</span><div class="sub">${tarih(k.tarih)}</div>` : '<span class="sub">—</span>';
 
 async function getir() {
@@ -154,7 +155,7 @@ function suz() {
   return v.sunucular.filter(s => (!df || s.durum === df) && (!nf || s.netDurum === nf)
     && (!osf || (osf === "-" ? !s.os : kisaOs(s.os) === osf))
     && (!dom || (dom === "-" ? !s.domain : s.domain === dom)) && (!$("#disF").checked || s.disAcik) && (!$("#ertF").checked || !s.ertteYok)
-    && (!k || (k === "dis" ? s.disAcik && s.durum !== "aldı" : k.startsWith("son:") ? s.windows?.ay === k.slice(4) : k.startsWith("net:") ? s.netDurum === k.slice(4) : s.durum === k))
+    && (!k || (k === "dis" ? s.disAcik && (s.durum === "almadı" || s.durum === "aylık yok") : k.startsWith("son:") ? s.windows?.ay === k.slice(4) : k.startsWith("net:") ? s.netDurum === k.slice(4) : s.durum === k))
     && (!q || [s.host, ...s.ipler, s.os, s.domain, s.segment, s.muhafiz, s.isletenBirim, ...s.uygulamalar, s.windows?.kb, s.net?.kb].some(x => String(x ?? "").toLocaleLowerCase("tr").includes(q))));
 }
 function ciz() {
@@ -165,8 +166,10 @@ function ciz() {
   $("#stats").innerHTML = kart("", S.length, "sunucu", "Windows logu gönderen")
     + kart("aldı", n("aldı"), `Windows ${esc(ayAd(v.ay))} aldı`, "bu ayın ya da daha yeni güncelleme" + yuzde(n("aldı")), "ok")
     + kart("almadı", n("almadı"), "almadı", "son güncelleme daha eski bir ayın" + yuzde(n("almadı")), "err")
-    + kart("kayıt yok", n("kayıt yok"), "kayıt yok", v.veriBaslangic ? `${new Date(v.veriBaslangic).toLocaleDateString("tr-TR")}'den beri aylık güncelleme kaydı yok` : "son 13 ayda aylık güncelleme kaydı yok", "warn")
-    + kart("dis", S.filter(s => s.disAcik && s.durum !== "aldı").length, "internete açık + almadı / kayıt yok", "öncelik", "err")
+    + kart("aylık yok", n("aylık yok"), "aylık güncelleme yok", `Update olayları geliyor ama ${v.veriBaslangic ? new Date(v.veriBaslangic).toLocaleDateString("tr-TR") + "'den beri" : "son 13 ayda"} aylık güncelleme yok`, "err")
+    + kart("log yok", n("log yok"), "Update logu gelmiyor", "hiç Windows Update olayı yok (yalnız Security logu?) — durum bilinmiyor", "warn")
+    + (n("Linux") ? kart("Linux", n("Linux"), "Linux", "MSY / ÇSY'ye göre Linux — Windows Update beklenmez (Linux takibi sonra)") : "")
+    + kart("dis", S.filter(s => s.disAcik && (s.durum === "almadı" || s.durum === "aylık yok")).length, "internete açık + almadı / aylık yok", "öncelik", "err")
     + kart("net:almadı", S.filter(s => s.netDurum === "almadı").length, ".NET almadı", ".NET aylık güncellemesi eski", "warn");
   const mx = Math.max(1, ...v.sonAyDagilimi.map(a => a.windows));
   $("#dag").innerHTML = `<div class="sub" style="margin-bottom:4px">Sunucuların son kurduğu Windows aylık güncellemesi (tıkla: o aydakiler)</div>`

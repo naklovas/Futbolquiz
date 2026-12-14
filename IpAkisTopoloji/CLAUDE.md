@@ -1857,3 +1857,6 @@ CANLI (kullanıcı: "çok fazla kayıt yok geliyor"): DF_UPDATE_KURULUM 9.467 sa
 DF_UPDATE_HOST 7.441 sunucudan 4.269'unun kaydı var → "kayıt yok" = 02.12 öncesi kurulumlar tabloda yok. `YamaRapor.VeriBaslangic` (MIN(SON_KURULUM)); veri seçilen aydan
 bir önceki ayın başından yeniyse uyarı + "kayıt yok" kartında "<tarih>'den beri"; bantta "veri … den beri"; sayfa uyarıları artık gösteriliyor. sql/update_kurulum.sql'e
 GEÇMİŞ YÜKLEME (aylık güncellemeler, kelime süzgeçli, ayda bir parça, 6 ay) eklendi.
+Kullanıcı Haziran'dan geçmişi elle yükledi (Splunk CSV → SSMS → MERGE): "kayıt yok" 6.153 → 4.522. Kalanı ayırmak için "kayıt yok" ikiye bölündü: tabloda sunucunun HİÇ
+kurulum olayı yoksa (Defender imzası dahil; `olayVar` = DISTINCT HOST) "log yok" (Update / System logu Splunk'a gelmiyor, durum bilinmiyor), olay var ama aylık yoksa "aylık yok"
+(asıl incelenecek). MSY / ÇSY OS'u Linux ise "Linux" (Windows Update beklenmez; kullanıcı: "Linux olan sunucularımız da var"). Kartlar, süzgeçler, Excel bilgisi buna göre.

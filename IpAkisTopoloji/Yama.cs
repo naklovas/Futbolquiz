@@ -54,6 +54,9 @@ sealed partial class UpdateService
         var kayit = new Dictionary<string, (string Ad, List<YamaKayit> L)>();
         var hostlar = new Dictionary<string, (string Ad, DateTime? SonLog)>();
         DateTime? son = null, enEski = null;
+        // herhangi bir kurulum olayı (Defender imzası dahil) olan sunucular: hiç olayı yoksa Update (System) logu Splunk'a gelmiyor demektir
+        // (canlı: geçmiş yüklemeden sonra da 7.441 sunucudan 4.522'si "kayıt yok" — çoğu büyük ihtimalle yalnız Security logu gönderiyor)
+        var olayVar = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         await using (var c = new SqlConnection(BaglantiCumlesi ?? throw new InvalidOperationException("ConnectionStrings:Envanter tanımlı değil.")))
         {
             await c.OpenAsync(ct);
@@ -69,6 +72,9 @@ sealed partial class UpdateService
                         if (!hostlar.TryGetValue(k, out var e) || t > e.SonLog) hostlar[k] = (h, t);
                         if (!rd.IsDBNull(2) && (son == null || rd.GetDateTime(2) > son)) son = rd.GetDateTime(2);
                     }
+                await using (var cmd = new SqlCommand($"SELECT DISTINCT HOST FROM {KurulumTablo} WITH (NOLOCK)", c) { CommandTimeout = 120 })
+                await using (var rd = await cmd.ExecuteReaderAsync(ct))
+                    while (await rd.ReadAsync(ct)) if (!rd.IsDBNull(0)) olayVar.Add(KisaAd(rd.GetString(0)));
                 // tablodaki en eski kurulum (canlı: job geçmiş yüklemeden başladı → veri 02.12'den beri, "kayıt yok" şişti)
                 await using (var cmd = new SqlCommand($"SELECT MIN(SON_KURULUM) FROM {KurulumTablo} WITH (NOLOCK)", c) { CommandTimeout = 120 })
                     if (await cmd.ExecuteScalarAsync(ct) is DateTime mn) enEski = mn;
@@ -98,7 +104,7 @@ sealed partial class UpdateService
             uyari.Add($"Saatlik tablo {ts:dd.MM.yyyy HH:mm}'den beri güncellenmemiş — envanter job'unu kontrol edin.");
         // seçilen aydan önceki ayın güncellemeleri de görülebilmeli (almadı / kaç ay geride); veri daha yeni başlıyorsa "kayıt yok" yanıltıcı
         if (enEski is { } ee && DateTime.TryParseExact(secAy + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var ayBas) && ee > ayBas.AddMonths(-1))
-            uyari.Add($"Kurulum tablosundaki veri {ee:dd.MM.yyyy}'den başlıyor: sunucuların önceki aylarda kurduğu güncellemeler görünmüyor, bu yüzden \"kayıt yok\" sayısı yüksek (aslında çoğu \"almadı\" ya da \"aldı\" olabilir). Job'la geçmiş aylık güncellemeleri bir kez yükleyin (sql/update_kurulum.sql, GEÇMİŞ YÜKLEME).");
+            uyari.Add($"Kurulum tablosundaki veri {ee:dd.MM.yyyy}'den başlıyor: sunucuların önceki aylarda kurduğu güncellemeler görünmüyor, bu yüzden \"aylık güncelleme yok\" sayısı yüksek (aslında çoğu \"almadı\" ya da \"aldı\" olabilir). Job'la geçmiş aylık güncellemeleri bir kez yükleyin (sql/update_kurulum.sql, GEÇMİŞ YÜKLEME).");
         if (kayit.Count == 0)
             uyari.Add("Tabloda aylık güncelleme mesajı bulunamadı — job'un MESAJ kolonunu doldurduğundan emin olun (\"2026-12 Cumulative Update for …\" metni buradan okunur).");
 
@@ -116,8 +122,11 @@ sealed partial class UpdateService
             var gecmis = (kayit.GetValueOrDefault(k).L ?? []).OrderByDescending(x => x.Ay).ThenByDescending(x => x.Tarih).ToList();
             var win = gecmis.FirstOrDefault(x => x.Tur == "Windows");
             var net = gecmis.FirstOrDefault(x => x.Tur == ".NET");
-            string durum = win == null ? "kayıt yok" : string.CompareOrdinal(win.Ay, secAy) >= 0 ? "aldı" : "almadı";
-            string netDurum = net == null ? "kayıt yok" : string.CompareOrdinal(net.Ay, secAy) >= 0 ? "aldı" : "almadı";
+            bool logVar = olayVar.Contains(k);
+            // MSY / ÇSY işletim sistemi Linux ise Windows Update beklenmez (kullanıcı: "Linux olan sunucularımız da var"; Linux takibi ayrı, sonra)
+            bool linux = OsAnahtar(osB?.Os) == "linux";
+            string durum = linux && win == null ? "Linux" : win == null ? (logVar ? "aylık yok" : "log yok") : string.CompareOrdinal(win.Ay, secAy) >= 0 ? "aldı" : "almadı";
+            string netDurum = linux && net == null ? "Linux" : net == null ? (logVar ? "aylık yok" : "log yok") : string.CompareOrdinal(net.Ay, secAy) >= 0 ? "aldı" : "almadı";
             int? gecikme = win == null ? null : Math.Max(0, AyFarki(secAy, win.Ay));
             sunucular.Add(new YamaSunucu(ad, ipler, seg?.Label, seg?.Domain, seg?.Vlan,
                 apps.Select(a => a.AppName).OfType<string>().Where(a => a.Length > 0 && !env.IsSystemApp(a)).Distinct().Take(6).ToList(),
@@ -126,7 +135,7 @@ sealed partial class UpdateService
                 ipler.Select(i => o2.Dis.GetValueOrDefault(i)).FirstOrDefault(x => x != null),
                 osB?.Os, osB?.Kaynak, sonLog, win, net, durum, netDurum, gecikme, ipler.Count == 0, gecmis.Take(40).ToList()));
         }
-        string[] sira = ["almadı", "kayıt yok", "aldı"];
+        string[] sira = ["almadı", "aylık yok", "log yok", "aldı", "Linux"];
         sunucular = [.. sunucular.OrderBy(s => s.DisAcik == null ? 1 : 0).ThenBy(s => Array.IndexOf(sira, s.Durum)).ThenByDescending(s => s.Gecikme ?? 99)
             .ThenBy(s => s.Host, StringComparer.OrdinalIgnoreCase)];
 
@@ -158,7 +167,8 @@ sealed partial class UpdateService
             new object?[] { $"Rapor: {r.Tarih:dd.MM.yyyy HH:mm} · seçilen ay {r.Ay}" },
             new object?[] { "Veri kaynağı: " + (r.Kaynak ?? "") },
             new object?[] { "Windows Update kurulum olaylarının mesajındaki 'yyyy-MM Cumulative Update / Security Monthly Quality Rollup for …' metninden ay okunur. Seçilen ayın ya da daha yeni bir ayın aylık güncellemesi kuruluysa 'aldı'. Önizleme (Preview) ve bant dışı (OOB) güncellemeler sayılmaz." },
-            new object?[] { "'kayıt yok': sunucu Windows logu gönderiyor ama tabloda (son 13 ay) hiç aylık güncelleme kaydı yok — job'un ilk yükleme aralığından eski olabilir ya da güncelleme başka yolla kuruluyor olabilir." } };
+            new object?[] { "'aylık yok': sunucunun Windows Update kurulum olayları geliyor (ör. Defender imza güncellemeleri) ama tabloda (son 13 ay) hiç aylık güncelleme kaydı yok — asıl incelenmesi gerekenler." },
+            new object?[] { "'log yok': sunucu Splunk'a Windows logu gönderiyor ama hiç Windows Update kurulum olayı yok — büyük ihtimalle yalnız Security logu toplanıyor (System / WindowsUpdateClient logu gelmiyor); yama durumu bilinmiyor." } };
         return Xlsx.Yaz([("Sunucular", s1), ("Aylara göre", s2), ("Güncelleme geçmişi", s3), ("Bilgi", s4)]);
     }
 }
