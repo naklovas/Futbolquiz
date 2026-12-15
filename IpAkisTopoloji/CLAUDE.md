@@ -1895,4 +1895,4 @@ veya üstü" → null (sürüm belirsiz, eşleşmeyi engellemez). Testte iki sun
 TÜRKÇE BAŞLIK SIRASI (canlı Server 2022 ZYPRDZKESUBE02): .NET "2026-12 x64'e yönelik Microsoft server operating system version 21H2 (KB5139776) için .NET Framework 3.5, 4.8
 ve 4.8.1 sürümleriyle uyumlu Toplu Güncelleştirme" (ay başta, tür sonda), Windows "2026-x64 tabanlı Sistemler için Microsoft server operating system version 21H2 12 Toplu
 Güncelleştirmesi (KB5133464)" (ay BÖLÜNMÜŞ). `UpdateService.TrAy`: önce herhangi bir yerde yyyy-MM, yoksa "yyyy-… M Toplu G"; NetCuCoz ve Yama AylikCoz tür kelimesini
-herhangi bir yerde arar + TrAy. Gerçek mesajlarla: NemesIIS yamalı (KB5139776 alt KB'leri kapsar), Yama Windows + .NET aralık aldı.
+herhangi bir yerde arar + TrAy. GERİLEME (kullanıcı: "COARCKIRAWEB geri geldi"): TrAy'daki \b "için2026-12" yapışık yazımda eşleşmiyordu → (?<!\d) / (?!\d); üç gerçek sunucu birlikte test edildi (COARCKIRAWEB, COARCKIRAWEB2, ZYPRDZKESUBE02 hepsi yamalı / aldı). Gerçek mesajlarla: NemesIIS yamalı (KB5139776 alt KB'leri kapsar), Yama Windows + .NET aralık aldı.

@@ -180,8 +180,9 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
     // Türkçe başlıklarda ay: "2026-12 …" (herhangi bir yerde) ya da bölünmüş "2026-x64 tabanlı … 21H2 12 Toplu Güncelleştirmesi" (canlı, Server 2022)
     internal static string? TrAy(string m)
     {
-        if (Regex.Match(m, @"\b(?<y>20\d{2})-(?<a>0[1-9]|1[0-2])\b") is { Success: true } a) return $"{a.Groups["y"].Value}-{a.Groups["a"].Value}";
-        if (Regex.Match(m, @"\b(?<y>20\d{2})-.*?\s(?<a>0?[1-9]|1[0-2])\s+Toplu G", RegexOptions.IgnoreCase) is { Success: true } b)
+        // \b KULLANMA: "için2026-12" yapışık yazılıyor (canlı Server 2019) — harf ile rakam arası kelime sınırı değil; yalnız rakam komşuluğu engellenir
+        if (Regex.Match(m, @"(?<!\d)(?<y>20\d{2})-(?<a>0[1-9]|1[0-2])(?!\d)") is { Success: true } a) return $"{a.Groups["y"].Value}-{a.Groups["a"].Value}";
+        if (Regex.Match(m, @"(?<!\d)(?<y>20\d{2})-.*?\s(?<a>0?[1-9]|1[0-2])\s+Toplu G", RegexOptions.IgnoreCase) is { Success: true } b)
             return $"{b.Groups["y"].Value}-{int.Parse(b.Groups["a"].Value):00}";
         return null;
     }
