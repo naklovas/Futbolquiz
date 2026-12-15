@@ -63,7 +63,7 @@ topoloji çizer ve şirket içi AI'a etki analizi yaptırır. Canlıda IIS'te, W
 | `Waf.cs` | WAF raporu (`wwwroot/waf.html`): kullanıcının WAF VIP tablosu (Waf:Tablo) → havuz (Entropi IP:port / IP; F5 dökümü yalnız tanımlıysa) → üyeler (F5 sağlık logu, DF_F5_HAVUZ_UYE) + Entropi karşılaştırması |
 | `Update.cs` | Zafiyet vs Güncelleme (eski adı Update raporu; `wwwroot/update.html`): seçilen CVE'ler için sunucularda KB kurulmuş mu — KB ↔ CVE doku tablosu (Update:KbTablosu, MS Security Update Guide dışa aktarımı) + Splunk Windows olay logu EventCode 19 + ERT / segment / internete açık |
 | `Yama.cs` | Yama kontrol (`wwwroot/yama.html`, `partial UpdateService`): seçilen ayın aylık Windows / .NET güncellemesini alan / almayan sunucular — saatlik kurulum tablosunun MESAJ'ından ay |
-| `Dmz.cs` | DMZ sayfası (`wwwroot/dmz.html`): TEK DMZ tanımı firewall zonundan (Palo Alto dest/src zone), zon kararları (DF_DMZ_ZON), segment sınıfı, Nessus DMZ listesi + dış erişim ad kuralı karşılaştırması |
+| `Dmz.cs` | DMZ sayfası (`wwwroot/dmz.html`): TEK DMZ tanımı segmentin KAPISINDAN (kendi ağ adresli zonun görüldüğü Palo Alto cihazı; HOSTING → DMZ), segment sınıfı, adında DMZ / Nessus DMZ listesi / dış erişim ad kuralı karşılaştırması |
 | `Yetki.cs` | İşlem + sayfa yetkileri (yazma, topoloji, dışa aktarma, toplu tahmin, TLS, fiziksel, açıklık taraması, erişim, işlev, etiket, eksik, imza, segment, dış erişim, kripto, dış erişim inceleme / dışlamalar / karar, config taraması) — DokuPanel site kayıtları |
 | `AuthHelper.cs` | Kullanıcının verdiği DokuPanel yetki helper'ı (namespace `AppRel`), anahtar config'den |
 
@@ -1918,5 +1918,19 @@ dışlamalar hariç). Uçlar GET `/api/dmz`, `/api/dmz/segment?ad=` (IP × zon �
 Yetki `Dmz` (yeni, `/api/dmz`). Sayfa: tanım kutusu, tarama bandı, kartlar (DMZ / İç / karışık / trafik yok / tanımlar tutmuyor / DMZ dışında internete açık), sol zon tablosu
 (seçiciyle DMZ / değil / adına göre, not istenir), sağ segment tablosu (süzgeçler, satıra tıkla → IP'ler). Sekme çubuğunda "DMZ ↗". Dış erişim sayfalarına dokunulmadı.
 Sahte Splunk zon verisiyle uçtan uca + Playwright denendi; gerçek PA alan adları (dest_zone / src_zone) canlıda teyit edilmeli.
+KAPI TANIMI (15.12.2026; zon adına göre sınıflama KALDIRILDI): canlıda zon adları `zone_<ağ adresi>` / `Zone_<ağ>_<maske>` / `zone-<ağ> <maske>` — anlam taşımıyor,
+kullanıcı "neye göre işaretlerim". Splunk'ta cihaz başına internetten (özel olmayan src) gelen pay: HOSTING %24–96 (DMZ'nin önü), ACCESS %2–24 (dış kurum / VPN / çıkış),
+CORE / TEST ~%0 (EVMZBCOREFW2 %10 = kurum genel blokları). EV banka ACCESS'i Check Point (index=checkpoint, PA listesinde yok) — müşteri yolu İnternet → ACCESS → HOSTING → DMZ,
+tanımı etkilemez. YENİ TANIM: segmentin KAPISI = kendi ağ adresini taşıyan zonun görüldüğü Palo Alto cihazı (dvc_name); kapı rolü DMZ (HOSTING) → DMZ. SPL artık
+`{dv}=*`, `fields`, `mvappend(dv|di|dz, dv|si|sz)`, `stats count by p` (mvexpand YOK — stats çok değerli alanı açar, indexer'da sayar; ilk sürüm 15 dk sınırına takılıyordu);
+`Satir.Fw`; eski kayıtta Fw yok → uyarı "yeniden tarayın". `ZonAg` (regex: 4 oktet `. _ : -` ayraçlı + isteğe bağlı maske `_ / - boşluk`), `KendiZonu`: maske varsa IP ağda,
+yoksa zon adresi = IP'nin segment ağ adresi. `Rol(fw)`: `Dmz:CihazRolleri` [{Desen, Rol}] sırayla ilk eşleşen, varsayılan SECCORE İç, HOSTING DMZ, ACCESS Erişim, TEST Test,
+CORE İç. Segment Firewall alanı: trafik yok | kapı bulunamadı | DMZ | İç | Test | Erişim | karışık (birden çok rol); `Kapi` [{Fw, Rol, Ip}], `AdindaDmz` (EPG / AP /
+açıklama / ad içinde `Dmz:AdIfadeleri` (eski ZonIfadeleri de okunur) "dmz"), Zonlar = yalnız kapı zonları "cihaz: zon". Uyumsuz notları: adında DMZ ↔ kapı, Nessus, ad kuralı
+(adındakiyle aynıysa tekrar yazılmaz). Rapor `Cihazlar` [DmzCihaz Ad, Rol, Ip, Segment (kapısı burada), AdindaDmz, Oturum]; uyarı: hiçbir zonda segment adresi yoksa "zon adları
+beklenen biçimde değil". Sayfa: sol "Firewall cihazları" tablosu (tıkla → o cihazın segmentleri), kartlar DMZ / İç / Test / Erişim / karışık / kapı bulunamadı / trafik yok +
+"adında DMZ · HOSTING'de", "adında DMZ · HOSTING'de değil" (trafik yok / kapı bulunamadı hariç), "HOSTING'de · adında DMZ yok"; "Kapıya göre" seçici veriden, "Adında DMZ"
+süzgeci; IP detayında kapı + görüldüğü firewall: zon. Excel: Segmentler (KAPIYA GÖRE, KAPI FIREWALL, ADINDA DMZ, KENDİ ZONLARI), Firewall cihazları, Bilgi. DF_DMZ_ZON /
+/api/dmz/zon duruyor ama kullanılmıyor (arayüzde zon işaretleme yok). Sahte veriyle (üç zon adı biçimi, core-l3 geçiş zonu kapı sayılmadı) + Playwright denendi.
 
 GERİLEME TESTİ: scratchpad `regres.sh [OS]` — 4 gerçek sunucunun mesajları (COARCKIRAWEB, COARCKIRAWEB2, ZYPRDZKESUBE02, ZB1PWIBWEBSRW13) hem iki sayfada; yeni gelen sunucular buna eklenir. Gerçek mesajlarla: NemesIIS yamalı (KB5139776 alt KB'leri kapsar), Yama Windows + .NET aralık aldı.

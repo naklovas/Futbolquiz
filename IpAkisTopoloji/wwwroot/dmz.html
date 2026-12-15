@@ -6,8 +6,8 @@
 <title>DeltaFlow · DMZ</title>
 <link rel="icon" href="deltaflow.svg">
 <!--
-  DMZ (Dmz.cs): tek DMZ tanımı firewall zonundan. Palo Alto loglarında IP'nin hedef / kaynak zonu; hangi zonun DMZ olduğu bu sayfada işaretlenir (DF_DMZ_ZON).
-  Nessus DMZ listesi ve dış erişimin ad kuralı yalnız karşılaştırma için. Dış erişim sayfalarına dokunmaz.
+  DMZ (Dmz.cs): tek DMZ tanımı segmentin KAPISINDAN — kendi ağ adresini taşıyan zonun (zone_<ağ>) tanımlı olduğu Palo Alto cihazı; HOSTING → DMZ.
+  Adında DMZ, Nessus DMZ listesi ve dış erişimin ad kuralı yalnız karşılaştırma için. Dış erişim sayfalarına dokunmaz.
 -->
 <style>
   :root {
@@ -79,7 +79,7 @@
 <header>
   <img src="deltaflow.svg" alt="">
   <div><h1>DMZ</h1>
-    <div class="sub">Tek DMZ tanımı: firewall zonu · hangi segment DMZ'de, hangi tanımlar birbirini tutmuyor</div></div>
+    <div class="sub">Tek DMZ tanımı: segmentin kapısı olan firewall · hangi segment DMZ'de, hangi tanımlar birbirini tutmuyor</div></div>
   <span class="sp"></span>
   <a href="./">← DeltaFlow</a>
   <span id="me">…</span>
@@ -87,15 +87,16 @@
 <main>
   <section class="panel tanim">
     <b>Bu sayfada DMZ nasıl belirleniyor?</b>
-    Bir sunucunun bulunduğu yer, Palo Alto firewall loglarında ona giden trafiğin <b>hedef zonu</b> ve ondan çıkan trafiğin <b>kaynak zonu</b>dur.
-    Hangi zonun DMZ olduğu aşağıdaki zon listesinde işaretlenir (işaretlenmemiş zonlarda adında "dmz" geçiyorsa DMZ sayılır).
-    Bir segmentin görülen tüm IP'leri DMZ zonundaysa segment <b>DMZ</b>, hiçbiri değilse <b>İç</b>, ikisi de varsa <b>karışık</b>.
-    Nessus DMZ listesi ve dış erişim sayfasının ad kuralı <b>yalnız karşılaştırma</b> için gösterilir; karar firewall zonundan verilir.
+    Her segmentin bir <b>kapısı</b> (ağ geçidi) vardır ve bu kapı tek bir firewall'dadır: o firewall'da segmentin zonu kendi ağ adresiyle adlandırılmıştır (<span class="mono">zone_&lt;ağ adresi&gt;</span>).
+    Kapısı <b>HOSTING</b> firewall'unda olan segment <b>DMZ</b>'dir (internetten gelen trafik: İnternet → ACCESS → HOSTING → DMZ sunucusu);
+    <b>CORE</b> → İç, <b>TEST</b> → Test, <b>ACCESS</b> → Erişim. Rol, firewall'un adından okunur; kimse bir şey işaretlemez.
+    Diğer firewall'larda aynı IP geçiş zonlarında görünür, kapı sayılmaz.
+    Segmentin adında "DMZ" geçmesi, Nessus DMZ listesi ve dış erişim sayfasının ad kuralı <b>yalnız karşılaştırma</b> için gösterilir.
     <div class="sub" style="margin-top:4px">"İnternete açık" ayrı bir bilgidir: son 30 günde internetten erişilmiş mi (gözlenen trafik). DMZ'de olup internete kapalı, iç ağda olup internete açık sunucular olabilir.</div>
   </section>
   <section class="panel" style="display:grid;gap:12px">
     <div class="tools">
-      <button type="button" id="tara" title="Palo Alto loglarından zon × IP bilgisini yeniden çeker (son Dmz:Gun gün; birkaç dakika sürebilir)">🔄 Firewall'dan tara</button>
+      <button type="button" id="tara" title="Palo Alto loglarından firewall × IP × zon bilgisini yeniden çeker (son Dmz:Gun gün; birkaç dakika sürebilir)">🔄 Firewall'dan tara</button>
       <span class="sp"></span>
       <button type="button" id="excel">📊 Excel</button>
     </div>
@@ -105,23 +106,24 @@
   </section>
   <div class="grid2">
     <section class="panel" style="display:grid;gap:8px">
-      <b>Firewall zonları</b>
-      <div class="sub">Zonun DMZ olup olmadığını işaretle; karar kaydedilir ve tüm segmentlere uygulanır.</div>
+      <b>Firewall cihazları</b>
+      <div class="sub">Rol cihaz adından (HOSTING → DMZ). "Segment" = kapısı bu cihazda olan segment; "adında DMZ" bunların kaçının adında DMZ geçtiği. Satıra tıkla → o cihazın segmentleri.</div>
       <div class="scroll" style="max-height:70vh"><table>
-        <thead><tr><th>Zon</th><th>DMZ mi?</th><th>IP</th><th>Segment</th></tr></thead>
-        <tbody id="zonlar"></tbody>
+        <thead><tr><th>Firewall</th><th>Rol</th><th>Segment</th><th>Adında DMZ</th><th>IP</th></tr></thead>
+        <tbody id="cihazlar"></tbody>
       </table></div>
     </section>
     <section class="panel" style="display:grid;gap:10px">
       <div class="tools">
-        <input type="search" id="q" placeholder="ara: segment, CIDR, VLAN, domain, zon…" style="min-width:260px">
-        <select id="fwF"><option value="">Firewall'a göre: hepsi</option><option>DMZ</option><option>karışık</option><option>İç</option><option>trafik yok</option></select>
+        <input type="search" id="q" placeholder="ara: segment, CIDR, VLAN, domain, firewall, zon…" style="min-width:260px">
+        <select id="fwF"><option value="">Kapıya göre: hepsi</option></select>
+        <select id="adF"><option value="">Adında DMZ: hepsi</option><option value="1">adında DMZ geçen</option><option value="0">adında DMZ geçmeyen</option></select>
         <label class="sub"><input type="checkbox" id="uyumF"> yalnız tanımları tutmayanlar</label>
         <label class="sub"><input type="checkbox" id="acikF"> yalnız internete açık IP'si olan</label>
         <span class="sp"></span><span class="sub" id="say"></span>
       </div>
       <div class="scroll"><table>
-        <thead><tr><th>Segment</th><th>VLAN · domain</th><th>Firewall'a göre</th><th>Zonlar (IP)</th><th>Nessus DMZ listesi</th><th>Ad kuralı</th><th>Uyum</th><th>İnternete açık</th></tr></thead>
+        <thead><tr><th>Segment</th><th>VLAN · domain</th><th>Kapıya göre</th><th>Kapı firewall (IP)</th><th>Adında DMZ</th><th>Nessus DMZ listesi</th><th>Ad kuralı</th><th>Uyum</th><th>İnternete açık</th></tr></thead>
         <tbody id="body"></tbody>
       </table></div>
     </section>
@@ -132,17 +134,18 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = n => n == null ? "" : Number(n).toLocaleString("tr-TR");
 const tarih = d => d ? new Date(d).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) : "—";
-const st = { veri: null, kart: "", acik: new Set(), ipler: {}, yaz: true };
+const st = { veri: null, kart: "", acik: new Set(), ipler: {}, cihaz: "" };
 async function getJson(u, o) {
   const r = await fetch(u, o); const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j;
 }
-const fwR = f => `<span class="r ${f === "DMZ" ? "warn" : f === "karışık" ? "err" : f === "İç" ? "ok" : ""}">${esc(f)}</span>`;
+const BILINMEZ = new Set(["trafik yok", "kapı bulunamadı"]);
+const fwR = f => `<span class="r ${f === "DMZ" ? "warn" : f === "karışık" ? "err" : f === "İç" ? "ok" : f === "Test" || f === "Erişim" ? "pq" : ""}">${esc(f)}</span>`;
 async function yukle() {
   try {
     st.veri = await getJson("api/dmz"); const v = st.veri;
     $("#run").innerHTML = v.taramaTarih
-      ? `<span>Firewall taraması: <b>${tarih(v.taramaTarih)}</b> · son ${v.taramaGun} gün · ${fmt(v.taramaSatir)} zon × IP satırı</span><span class="sub">${esc(v.taramaKaynak ?? "")}</span>`
+      ? `<span>Firewall taraması: <b>${tarih(v.taramaTarih)}</b> · son ${v.taramaGun} gün · ${fmt(v.taramaSatir)} firewall × IP × zon satırı</span><span class="sub">${esc(v.taramaKaynak ?? "")}</span>`
       : `<span class="sub">Henüz firewall taraması yok.</span>`;
     if (v.is && !v.is.bitti) $("#run").insertAdjacentHTML("beforeend", `<span><span class="spinner"></span> Firewall taraması sürüyor (başlangıç ${tarih(v.is.basladi)})…</span>`);
     if (v.is?.durum === "hata") $("#run").insertAdjacentHTML("beforeend", `<span class="err">Son tarama hata verdi: ${esc(v.is.hata)}</span>`);
@@ -151,44 +154,53 @@ async function yukle() {
   } catch (e) { $("#run").className = "run hata"; $("#run").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
 function suz() {
-  const q = $("#q").value.trim().toLocaleLowerCase("tr"), f = $("#fwF").value, k = st.kart;
-  return st.veri.segmentler.filter(s => (!f || s.firewall === f) && (!$("#uyumF").checked || s.uyumsuz) && (!$("#acikF").checked || s.disAcik)
-    && (!k || (k === "uyumsuz" ? s.uyumsuz : k === "acikdmz" ? s.disAcik && s.firewall !== "DMZ" : s.firewall === k))
-    && (!q || [s.ad, ...s.cidrler, s.vlan, s.domain, s.epg, ...s.zonlar.map(z => z.zon)].some(x => String(x ?? "").toLocaleLowerCase("tr").includes(q))));
+  const q = $("#q").value.trim().toLocaleLowerCase("tr"), f = $("#fwF").value, ad = $("#adF").value, k = st.kart, c = st.cihaz;
+  return st.veri.segmentler.filter(s => (!f || s.firewall === f) && (!ad || s.adindaDmz === (ad === "1")) && (!$("#uyumF").checked || s.uyumsuz) && (!$("#acikF").checked || s.disAcik)
+    && (!c || s.kapi.some(x => x.fw === c))
+    && (!k || (k === "uyumsuz" ? s.uyumsuz : k === "acikdmz" ? s.disAcik && s.firewall !== "DMZ"
+      : k === "adDmzEvet" ? s.adindaDmz && s.firewall === "DMZ" : k === "adDmzHayir" ? s.adindaDmz && !BILINMEZ.has(s.firewall) && s.firewall !== "DMZ"
+      : k === "dmzAdsiz" ? !s.adindaDmz && s.firewall === "DMZ" : s.firewall === k))
+    && (!q || [s.ad, ...s.cidrler, s.vlan, s.domain, s.epg, ...s.kapi.map(x => x.fw), ...s.zonlar.map(z => z.zon)].some(x => String(x ?? "").toLocaleLowerCase("tr").includes(q))));
 }
 function ciz() {
   const v = st.veri; if (!v) return;
   const S = v.segmentler, n = f => S.filter(s => s.firewall === f).length;
   const kart = (k, sayi, ad, ek, renk) => `<div class="stat ${st.kart === k ? "on" : ""}" data-kart="${k}"${renk ? ` style="border-color:var(--${renk})"` : ""}><b${renk ? ` style="color:var(--${renk})"` : ""}>${fmt(sayi)}</b><span>${ad}</span>${ek ? `<div class="sub">${ek}</div>` : ""}</div>`;
+  const adE = S.filter(s => s.adindaDmz);
   $("#stats").innerHTML = kart("", S.length, "segment", "envanterdeki (aynı adlılar tek)")
-    + kart("DMZ", n("DMZ"), "DMZ", "firewall zonuna göre", "warn") + kart("İç", n("İç"), "İç", "", "ok")
-    + kart("karışık", n("karışık"), "karışık", "IP'lerin bir kısmı DMZ zonunda", "err") + kart("trafik yok", n("trafik yok"), "trafik yok", "firewall'da görülmedi")
-    + kart("uyumsuz", S.filter(s => s.uyumsuz).length, "tanımlar tutmuyor", "Nessus / ad kuralı farklı diyor", "err")
+    + kart("DMZ", n("DMZ"), "DMZ", "kapısı HOSTING firewall'unda", "warn") + kart("İç", n("İç"), "İç", "kapısı CORE'da", "ok")
+    + kart("Test", n("Test"), "Test", "") + kart("Erişim", n("Erişim"), "Erişim", "kapısı ACCESS'te")
+    + kart("karışık", n("karışık"), "karışık", "IP'lerin kapısı farklı rollerde", "err")
+    + kart("kapı bulunamadı", n("kapı bulunamadı"), "kapı bulunamadı", "kendi zonu görülmedi") + kart("trafik yok", n("trafik yok"), "trafik yok", "firewall'da görülmedi")
+    + kart("adDmzEvet", adE.filter(s => s.firewall === "DMZ").length, "adında DMZ · HOSTING'de", "iki tanım tutuyor", "ok")
+    + kart("adDmzHayir", adE.filter(s => !BILINMEZ.has(s.firewall) && s.firewall !== "DMZ").length, "adında DMZ · HOSTING'de değil", "ad DMZ diyor, kapı demiyor", "err")
+    + kart("dmzAdsiz", S.filter(s => !s.adindaDmz && s.firewall === "DMZ").length, "HOSTING'de · adında DMZ yok", "kapı DMZ diyor, ad demiyor", "err")
+    + kart("uyumsuz", S.filter(s => s.uyumsuz).length, "tanımlar tutmuyor", "ad / Nessus / ad kuralı farklı diyor", "err")
     + kart("acikdmz", S.filter(s => s.disAcik && s.firewall !== "DMZ").length, "DMZ dışında internete açık", "dikkat", "err");
-  $("#zonlar").innerHTML = v.zonlar.map(z => `<tr><td><b>${esc(z.zon)}</b>${z.not ? `<div class="sub">${esc(z.not)}</div>` : ""}</td>
-      <td class="c"><select data-zon="${esc(z.zon)}"${st.yaz ? "" : " disabled title=\"Zon kararı için yazma yetkisi gerekir\""}>
-        <option value=""${z.kaynak !== "karar" ? " selected" : ""}>${z.kaynak !== "karar" ? (z.dmz ? "DMZ (adından)" : "değil (adından)") : "adına göre"}</option>
-        <option value="1"${z.kaynak === "karar" && z.dmz ? " selected" : ""}>DMZ</option>
-        <option value="0"${z.kaynak === "karar" && !z.dmz ? " selected" : ""}>DMZ değil</option></select>
-        ${z.kaynak === "karar" ? `<div class="sub" title="${esc(z.guncelleyen ?? "")}">karar · ${tarih(z.tarih)}</div>` : ""}</td>
-      <td>${fmt(z.ip)}</td><td>${fmt(z.segment)}</td></tr>`).join("") || `<tr><td colspan="4" class="sub">Zon yok — firewall taraması yapın.</td></tr>`;
+  const fwSec = $("#fwF").value, sec = [...new Set(S.map(s => s.firewall))];
+  $("#fwF").innerHTML = `<option value="">Kapıya göre: hepsi</option>` + sec.map(x => `<option${x === fwSec ? " selected" : ""}>${esc(x)}</option>`).join("");
+  $("#cihazlar").innerHTML = v.cihazlar.map(c => `<tr class="vip ${st.cihaz === c.ad ? "acik" : ""}" data-cihaz="${esc(c.ad)}"><td><b>${esc(c.ad)}</b></td><td>${fwR(c.rol)}</td>
+      <td>${fmt(c.segment)}</td><td>${c.adindaDmz ? `<span class="${c.rol === "DMZ" ? "" : "err"}">${fmt(c.adindaDmz)}</span>` : '<span class="sub">0</span>'}</td><td>${fmt(c.ip)}</td></tr>`).join("")
+    || `<tr><td colspan="5" class="sub">Firewall cihazı yok — firewall taraması yapın.</td></tr>`;
   const l = suz();
   $("#say").textContent = `${fmt(l.length)} / ${fmt(S.length)} segment`;
   $("#body").innerHTML = l.slice(0, 1500).map(s => { const ac = st.acik.has(s.ad);
     return `<tr class="vip ${ac ? "acik" : ""}" data-ad="${esc(s.ad)}"><td><b>${esc(s.ad)}</b><div class="sub mono">${esc(s.cidrler.slice(0, 3).join(", "))}${s.cidrler.length > 3 ? ` +${s.cidrler.length - 3}` : ""}</div></td>
       <td>${s.vlan ? "VLAN " + esc(s.vlan) : ""}<div class="sub">${esc(s.domain ?? "")}</div></td>
       <td class="c">${fwR(s.firewall)}<div class="sub">${fmt(s.gorulenIp)} IP görüldü · ERT ${fmt(s.ertSunucu)}</div></td>
-      <td>${s.zonlar.slice(0, 4).map(z => `<span class="zon ${z.dmz ? "dmz" : ""}">${esc(z.zon)} (${fmt(z.ip)})</span>`).join("")}${s.zonlar.length > 4 ? ` <span class="sub">+${s.zonlar.length - 4}</span>` : ""}</td>
+      <td>${s.kapi.slice(0, 3).map(k => `<span class="zon ${k.rol === "DMZ" ? "dmz" : ""}" title="${esc(s.zonlar.filter(z => z.zon.startsWith(k.fw + ":")).map(z => z.zon).join("\n"))}">${esc(k.fw)} (${fmt(k.ip)})</span>`).join("")}${s.kapi.length > 3 ? ` <span class="sub">+${s.kapi.length - 3}</span>` : ""}</td>
+      <td class="c">${s.adindaDmz ? '<span class="r warn">evet</span>' : '<span class="sub">hayır</span>'}</td>
       <td class="c">${s.nessus == null ? '<span class="sub">bilinmiyor</span>' : s.nessus ? `<span class="r warn">evet</span> <span class="sub">${fmt(s.nessusIp)} IP</span>` : '<span class="sub">hayır</span>'}</td>
       <td class="c">${s.adKurali ? `<span class="r ${s.adKurali === "DMZ" ? "warn" : ""}">${esc(s.adKurali)}</span> <span class="sub">${esc(s.adKaynak ?? "")}</span>` : '<span class="sub">—</span>'}</td>
       <td>${s.uyumsuz ? `<span class="r err">tutmuyor</span><div class="sub">${esc(s.uyumNot)}</div>` : '<span class="sub">—</span>'}</td>
       <td>${s.disAcik ? `<span class="r err">🌐</span> <span class="sub">${esc(s.disAcik)}</span>` : '<span class="sub">—</span>'}</td></tr>`
-      + (ac ? `<tr class="detay"><td colspan="8">${st.ipler[s.ad] ? ipTablo(st.ipler[s.ad]) : '<span class="spinner"></span> IP\'ler yükleniyor…'}</td></tr>` : ""); }).join("")
-    || `<tr><td colspan="8" class="sub">Gösterilecek segment yok.</td></tr>`;
+      + (ac ? `<tr class="detay"><td colspan="9">${st.ipler[s.ad] ? ipTablo(st.ipler[s.ad]) : '<span class="spinner"></span> IP\'ler yükleniyor…'}</td></tr>` : ""); }).join("")
+    || `<tr><td colspan="9" class="sub">Gösterilecek segment yok.</td></tr>`;
 }
-const ipTablo = l => `<table><thead><tr><th>IP</th><th>Sunucu (ERT)</th><th>Uygulama</th><th>Zon(lar)</th><th>Nessus DMZ</th></tr></thead><tbody>`
+const ipTablo = l => `<table><thead><tr><th>IP</th><th>Sunucu (ERT)</th><th>Uygulama</th><th>Kapı</th><th>Görüldüğü firewall: zon</th><th>Nessus DMZ</th></tr></thead><tbody>`
   + l.map(x => `<tr><td class="mono">${esc(x.ip)}</td><td>${esc(x.sunucu ?? "")}</td><td class="sub">${esc(x.uygulama ?? "")}</td>
-      <td>${x.zonlar.map(z => `<span class="zon">${esc(z)}</span>`).join("") || '<span class="sub">firewall\'da görülmedi</span>'}${x.dmz ? ' <span class="r warn">DMZ</span>' : ""}</td>
+      <td>${x.kapi ? esc(x.kapi) : '<span class="sub">—</span>'}${x.dmz ? ' <span class="r warn">DMZ</span>' : ""}</td>
+      <td>${x.zonlar.map(z => `<span class="zon">${esc(z)}</span>`).join("") || '<span class="sub">firewall\'da görülmedi</span>'}</td>
       <td>${x.nessus ? '<span class="r warn">evet</span>' : '<span class="sub">—</span>'}</td></tr>`).join("") + `</tbody></table>`;
 $("#body").addEventListener("click", async e => {
   const tr = e.target.closest("tr.vip"); if (!tr) return; const ad = tr.dataset.ad;
@@ -196,14 +208,7 @@ $("#body").addEventListener("click", async e => {
   st.acik.add(ad); ciz();
   if (!st.ipler[ad]) { try { st.ipler[ad] = await getJson("api/dmz/segment?ad=" + encodeURIComponent(ad)); } catch (err) { st.ipler[ad] = []; } ciz(); }
 });
-$("#zonlar").addEventListener("change", async e => {
-  const s = e.target.closest("select[data-zon]"); if (!s) return;
-  const zon = s.dataset.zon, dmz = s.value === "" ? null : s.value === "1";
-  const not = dmz == null ? null : prompt(`"${zon}" zonu ${dmz ? "DMZ" : "DMZ değil"} olarak işaretleniyor. Not (isteğe bağlı, ör. ağ ekibi onayı):`, "");
-  if (not === null && dmz != null) { ciz(); return; }
-  try { await getJson("api/dmz/zon", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ zon, dmz, not: not || null }) }); st.ipler = {}; await yukle(); }
-  catch (err) { alert("Kaydedilemedi: " + err.message); ciz(); }
-});
+$("#cihazlar").addEventListener("click", e => { const t = e.target.closest("[data-cihaz]"); if (!t) return; st.cihaz = st.cihaz === t.dataset.cihaz ? "" : t.dataset.cihaz; ciz(); });
 $("#tara").addEventListener("click", async () => {
   if (!confirm("Firewall logları taranacak (birkaç dakika sürebilir). Başlatılsın mı?")) return;
   try { await getJson("api/dmz/tara", { method: "POST" }); izle(); } catch (e) { alert(e.message); }
@@ -213,7 +218,7 @@ async function izle() {
   const t = setInterval(async () => { try { const d = await getJson("api/dmz/durum"); if (!d || d.bitti) { clearInterval(t); await yukle(); } } catch { clearInterval(t); } }, 5000);
 }
 $("#excel").addEventListener("click", () => { location.href = "api/dmz/excel"; });
-["#q", "#fwF", "#uyumF", "#acikF"].forEach(id => $(id).addEventListener(id === "#q" ? "input" : "change", () => ciz()));
+["#q", "#fwF", "#adF", "#uyumF", "#acikF"].forEach(id => $(id).addEventListener(id === "#q" ? "input" : "change", () => ciz()));
 $("#stats").addEventListener("click", e => { const t = e.target.closest("[data-kart]"); if (!t) return; st.kart = st.kart === t.dataset.kart ? "" : t.dataset.kart; ciz(); });
 
 (async () => {
@@ -225,7 +230,6 @@ $("#stats").addEventListener("click", e => { const t = e.target.closest("[data-k
   }
   if (me?.yetki && !me.yetki.disari) $("#excel").disabled = true;
   if (me?.yetki && !me.yetki.topoloji) $("#tara").disabled = true;
-  st.yaz = !me?.yetki || !!me.yetki.yazma;
   await yukle();
   if (st.veri?.is && !st.veri.is.bitti) izle();
 })();
