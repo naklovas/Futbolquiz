@@ -61,7 +61,7 @@ topoloji çizer ve şirket içi AI'a etki analizi yaptırır. Canlıda IIS'te, W
 | `../DisErisimServisi/` | AYRI Windows servisi (repo kökünde): her gece önceki günün firewall + Carbon Black verisinden internetten erişilen iç servisleri DF_DIS_ERISIM*'e yazar |
 | `Kripto.cs` | Kripto envanteri (`wwwroot/kripto.html`): Nessus sertifika (10863) / şifre takımı (21643) / SSH (70657) / TLS sürümü sonuçlarından sunucu × port anahtar, imza, ileri gizlilik, PQC önceliği (DF_KRIPTO_ENVANTER) |
 | `Waf.cs` | WAF raporu (`wwwroot/waf.html`): kullanıcının WAF VIP tablosu (Waf:Tablo) → havuz (Entropi IP:port / IP; F5 dökümü yalnız tanımlıysa) → üyeler (F5 sağlık logu, DF_F5_HAVUZ_UYE) + Entropi karşılaştırması |
-| `Update.cs` | Zafiyet vs Güncelleme (eski adı Update raporu; `wwwroot/update.html`): seçilen CVE'ler için sunucularda KB kurulmuş mu — KB ↔ CVE doku tablosu (Update:KbTablosu, MS Security Update Guide dışa aktarımı) + Splunk Windows olay logu EventCode 19 + ERT / segment / internete açık |
+| `Update.cs` | Zafiyet vs Güncelleme (eski adı Update raporu; `wwwroot/update.html`): seçilen CVE'ler için sunucularda KB kurulmuş mu — KB ↔ CVE doku tablosu (Update:KbTablosu, MS Security Update Guide dışa aktarımı) + Splunk Windows olay logu EventCode 19 + UCMDB kurulu yazılım + Nessus CVE bulgusu (kimlikli tarama) + ERT / segment / internete açık |
 | `Yama.cs` | Yama kontrol (`wwwroot/yama.html`, `partial UpdateService`): seçilen ayın aylık Windows / .NET güncellemesini alan / almayan sunucular — saatlik kurulum tablosunun MESAJ'ından ay |
 | `Dmz.cs` | DMZ sayfası (`wwwroot/dmz.html`): TEK DMZ tanımı segmentin KAPISINDAN (kendi ağ adresli zonun görüldüğü Palo Alto cihazı; HOSTING → DMZ), segment sınıfı, adında DMZ / Nessus DMZ listesi / dış erişim ad kuralı karşılaştırması |
 | `Yetki.cs` | İşlem + sayfa yetkileri (yazma, topoloji, dışa aktarma, toplu tahmin, TLS, fiziksel, açıklık taraması, erişim, işlev, etiket, eksik, imza, segment, dış erişim, kripto, dış erişim inceleme / dışlamalar / karar, config taraması) — DokuPanel site kayıtları |
@@ -1932,5 +1932,18 @@ beklenen biçimde değil". Sayfa: sol "Firewall cihazları" tablosu (tıkla → 
 "adında DMZ · HOSTING'de", "adında DMZ · HOSTING'de değil" (trafik yok / kapı bulunamadı hariç), "HOSTING'de · adında DMZ yok"; "Kapıya göre" seçici veriden, "Adında DMZ"
 süzgeci; IP detayında kapı + görüldüğü firewall: zon. Excel: Segmentler (KAPIYA GÖRE, KAPI FIREWALL, ADINDA DMZ, KENDİ ZONLARI), Firewall cihazları, Bilgi. DF_DMZ_ZON /
 /api/dmz/zon duruyor ama kullanılmıyor (arayüzde zon işaretleme yok). Sahte veriyle (üç zon adı biçimi, core-l3 geçiş zonu kapı sayılmadı) + Playwright denendi.
+
+ZAFİYET vs GÜNCELLEME · UCMDB + NESSUS KAYNAĞI (15.12.2026; canlı: ekip ZB1PWIBWEBSRW13'te IIS Forms OOB KB5143584 ve .NET alt paketi KB5137287'nin `Get-HotFix`'te
+kurulu olduğunu söyledi, Windows Update logunda (EventCode 19) yalnız KB5133464 / KB5139776 vardı — Catalog'dan elle (MSU / wusa) kurulan yama EventCode 19 üretmez):
+RaporAsync artık (1) UCMDB `Ucmdb.HotfixAsync` (Yama kontrolündeki aynı CDM_INSTALLED_SOFTWARE_1 verisi, `Update:UcmdbBekleSaniye`=15, `Update:Ucmdb`=true) — yalnız listedeki
+(Splunk'ta görülen) sunuculara, yalnız seçili CVE'lerin KB'leri + kapsayanları `kurulu`ya eklenir; `kbKaynak` host → KB → "Splunk" | "UCMDB" | "Splunk + UCMDB"
+(UCMDB'ye özel sunucu EKLENMEZ); (2) Nessus (`NessusAsync`, UpdateService'e NessusService eklendi): CVE başına `nessus.CveAsync` (Tenable.sc cveID, repolar, Zafiyet:NessusGun=90)
+→ IP → bulgunun son görülmesi; `PluginKayitlariAsync([19506])` tüm repo → "Credentialed checks : yes" IP → son kimlikli tarama (`Update:NessusMaxSayfa`=40); önbellek
+`Update:NessusOnbellekDakika`=60; `Update:Nessus`=true. `NessusIsle`: bulgu tarihi ≥ son kimlikli tarama günü → Nessus "açık" (KB kurulu görünüyorsa NessusNot "hâlâ açık görüyor —
+yeniden başlatılmamış olabilir"; değilse "Nessus da açık görüyor"); bulgu yok / eskide kaldı + kimlikli tarama ≥ CVE yayın tarihi + CVE'nin repoda en az bir bulgusu var (plugin
+mevcut) → "temiz"; KB görülmediyse Yamali=true, Kaynak "Nessus", Tarih = tarama. Plugin'i olmayan CVE'de (repoda hiç bulgu yok) Nessus hüküm vermez. `UpdCveDurum` + Kaynak,
+Nessus, NessusNot. Kaynak metni: UCMDB'ye özel KB / sunucu sayısı, Nessus kimlikli IP ve temiz sayısı. update.html: hücrede "✓ Nessus: açık yok · KB logda / UCMDB'de görülmedi",
+KB yanında "UCMDB" (mor) / "Splunk + UCMDB" rozeti (`kaynakR`), altta "⚠ Nessus hâlâ açık görüyor" / "Nessus: açık yok" (`nessusR`); detay metni ve Excel "yamalı (Nessus)",
+"kaynak: UCMDB", "NESSUS: …". Sahte Tenable (cveID + 19506) ile: ZB1PWIBWEBSRW13 IIS Forms → yamalı (Nessus), COARCKIRAWEB iis2bleed KB var + Nessus açık → uyarı. UCMDB canlıda denenmedi.
 
 GERİLEME TESTİ: scratchpad `regres.sh [OS]` — 4 gerçek sunucunun mesajları (COARCKIRAWEB, COARCKIRAWEB2, ZYPRDZKESUBE02, ZB1PWIBWEBSRW13) hem iki sayfada; yeni gelen sunucular buna eklenir. Gerçek mesajlarla: NemesIIS yamalı (KB5139776 alt KB'leri kapsar), Yama Windows + .NET aralık aldı.

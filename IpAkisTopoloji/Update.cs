@@ -18,14 +18,16 @@ using Microsoft.Data.SqlClient;
 
 record UpdKb(string Cve, string Kb, string? Urun, string? Platform, string? Onem, string? Etki, string? Tarih, string? Build, List<string>? Yerine = null, string? Aile = null, string? Skor = null);
 record UpdCveOzet(string Cve, string? Onem, string? Etki, string? Tarih, List<string> Kblar, List<string> Urunler, int Yamali, int Eksik, string? Ad = null, List<string>? Kapsayan = null, string? Skor = null);
-record UpdCveDurum(string Cve, bool Yamali, List<string> KuruluKb, DateTime? Tarih, bool Dolayli = false, string? Kapsam = null, bool Kosullu = false, string? KapsadigiUrun = null, bool Gecersiz = false);
+// Kaynak: KB'nin görüldüğü yer (Splunk | UCMDB | Splunk + UCMDB | Nessus). Nessus: "açık" (CVE bulgusu son kimlikli taramada da var) | "temiz" (kimlikli taramada yok) | null.
+record UpdCveDurum(string Cve, bool Yamali, List<string> KuruluKb, DateTime? Tarih, bool Dolayli = false, string? Kapsam = null, bool Kosullu = false, string? KapsadigiUrun = null,
+    bool Gecersiz = false, string? Kaynak = null, string? Nessus = null, string? NessusNot = null);
 record UpdSunucu(string Host, List<string> Ipler, string? Segment, string? Domain, string? Vlan, List<string> Uygulamalar, string? Muhafiz, string? IsletenBirim,
     string? DisAcik, DateTime? SonLog, DateTime? SonGuncelleme, int GuncellemeSayisi, List<string> KuruluKblar, List<UpdCveDurum> Cveler, string Durum, bool ErtteYok, string? Os = null, string? OsKaynak = null);
 record UpdRapor(DateTime Tarih, int Gun, List<string> Cveler, List<UpdCveOzet> Ozet, List<UpdSunucu> Sunucular, List<UpdKb> Kblar, List<string> Uyarilar,
     string KbTablo, string Index, string? DisAcikBilgi, Dictionary<string, string>? Adlar = null, bool Canli = false, string? Kaynak = null, DateTime? VeriZamani = null);
 record UpdCveSecenek(string Cve, string? Onem, string? Etki, string? Tarih, int Kb, int Urun, string? Ad = null, bool KodAdi = false);
 
-sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpClientFactory factory, DisErisimService disErisim, ILogger<UpdateService> log, UcmdbService ucmdb)
+sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpClientFactory factory, DisErisimService disErisim, ILogger<UpdateService> log, UcmdbService ucmdb, NessusService nessus)
 {
     // ---- Yama kontrol sayfasıyla (Yama.cs) ortak zenginleştirme: ERT ad → IP, segment, uygulama, internete açık, işletim sistemi ----
     internal sealed record Ortak(EnvanterSnapshot Env, Dictionary<string, List<string>> AdIp, Dictionary<string, string> Dis, string? DisBilgi,
@@ -54,6 +56,73 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
     internal IConfigurationSection Ayar => U;
     int AcikGun => Math.Max(1, cfg.GetValue("DisErisim:AcikGun", 30));
     internal UcmdbService Ucmdb => ucmdb;
+
+    // Nessus kararı: CVE bulgusu sunucunun son kimlikli taramasında da varsa "açık" (KB kurulu görünüyorsa uyarı: yeniden başlatma bekliyor olabilir);
+    // bulgu yoksa ve sunucu CVE yayınından sonra kimlikli tarandıysa (ve bu CVE'nin Nessus plugin'i var: repoda en az bir bulgu) "temiz" → KB görülmese de yamalı (Kaynak "Nessus").
+    static UpdCveDurum NessusIsle(UpdCveDurum d, List<string> ipler, NessusCve? nv, DateTime? yayin, ref int temiz)
+    {
+        if (nv == null || d.Gecersiz || ipler.Count == 0) return d;
+        DateTime? tar = ipler.Select(i => nv.Kimlikli.TryGetValue(i, out var t) ? t : (DateTime?)null).Max();
+        var a = nv.Acik.GetValueOrDefault(d.Cve);
+        DateTime? bul = a == null ? null : ipler.Select(i => a.TryGetValue(i, out var t) ? t : (DateTime?)null).Max();
+        // bulgu tarihi gün çözünürlüğünde: son kimlikli tarama günü ya da sonrası → hâlâ açık
+        if (bul is { } b && (tar == null || b.Date >= tar.Value.Date))
+            return d with { Nessus = "açık", NessusNot = d.Yamali ? $"Nessus {b:dd.MM.yyyy} taramasında bu CVE'yi hâlâ açık görüyor — KB kurulu ama sunucu yeniden başlatılmamış olabilir"
+                : $"Nessus da açık görüyor ({b:dd.MM.yyyy})" };
+        if (tar is { } tr && a is { Count: > 0 } && (yayin == null || tr >= yayin))
+        {
+            string ek = bul is { } eski ? $" (eski bulgu {eski:dd.MM.yyyy}, son taramada yok)" : "";
+            if (d.Yamali) return d with { Nessus = "temiz", NessusNot = $"Nessus kimlikli tarama {tr:dd.MM.yyyy}: açık bulgusu yok{ek}" };
+            temiz++;
+            return d with { Yamali = true, Kaynak = "Nessus", Tarih = tr, Nessus = "temiz",
+                NessusNot = $"KB Windows Update logunda / UCMDB'de görülmedi; Nessus {tr:dd.MM.yyyy} kimlikli taramasında bu CVE'nin açığını bulmadı{ek}" };
+        }
+        return d;
+    }
+
+    // ---- Nessus (kullanıcı: ekip "KB5143584 kurulu" dedi, logda yoktu → UCMDB ve Nessus da kaynak) ----
+    // CVE → IP → bulgunun son görülmesi (Tenable.sc cveID süzgeci, Zafiyet:NessusGun); IP → son KİMLİKLİ tarama (plugin 19506 "Credentialed checks : yes").
+    sealed record NessusCve(Dictionary<string, Dictionary<string, DateTime>> Acik, Dictionary<string, DateTime> Kimlikli, DateTime Zaman, string? Not);
+    readonly ConcurrentDictionary<string, NessusCve> _nessus = new();
+    Dictionary<string, DateTime>? _kimlikli; DateTime _kimlikliZaman;
+    async Task<(NessusCve? V, string? Uyari)> NessusAsync(List<string> cveler, CancellationToken ct)
+    {
+        if (!nessus.Acik || !U.GetValue("Nessus", true)) return (null, null);
+        string anahtar = string.Join(",", cveler.OrderBy(x => x));
+        int dk = Math.Max(5, U.GetValue("NessusOnbellekDakika", 60));
+        if (_nessus.TryGetValue(anahtar, out var o) && DateTime.Now - o.Zaman < TimeSpan.FromMinutes(dk)) return (o, null);
+        try
+        {
+            var acik = new Dictionary<string, Dictionary<string, DateTime>>(StringComparer.OrdinalIgnoreCase);
+            var notlar = new List<string>();
+            foreach (var c in cveler)
+            {
+                var (l, kesik) = await nessus.CveAsync(c, ct);
+                var d = new Dictionary<string, DateTime>();
+                foreach (var b in l)
+                    if (DateTime.TryParse(b.Son, CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) && (!d.TryGetValue(b.Ip, out var e) || t > e)) d[b.Ip] = t;
+                acik[c] = d;
+                if (kesik) notlar.Add($"{c}: Nessus bulguları sayfa sınırında kesildi");
+            }
+            if (_kimlikli == null || DateTime.Now - _kimlikliZaman > TimeSpan.FromMinutes(dk))
+            {
+                var (k, kesik) = await nessus.PluginKayitlariAsync([19506], null, null, nessus.AcikGun, Math.Max(1, U.GetValue("NessusMaxSayfa", 40)), null, ct);
+                var kd = new Dictionary<string, DateTime>();
+                foreach (var x in k)
+                    if (Regex.Match(x.Metin, @"Credentialed checks\s*:\s*yes", RegexOptions.IgnoreCase).Success && x.Son > 0)
+                    {
+                        var t = DateTimeOffset.FromUnixTimeSeconds(x.Son).LocalDateTime;
+                        if (!kd.TryGetValue(x.Ip, out var e) || t > e) kd[x.Ip] = t;
+                    }
+                (_kimlikli, _kimlikliZaman) = (kd, DateTime.Now);
+                if (kesik) notlar.Add("Nessus kimlikli tarama listesi sayfa sınırında kesildi (Update:NessusMaxSayfa)");
+            }
+            var v = new NessusCve(acik, _kimlikli, DateTime.Now, notlar.Count > 0 ? string.Join("; ", notlar) : null);
+            _nessus[anahtar] = v;
+            return (v, v.Not);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "Update: Nessus"); return (null, "Nessus okunamadı: " + ex.Message); }
+    }
 
     IConfigurationSection U => cfg.GetSection("Update");
     string? Baglanti => U["Baglanti"] is { Length: > 0 } b ? b : cfg.GetConnectionString("Envanter");
@@ -371,6 +440,11 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
             | mvexpand kb
             | stats max(_time) as t values(nmsg) as nmsg by host kb
             """, q, cfg, factory.CreateClient("splunk"), ct, "Update: kurulan güncellemeler", sure);
+        // İKİNCİ / ÜÇÜNCÜ KAYNAK (canlı: ZB1PWIBWEBSRW13'te IIS Forms OOB KB5143584 Get-HotFix'te kurulu, Windows Update logunda (EventCode 19) yok —
+        // Catalog'dan elle (MSU / wusa) kurulan yama EventCode 19 üretmez): UCMDB kurulu yazılım (Get-HotFix listesi) + Nessus CVE bulgusu
+        var tUcmdb = U.GetValue("Ucmdb", true) ? ucmdb.HotfixAsync(TimeSpan.FromSeconds(Math.Clamp(U.GetValue("UcmdbBekleSaniye", 15), 0, 300)), ct)
+            : Task.FromResult<(UcmdbHotfix?, string?)>((null, null));
+        var tNessus = NessusAsync(secili.Where(cveKb.ContainsKey).ToList(), ct);
         var env = await envanter.GetAsync(false, ct);
         var osH = await OsHaritaAsync(ct);
         if (osH.Uyari != null) uyari.Add(osH.Uyari);
@@ -427,6 +501,32 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
                     nl.Add((kb, n.Item1, n.Item2, n.Item3, t));
                 }
             }
+        // UCMDB'deki kurulu KB'ler (yalnız seçili CVE'lerin KB'leri ve onları kapsayanlar; yalnız listedeki sunuculara) — KB'nin kaynağı tutulur
+        var ilgili = cveKb.Values.SelectMany(x => x).Concat(cveKapsayan.Values.SelectMany(x => x.Keys)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var kbKaynak = new Dictionary<string, Dictionary<string, string>>();
+        foreach (var (k, d) in kurulu) kbKaynak[k] = d.Keys.ToDictionary(x => x, _ => "Splunk", StringComparer.OrdinalIgnoreCase);
+        var (hf, hfDurum) = await tUcmdb;
+        if (hfDurum != null) uyari.Add(hfDurum);
+        int ucmdbKb = 0, ucmdbSunucu = 0;
+        if (hf != null)
+            foreach (var k in hostlar.Keys)
+            {
+                bool ek = false;
+                foreach (var (kb, t) in hf.Sunucu.GetValueOrDefault(k) ?? [])
+                {
+                    if (!ilgili.Contains(kb)) continue;
+                    if (!kurulu.TryGetValue(k, out var d)) kurulu[k] = d = new(StringComparer.OrdinalIgnoreCase);
+                    if (!kbKaynak.TryGetValue(k, out var kk)) kbKaynak[k] = kk = new(StringComparer.OrdinalIgnoreCase);
+                    if (d.TryGetValue(kb, out var e)) { if (kk.GetValueOrDefault(kb) == "Splunk") kk[kb] = "Splunk + UCMDB"; if (e == null && t != null) d[kb] = t; }
+                    else { d[kb] = t; kk[kb] = "UCMDB"; ucmdbKb++; ek = true; }
+                }
+                if (ek) ucmdbSunucu++;
+            }
+        var (nv, nUyari) = await tNessus;
+        if (nUyari != null) uyari.Add(nUyari);
+        var cveYayin = kbs.GroupBy(x => x.Cve).ToDictionary(g => g.Key, g => g.Select(x => DateTime.TryParse(x.Tarih, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) ? dt : (DateTime?)null)
+            .Where(x => x != null).Min());
+        int nessusTemiz = 0;
         static string? Ilk(string? v) => v?.Split(new[] { "|||", "\n" }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).FirstOrDefault(x => x.Length > 0);
         if (canli && rHost.Rows.Count == 0 && !rHost.Messages.Any(m => m.Contains("sınırında"))) uyari.Add($"Splunk'ta index={idx} için son 1 günde log gönderen sunucu bulunamadı (Update:Index ayarını kontrol edin).");
 
@@ -480,6 +580,14 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
                 string kapsam = $"{yeni} ({string.Join(", ", yeniUrun.Take(2))}) → {kok} yerine geçiyor; {kok}'nin ürünü: {string.Join(", ", kokUrun.Take(2))}";
                 return new UpdCveDurum(c, true, ky.Select(x => x.Key).ToList(), ky[0].Value, true, kapsam, kosullu, string.Join(" | ", kokUrun.Take(2)));
             }).ToList();
+            var kk0 = kbKaynak.GetValueOrDefault(k);
+            cd = [.. cd.Select(d =>
+            {
+                // .NET toplu güncellemesi mesajdan (Splunk); diğerlerinde ilk KB'nin görüldüğü kaynak
+                if (d.Yamali) d = d with { Kaynak = d.Kapsam?.Contains(".NET Framework toplu") == true ? "Splunk"
+                    : d.KuruluKb.Select(x => kk0?.GetValueOrDefault(x)).FirstOrDefault(x => x != null) ?? "Splunk" };
+                return NessusIsle(d, ipler, nv, cveYayin.GetValueOrDefault(d.Cve), ref nessusTemiz);
+            })];
             var gecerli = cd.Where(x => !x.Gecersiz).ToList();
             string durum = cd.Count == 0 ? "bilinmiyor" : gecerli.Count == 0 ? "bu OS'a uygulanmaz" : gecerli.All(x => x.Yamali) ? "yamalı" : gecerli.Any(x => x.Yamali) ? "kısmen" : "KB görülmedi";
             sunucular.Add(new UpdSunucu(ad, ipler, seg?.Label, seg?.Domain, seg?.Vlan,
@@ -501,6 +609,8 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
                 cveKapsayan.GetValueOrDefault(c)?.Keys.OrderBy(x => x).ToList() ?? [], l.Select(x => x.Skor).Where(x => !string.IsNullOrEmpty(x)).Max());
         }).ToList();
         // OS eşleşme özeti (kullanıcı: "ÇSY'den hiç kayıt gelmiyor, boşlar var")
+        kaynak += hf != null ? $" · UCMDB kurulu yazılım: {hf.Not} (okuma {hf.Zaman:dd.MM HH:mm}) · {ucmdbKb:N0} KB yalnız UCMDB'de görüldü ({ucmdbSunucu:N0} sunucu)" : " · UCMDB: okunmadı";
+        kaynak += nv != null ? $" · Nessus: {nv.Kimlikli.Count:N0} IP son {nessus.AcikGun} günde kimlikli tarandı · {nessusTemiz:N0} CVE durumu Nessus'a göre temiz (log / UCMDB'de KB yok)" : " · Nessus: okunmadı";
         kaynak += $" · İşletim sistemi: MSY {sunucular.Count(x => x.OsKaynak == "MSY"):N0}, ÇSY {sunucular.Count(x => x.OsKaynak == "ÇSY"):N0}, bulunamadı {sunucular.Count(x => x.Os == null):N0} sunucu";
         var rapor = new UpdRapor(DateTime.Now, g, secili, ozet, sunucular, kbs.OrderBy(x => x.Cve).ThenBy(x => x.Urun).ToList(), uyari, KbTablo, idx, disBilgi, ozet.Where(o => !string.IsNullOrEmpty(o.Ad)).ToDictionary(o => o.Cve, o => o.Ad!), canli, kaynak, veriZamani);
         _onbellek[anahtar] = (DateTime.UtcNow, rapor);
@@ -516,7 +626,9 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
         foreach (var s in r.Sunucular)
             s1.Add(new object?[] { s.Host, string.Join(", ", s.Ipler), s.Domain, s.Segment, s.Vlan, s.DisAcik != null ? "evet · " + s.DisAcik : "", string.Join(" | ", s.Uygulamalar),
                     s.Muhafiz, s.IsletenBirim, s.Os, s.Durum }
-                .Concat(r.Cveler.Select(c => s.Cveler.FirstOrDefault(x => x.Cve == c) is { } d ? (object?)(d.Yamali ? (d.Dolayli ? (d.Kosullu ? $"KOŞULLU yamalı · {d.KuruluKb[0]} kapsıyor — yalnız {d.KapsadigiUrun} için (sunucuda başka sürüm, ör. .NET 4.8 varsa ayrı güncelleme gerekir)" : $"yamalı · {string.Join(", ", d.KuruluKb)} kapsıyor (doğrudan KB'si kurulu değil)") : "yamalı · " + string.Join(", ", d.KuruluKb)) + " · " + T(d.Tarih) : d.Gecersiz ? "bu OS'a uygulanmaz" : "KB görülmedi") : "—"))
+                .Concat(r.Cveler.Select(c => s.Cveler.FirstOrDefault(x => x.Cve == c) is { } d ? (object?)(d.Yamali && d.Kaynak == "Nessus" ? "yamalı (Nessus) · " + d.NessusNot
+                    : (d.Yamali ? (d.Dolayli ? (d.Kosullu ? $"KOŞULLU yamalı · {d.KuruluKb[0]} kapsıyor — yalnız {d.KapsadigiUrun} için (sunucuda başka sürüm, ör. .NET 4.8 varsa ayrı güncelleme gerekir)" : $"yamalı · {string.Join(", ", d.KuruluKb)} kapsıyor (doğrudan KB'si kurulu değil)") : "yamalı · " + string.Join(", ", d.KuruluKb)) + " · " + T(d.Tarih) + (d.Kaynak is { } kn && kn != "Splunk" ? " · kaynak: " + kn : "") : d.Gecersiz ? "bu OS'a uygulanmaz" : "KB görülmedi")
+                    + (d.Nessus == "açık" ? " · NESSUS: " + d.NessusNot : d.Nessus == "temiz" && d.Kaynak != "Nessus" ? " · Nessus: açık yok" : "")) : "—"))
                 .Concat(new object?[] { T(s.SonGuncelleme), s.GuncellemeSayisi, string.Join(", ", s.KuruluKblar), T(s.SonLog), s.ErtteYok ? "yok" : "var" }).ToArray());
         var s2 = new List<object?[]> { new object?[] { "CVE", "AD", "ÖNEM", "CVSS", "ETKİ", "YAYIN", "KB'LER", "YERİNE GEÇEN (KAPSAYAN) KB'LER", "ÜRÜNLER", "YAMALI SUNUCU", "KB GÖRÜLMEYEN SUNUCU" } };
         s2.AddRange(r.Ozet.Select(o => new object?[] { o.Cve, o.Ad, o.Onem, o.Skor, o.Etki, o.Tarih, string.Join(", ", o.Kblar), string.Join(", ", o.Kapsayan ?? []), string.Join(" | ", o.Urunler), o.Yamali, o.Eksik }));
@@ -525,7 +637,7 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
         var s4 = new List<object?[]> { new object?[] { "BİLGİ" },
             new object?[] { $"Rapor: {r.Tarih:dd.MM.yyyy HH:mm} · son {r.Gun} gün · KB tablosu {r.KbTablo} · Splunk index={r.Index} (EventCode 19 = Windows Update kurulum başarılı)" },
             new object?[] { "Veri kaynağı: " + (r.Kaynak ?? "") },
-            new object?[] { "Bir CVE'nin KB'lerinden biri ya da onların yerini alan (Supercedence zinciri, tablodaki aylar kadar) daha yeni bir KB sunucuda kuruluysa 'yamalı' ('KBxxxx kapsıyor' notuyla). 'KB görülmedi' kesin yamasız demek değil: CVE o sunucunun ürününe uygulanmıyor olabilir ya da kurulum Splunk'a loglanmamış olabilir." },
+            new object?[] { "Bir CVE'nin KB'lerinden biri ya da onların yerini alan (Supercedence zinciri, tablodaki aylar kadar) daha yeni bir KB sunucuda kuruluysa 'yamalı' ('KBxxxx kapsıyor' notuyla). KB üç kaynaktan aranır: Windows Update logu (Splunk EventCode 19), UCMDB kurulu yazılım listesi (Get-HotFix; elle kurulan OOB yamalar yalnız burada) ve Nessus (sunucu CVE yayınından sonra kimlikli tarandıysa ve CVE'nin açığı bulunmadıysa 'yamalı (Nessus)'; KB kurulu görünüp Nessus hâlâ açık görüyorsa not düşülür — yeniden başlatma bekliyor olabilir). 'KB görülmedi' kesin yamasız demek değil: CVE o sunucunun ürününe uygulanmıyor olabilir ya da kurulum Splunk'a loglanmamış olabilir." },
             new object?[] { "Sunucu listesi: son 1 günde Splunk'a Windows logu gönderen sunucular + seçili KB'lerden birini kurmuş sunucular. Log göndermeyen sunucular listede görünmez. Yalnız seçili CVE'lerin KB'leri aranır (diğer güncellemeler sayılmaz)." } };
         if (r.DisAcikBilgi != null) s4.Add([r.DisAcikBilgi]);
         s4.AddRange(r.Uyarilar.Select(u => new object?[] { u }));
