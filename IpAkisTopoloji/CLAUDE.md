@@ -63,6 +63,7 @@ topoloji çizer ve şirket içi AI'a etki analizi yaptırır. Canlıda IIS'te, W
 | `Waf.cs` | WAF raporu (`wwwroot/waf.html`): kullanıcının WAF VIP tablosu (Waf:Tablo) → havuz (Entropi IP:port / IP; F5 dökümü yalnız tanımlıysa) → üyeler (F5 sağlık logu, DF_F5_HAVUZ_UYE) + Entropi karşılaştırması |
 | `Update.cs` | Zafiyet vs Güncelleme (eski adı Update raporu; `wwwroot/update.html`): seçilen CVE'ler için sunucularda KB kurulmuş mu — KB ↔ CVE doku tablosu (Update:KbTablosu, MS Security Update Guide dışa aktarımı) + Splunk Windows olay logu EventCode 19 + ERT / segment / internete açık |
 | `Yama.cs` | Yama kontrol (`wwwroot/yama.html`, `partial UpdateService`): seçilen ayın aylık Windows / .NET güncellemesini alan / almayan sunucular — saatlik kurulum tablosunun MESAJ'ından ay |
+| `Dmz.cs` | DMZ sayfası (`wwwroot/dmz.html`): TEK DMZ tanımı firewall zonundan (Palo Alto dest/src zone), zon kararları (DF_DMZ_ZON), segment sınıfı, Nessus DMZ listesi + dış erişim ad kuralı karşılaştırması |
 | `Yetki.cs` | İşlem + sayfa yetkileri (yazma, topoloji, dışa aktarma, toplu tahmin, TLS, fiziksel, açıklık taraması, erişim, işlev, etiket, eksik, imza, segment, dış erişim, kripto, dış erişim inceleme / dışlamalar / karar, config taraması) — DokuPanel site kayıtları |
 | `AuthHelper.cs` | Kullanıcının verdiği DokuPanel yetki helper'ı (namespace `AppRel`), anahtar config'den |
 
@@ -1903,4 +1904,19 @@ kaldırıldı (kurulmuş olması + CVE platformu yeter). Bu sunucu gerçekten "k
 internet; S2S VPN / özel hat / VPN GW / yalnız CB sayılmaz) + DIŞLAMASI OLMAYAN (`DeServis.Dislama == null`; dış erişim dışlamalar sayfası) + son `DisErisim:AcikGun`=30 günde
 (son tarama gününe göre; NetSon ?? FwSon ?? Son) servisler; doğrudan → "doğrudan internetten · port", VIP → üyeleri. Zafiyet vs Güncelleme, Yama kontrol ve config taraması
 aynı kuralı kullanır; bant metni "son N günde izinli internet oturumu olan, dışlananlar hariç". Testte dışlanmış 10.1.7.0/24 servisi düştü (4 → 3 IP).
+
+## DMZ sayfası (15.12.2026)
+Kullanıcı: "DMZ deyince neden farklı şeyler anlıyoruz, nasıl tekilleşir" → DeltaFlow'da 3 ayrı DMZ tanımı vardı (Nessus DMZ asset'i Zafiyet:DmzAsset; dış erişimin ad kuralı
+DisErisimService.Sinifla — EPG dmz / domain host-acc / IP önekleri 172.16. 172.22.; segment adı) + "internete açık" (davranış) karıştırılıyordu. "Bir DMZ sayfası yapalım, dış tarafa
+dokunmadan"; kararlar (AskUserQuestion): kaynak FIREWALL ZONU, mevcut tanımlarla KARŞILAŞTIRMA gösterilsin. `Dmz.cs` DmzService: arka plan taraması (POST `/api/dmz/tara`, Topoloji
+yetkisi) Splunk `index=Dmz:Index ?? Firewall:Index` son `Dmz:Gun`=1 gün, `mvappend(dest_ip|dest_zone, src_ip|src_zone)` → `stats count by p` (`Dmz:Alanlar` DestIp / DestZone /
+SrcIp / SrcZone, `Dmz:SureSaniye`=900) → zon × IP × oturum, DF_DMZ_TARAMA (`sql/dmz.sql`, tek satır gzip JSON; yoksa bellekte). Zon DMZ mi: DF_DMZ_ZON kararı (POST `/api/dmz/zon
+{zon, dmz: true|false|null (kararı sil), not}`, Yazma) yoksa adında `Dmz:ZonIfadeleri` (dmz). Yalnız envanter segmentine düşen IP'ler (iç; kurum genel blokları dahil). Segment
+(ada göre): görülen IP'lerin hepsi DMZ zonunda → DMZ, hiçbiri → İç, ikisi de → karışık, yok → trafik yok. Karşılaştırma (karar vermez): Nessus DMZ asset'i
+(DisErisimService.DmzIcerirAsync; segmentin görülen + ERT IP'leri), ad kuralı (Sinifla); DMZ / İç segmentte farklıysa `Uyumsuz` + not; internete açık IP'ler (DisAcikHarita, 30 gün,
+dışlamalar hariç). Uçlar GET `/api/dmz`, `/api/dmz/segment?ad=` (IP × zon × ERT sunucu / uygulama × Nessus), `/api/dmz/durum`, `/api/dmz/excel` (Disari; Segmentler, Zonlar, Bilgi).
+Yetki `Dmz` (yeni, `/api/dmz`). Sayfa: tanım kutusu, tarama bandı, kartlar (DMZ / İç / karışık / trafik yok / tanımlar tutmuyor / DMZ dışında internete açık), sol zon tablosu
+(seçiciyle DMZ / değil / adına göre, not istenir), sağ segment tablosu (süzgeçler, satıra tıkla → IP'ler). Sekme çubuğunda "DMZ ↗". Dış erişim sayfalarına dokunulmadı.
+Sahte Splunk zon verisiyle uçtan uca + Playwright denendi; gerçek PA alan adları (dest_zone / src_zone) canlıda teyit edilmeli.
+
 GERİLEME TESTİ: scratchpad `regres.sh [OS]` — 4 gerçek sunucunun mesajları (COARCKIRAWEB, COARCKIRAWEB2, ZYPRDZKESUBE02, ZB1PWIBWEBSRW13) hem iki sayfada; yeni gelen sunucular buna eklenir. Gerçek mesajlarla: NemesIIS yamalı (KB5139776 alt KB'leri kapsar), Yama Windows + .NET aralık aldı.

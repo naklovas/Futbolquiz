@@ -49,6 +49,7 @@ builder.Services.AddSingleton<DisErisimService>();
 builder.Services.AddSingleton<KriptoService>();
 builder.Services.AddSingleton<WafService>();
 builder.Services.AddSingleton<UpdateService>();
+builder.Services.AddSingleton<DmzService>();
 builder.Services.AddHostedService<DisErisimRiskZamanlayici>();   // yeni gece taraması → AI risk taraması (DisErisim:RiskOtomatik)
 builder.Services.AddSingleton<FizikselService>();
 builder.Services.AddSingleton<ZafiyetService>();
@@ -1439,6 +1440,27 @@ app.MapGet("/api/update/excel", async (string? cve, int? gun, bool? canli, HttpC
     if (!Yetki.Var(cfg, ctx, Yetki.Disari)) return Yetki.Red(ctx, "Dışa aktarma");
     try { return Results.File(UpdateService.Excel(await u.RaporAsync(UpdCve(cve), gun, false, ct, canli == true)), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"update_raporu_{DateTime.Now:yyyyMMdd_HHmm}.xlsx"); }
     catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message }); }
+});
+// DMZ sayfası (Dmz.cs): firewall zonuna göre tek DMZ tanımı + Nessus / ad kuralı karşılaştırması; yetki /api/dmz → Dmz
+app.MapGet("/api/dmz", async (DmzService d, CancellationToken ct) =>
+{
+    try { return Results.Ok(await d.RaporAsync(ct)); }
+    catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message }); }
+});
+app.MapGet("/api/dmz/segment", async (string ad, DmzService d, CancellationToken ct) => Results.Ok(await d.SegmentIpAsync(ad, ct)));
+app.MapGet("/api/dmz/durum", (DmzService d) => Results.Ok(d.Is));
+app.MapPost("/api/dmz/tara", (HttpContext ctx, IConfiguration cfg, DmzService d) =>
+    !Yetki.Var(cfg, ctx, Yetki.Topoloji) ? Yetki.Red(ctx, "Firewall taraması") : Results.Ok(d.Baslat(ctx.User.Identity?.Name)));
+app.MapPost("/api/dmz/zon", async (DmzZonKarar k, HttpContext ctx, IConfiguration cfg, DmzService d, CancellationToken ct) =>
+{
+    if (!Yetki.Var(cfg, ctx, Yetki.Yazma)) return Yetki.Red(ctx, "Zon kararı");
+    try { await d.KararYazAsync(k, ctx.User.Identity?.Name, ct); return Results.Ok(new { ok = true }); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+});
+app.MapGet("/api/dmz/excel", async (HttpContext ctx, IConfiguration cfg, DmzService d, CancellationToken ct) =>
+{
+    if (!Yetki.Var(cfg, ctx, Yetki.Disari)) return Yetki.Red(ctx, "Dışa aktarma");
+    return Results.File(DmzService.Excel(await d.RaporAsync(ct)), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"dmz_{DateTime.Now:yyyyMMdd_HHmm}.xlsx");
 });
 // Yama kontrol · UCMDB tanısı (UcmdbYama.cs): UCMDB kurulu güncellemeleri topluyor mu (düz metin, yalnız okur); yetki /api/update → Update | Zafiyet
 app.MapGet("/api/update/ucmdbtani", async (int? ornek, bool? indir, UcmdbService u, CancellationToken ct) =>

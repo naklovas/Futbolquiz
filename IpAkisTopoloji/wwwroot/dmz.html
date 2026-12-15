@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeltaFlow · DMZ</title>
+<link rel="icon" href="deltaflow.svg">
+<!--
+  DMZ (Dmz.cs): tek DMZ tanımı firewall zonundan. Palo Alto loglarında IP'nin hedef / kaynak zonu; hangi zonun DMZ olduğu bu sayfada işaretlenir (DF_DMZ_ZON).
+  Nessus DMZ listesi ve dış erişimin ad kuralı yalnız karşılaştırma için. Dış erişim sayfalarına dokunmaz.
+-->
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --text: #1d2330; --muted: #677084; --line: #dde1e8;
+    --in: #2f6fd6; --in-soft: #e5eefc; --ok: #2e8b57; --err: #c8353a; --warn: #b7791f; --pq: #6b3fa0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14171d; --panel: #1c2028; --text: #e4e7ec; --muted: #9098a8; --line: #2d333e;
+      --in: #6ea0f0; --in-soft: #1f2d45; --ok: #5cc28a; --err: #ef6b6f; --warn: #e0b050; --pq: #b48ce6;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14171d; --panel: #1c2028; --text: #e4e7ec; --muted: #9098a8; --line: #2d333e;
+    --in: #6ea0f0; --in-soft: #1f2d45; --ok: #5cc28a; --err: #ef6b6f; --warn: #e0b050; --pq: #b48ce6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { padding: 14px 20px; background: var(--panel); border-bottom: 1px solid var(--line); display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  header img { width: 30px; height: 30px; }
+  header h1 { margin: 0; font-size: 19px; }
+  header a { color: var(--muted); text-decoration: none; font-size: 13px; }
+  header a:hover { color: var(--in); }
+  header .sp { flex: 1; }
+  #me { font-size: 12.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; }
+  main { padding: 18px 20px 40px; max-width: 1900px; margin: 0 auto; display: grid; gap: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .sub { color: var(--muted); font-size: 12.5px; }
+  input, select, button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  button { cursor: pointer; } button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--in); border-color: var(--in); color: #fff; font-weight: 600; }
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; } .tools .sp { flex: 1; }
+  .run { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; background: var(--bg); display: grid; gap: 6px; font-size: 13px; }
+  .run.hata { border-color: var(--err); }
+  .err { color: var(--err); } .uyari { font-size: 12.5px; color: var(--warn); }
+  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--in); border-radius: 50%; animation: sp .8s linear infinite; vertical-align: -2px; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .stats { display: flex; gap: 8px; flex-wrap: wrap; }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; min-width: 140px; background: var(--bg); cursor: pointer; }
+  .stat b { display: block; font-size: 20px; } .stat span { font-size: 12px; color: var(--muted); }
+  .stat.on { border-color: var(--in); background: var(--in-soft); }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .03em; position: sticky; top: 0; background: var(--panel); }
+  tr.vip { cursor: pointer; } tr.vip:hover td { background: var(--bg); } tr.vip.acik td { background: var(--in-soft); }
+  .mono { font-family: Consolas, ui-monospace, monospace; font-size: 12.5px; }
+  .r { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 6px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .r.ok { color: var(--ok); border-color: var(--ok); } .r.warn { color: var(--warn); border-color: var(--warn); } .r.err { color: var(--err); border-color: var(--err); } .r.pq { color: var(--pq); border-color: var(--pq); }
+  .detay td { background: var(--bg); padding: 10px 14px 14px 34px; }
+  .detay table { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  .scroll { overflow: auto; max-height: calc(100vh - 230px); }
+  a { color: var(--in); }
+  .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); }
+  .tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; padding: 8px 12px; font-weight: 600; color: var(--muted); }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--in); }
+  .cve { display: inline-flex; gap: 4px; align-items: center; border: 1px solid var(--line); border-radius: 999px; padding: 2px 4px 2px 10px; font-size: 12.5px; background: var(--bg); }
+  .cve button { border: 0; padding: 0 6px; background: none; color: var(--muted); }
+  #cveler { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .kb { font-family: Consolas, ui-monospace, monospace; font-size: 11.5px; color: var(--muted); }
+  td.c { white-space: nowrap; }
+  .zon { display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; font-size: 11.5px; margin: 1px 2px; white-space: nowrap; }
+  .zon.dmz { border-color: var(--warn); color: var(--warn); font-weight: 600; }
+  .grid2 { display: grid; grid-template-columns: minmax(320px, 1fr) 2fr; gap: 14px; align-items: start; }
+  @media (max-width: 1100px) { .grid2 { grid-template-columns: 1fr; } }
+  .tanim { font-size: 13px; line-height: 1.55; } .tanim b { color: var(--text); }
+</style>
+</head>
+<body>
+<header>
+  <img src="deltaflow.svg" alt="">
+  <div><h1>DMZ</h1>
+    <div class="sub">Tek DMZ tanımı: firewall zonu · hangi segment DMZ'de, hangi tanımlar birbirini tutmuyor</div></div>
+  <span class="sp"></span>
+  <a href="./">← DeltaFlow</a>
+  <span id="me">…</span>
+</header>
+<main>
+  <section class="panel tanim">
+    <b>Bu sayfada DMZ nasıl belirleniyor?</b>
+    Bir sunucunun bulunduğu yer, Palo Alto firewall loglarında ona giden trafiğin <b>hedef zonu</b> ve ondan çıkan trafiğin <b>kaynak zonu</b>dur.
+    Hangi zonun DMZ olduğu aşağıdaki zon listesinde işaretlenir (işaretlenmemiş zonlarda adında "dmz" geçiyorsa DMZ sayılır).
+    Bir segmentin görülen tüm IP'leri DMZ zonundaysa segment <b>DMZ</b>, hiçbiri değilse <b>İç</b>, ikisi de varsa <b>karışık</b>.
+    Nessus DMZ listesi ve dış erişim sayfasının ad kuralı <b>yalnız karşılaştırma</b> için gösterilir; karar firewall zonundan verilir.
+    <div class="sub" style="margin-top:4px">"İnternete açık" ayrı bir bilgidir: son 30 günde internetten erişilmiş mi (gözlenen trafik). DMZ'de olup internete kapalı, iç ağda olup internete açık sunucular olabilir.</div>
+  </section>
+  <section class="panel" style="display:grid;gap:12px">
+    <div class="tools">
+      <button type="button" id="tara" title="Palo Alto loglarından zon × IP bilgisini yeniden çeker (son Dmz:Gun gün; birkaç dakika sürebilir)">🔄 Firewall'dan tara</button>
+      <span class="sp"></span>
+      <button type="button" id="excel">📊 Excel</button>
+    </div>
+    <div class="run" id="run"><span><span class="spinner"></span> Yükleniyor…</span></div>
+    <div id="uyari"></div>
+    <div class="stats" id="stats"></div>
+  </section>
+  <div class="grid2">
+    <section class="panel" style="display:grid;gap:8px">
+      <b>Firewall zonları</b>
+      <div class="sub">Zonun DMZ olup olmadığını işaretle; karar kaydedilir ve tüm segmentlere uygulanır.</div>
+      <div class="scroll" style="max-height:70vh"><table>
+        <thead><tr><th>Zon</th><th>DMZ mi?</th><th>IP</th><th>Segment</th></tr></thead>
+        <tbody id="zonlar"></tbody>
+      </table></div>
+    </section>
+    <section class="panel" style="display:grid;gap:10px">
+      <div class="tools">
+        <input type="search" id="q" placeholder="ara: segment, CIDR, VLAN, domain, zon…" style="min-width:260px">
+        <select id="fwF"><option value="">Firewall'a göre: hepsi</option><option>DMZ</option><option>karışık</option><option>İç</option><option>trafik yok</option></select>
+        <label class="sub"><input type="checkbox" id="uyumF"> yalnız tanımları tutmayanlar</label>
+        <label class="sub"><input type="checkbox" id="acikF"> yalnız internete açık IP'si olan</label>
+        <span class="sp"></span><span class="sub" id="say"></span>
+      </div>
+      <div class="scroll"><table>
+        <thead><tr><th>Segment</th><th>VLAN · domain</th><th>Firewall'a göre</th><th>Zonlar (IP)</th><th>Nessus DMZ listesi</th><th>Ad kuralı</th><th>Uyum</th><th>İnternete açık</th></tr></thead>
+        <tbody id="body"></tbody>
+      </table></div>
+    </section>
+  </div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = n => n == null ? "" : Number(n).toLocaleString("tr-TR");
+const tarih = d => d ? new Date(d).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) : "—";
+const st = { veri: null, kart: "", acik: new Set(), ipler: {}, yaz: true };
+async function getJson(u, o) {
+  const r = await fetch(u, o); const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j;
+}
+const fwR = f => `<span class="r ${f === "DMZ" ? "warn" : f === "karışık" ? "err" : f === "İç" ? "ok" : ""}">${esc(f)}</span>`;
+async function yukle() {
+  try {
+    st.veri = await getJson("api/dmz"); const v = st.veri;
+    $("#run").innerHTML = v.taramaTarih
+      ? `<span>Firewall taraması: <b>${tarih(v.taramaTarih)}</b> · son ${v.taramaGun} gün · ${fmt(v.taramaSatir)} zon × IP satırı</span><span class="sub">${esc(v.taramaKaynak ?? "")}</span>`
+      : `<span class="sub">Henüz firewall taraması yok.</span>`;
+    if (v.is && !v.is.bitti) $("#run").insertAdjacentHTML("beforeend", `<span><span class="spinner"></span> Firewall taraması sürüyor (başlangıç ${tarih(v.is.basladi)})…</span>`);
+    if (v.is?.durum === "hata") $("#run").insertAdjacentHTML("beforeend", `<span class="err">Son tarama hata verdi: ${esc(v.is.hata)}</span>`);
+    $("#uyari").innerHTML = [...v.uyarilar, ...(v.nessusDurum ? ["Nessus karşılaştırması: " + v.nessusDurum] : [])].map(u => `<div class="uyari">⚠ ${esc(u)}</div>`).join("");
+    ciz();
+  } catch (e) { $("#run").className = "run hata"; $("#run").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+function suz() {
+  const q = $("#q").value.trim().toLocaleLowerCase("tr"), f = $("#fwF").value, k = st.kart;
+  return st.veri.segmentler.filter(s => (!f || s.firewall === f) && (!$("#uyumF").checked || s.uyumsuz) && (!$("#acikF").checked || s.disAcik)
+    && (!k || (k === "uyumsuz" ? s.uyumsuz : k === "acikdmz" ? s.disAcik && s.firewall !== "DMZ" : s.firewall === k))
+    && (!q || [s.ad, ...s.cidrler, s.vlan, s.domain, s.epg, ...s.zonlar.map(z => z.zon)].some(x => String(x ?? "").toLocaleLowerCase("tr").includes(q))));
+}
+function ciz() {
+  const v = st.veri; if (!v) return;
+  const S = v.segmentler, n = f => S.filter(s => s.firewall === f).length;
+  const kart = (k, sayi, ad, ek, renk) => `<div class="stat ${st.kart === k ? "on" : ""}" data-kart="${k}"${renk ? ` style="border-color:var(--${renk})"` : ""}><b${renk ? ` style="color:var(--${renk})"` : ""}>${fmt(sayi)}</b><span>${ad}</span>${ek ? `<div class="sub">${ek}</div>` : ""}</div>`;
+  $("#stats").innerHTML = kart("", S.length, "segment", "envanterdeki (aynı adlılar tek)")
+    + kart("DMZ", n("DMZ"), "DMZ", "firewall zonuna göre", "warn") + kart("İç", n("İç"), "İç", "", "ok")
+    + kart("karışık", n("karışık"), "karışık", "IP'lerin bir kısmı DMZ zonunda", "err") + kart("trafik yok", n("trafik yok"), "trafik yok", "firewall'da görülmedi")
+    + kart("uyumsuz", S.filter(s => s.uyumsuz).length, "tanımlar tutmuyor", "Nessus / ad kuralı farklı diyor", "err")
+    + kart("acikdmz", S.filter(s => s.disAcik && s.firewall !== "DMZ").length, "DMZ dışında internete açık", "dikkat", "err");
+  $("#zonlar").innerHTML = v.zonlar.map(z => `<tr><td><b>${esc(z.zon)}</b>${z.not ? `<div class="sub">${esc(z.not)}</div>` : ""}</td>
+      <td class="c"><select data-zon="${esc(z.zon)}"${st.yaz ? "" : " disabled title=\"Zon kararı için yazma yetkisi gerekir\""}>
+        <option value=""${z.kaynak !== "karar" ? " selected" : ""}>${z.kaynak !== "karar" ? (z.dmz ? "DMZ (adından)" : "değil (adından)") : "adına göre"}</option>
+        <option value="1"${z.kaynak === "karar" && z.dmz ? " selected" : ""}>DMZ</option>
+        <option value="0"${z.kaynak === "karar" && !z.dmz ? " selected" : ""}>DMZ değil</option></select>
+        ${z.kaynak === "karar" ? `<div class="sub" title="${esc(z.guncelleyen ?? "")}">karar · ${tarih(z.tarih)}</div>` : ""}</td>
+      <td>${fmt(z.ip)}</td><td>${fmt(z.segment)}</td></tr>`).join("") || `<tr><td colspan="4" class="sub">Zon yok — firewall taraması yapın.</td></tr>`;
+  const l = suz();
+  $("#say").textContent = `${fmt(l.length)} / ${fmt(S.length)} segment`;
+  $("#body").innerHTML = l.slice(0, 1500).map(s => { const ac = st.acik.has(s.ad);
+    return `<tr class="vip ${ac ? "acik" : ""}" data-ad="${esc(s.ad)}"><td><b>${esc(s.ad)}</b><div class="sub mono">${esc(s.cidrler.slice(0, 3).join(", "))}${s.cidrler.length > 3 ? ` +${s.cidrler.length - 3}` : ""}</div></td>
+      <td>${s.vlan ? "VLAN " + esc(s.vlan) : ""}<div class="sub">${esc(s.domain ?? "")}</div></td>
+      <td class="c">${fwR(s.firewall)}<div class="sub">${fmt(s.gorulenIp)} IP görüldü · ERT ${fmt(s.ertSunucu)}</div></td>
+      <td>${s.zonlar.slice(0, 4).map(z => `<span class="zon ${z.dmz ? "dmz" : ""}">${esc(z.zon)} (${fmt(z.ip)})</span>`).join("")}${s.zonlar.length > 4 ? ` <span class="sub">+${s.zonlar.length - 4}</span>` : ""}</td>
+      <td class="c">${s.nessus == null ? '<span class="sub">bilinmiyor</span>' : s.nessus ? `<span class="r warn">evet</span> <span class="sub">${fmt(s.nessusIp)} IP</span>` : '<span class="sub">hayır</span>'}</td>
+      <td class="c">${s.adKurali ? `<span class="r ${s.adKurali === "DMZ" ? "warn" : ""}">${esc(s.adKurali)}</span> <span class="sub">${esc(s.adKaynak ?? "")}</span>` : '<span class="sub">—</span>'}</td>
+      <td>${s.uyumsuz ? `<span class="r err">tutmuyor</span><div class="sub">${esc(s.uyumNot)}</div>` : '<span class="sub">—</span>'}</td>
+      <td>${s.disAcik ? `<span class="r err">🌐</span> <span class="sub">${esc(s.disAcik)}</span>` : '<span class="sub">—</span>'}</td></tr>`
+      + (ac ? `<tr class="detay"><td colspan="8">${st.ipler[s.ad] ? ipTablo(st.ipler[s.ad]) : '<span class="spinner"></span> IP\'ler yükleniyor…'}</td></tr>` : ""); }).join("")
+    || `<tr><td colspan="8" class="sub">Gösterilecek segment yok.</td></tr>`;
+}
+const ipTablo = l => `<table><thead><tr><th>IP</th><th>Sunucu (ERT)</th><th>Uygulama</th><th>Zon(lar)</th><th>Nessus DMZ</th></tr></thead><tbody>`
+  + l.map(x => `<tr><td class="mono">${esc(x.ip)}</td><td>${esc(x.sunucu ?? "")}</td><td class="sub">${esc(x.uygulama ?? "")}</td>
+      <td>${x.zonlar.map(z => `<span class="zon">${esc(z)}</span>`).join("") || '<span class="sub">firewall\'da görülmedi</span>'}${x.dmz ? ' <span class="r warn">DMZ</span>' : ""}</td>
+      <td>${x.nessus ? '<span class="r warn">evet</span>' : '<span class="sub">—</span>'}</td></tr>`).join("") + `</tbody></table>`;
+$("#body").addEventListener("click", async e => {
+  const tr = e.target.closest("tr.vip"); if (!tr) return; const ad = tr.dataset.ad;
+  if (st.acik.has(ad)) { st.acik.delete(ad); ciz(); return; }
+  st.acik.add(ad); ciz();
+  if (!st.ipler[ad]) { try { st.ipler[ad] = await getJson("api/dmz/segment?ad=" + encodeURIComponent(ad)); } catch (err) { st.ipler[ad] = []; } ciz(); }
+});
+$("#zonlar").addEventListener("change", async e => {
+  const s = e.target.closest("select[data-zon]"); if (!s) return;
+  const zon = s.dataset.zon, dmz = s.value === "" ? null : s.value === "1";
+  const not = dmz == null ? null : prompt(`"${zon}" zonu ${dmz ? "DMZ" : "DMZ değil"} olarak işaretleniyor. Not (isteğe bağlı, ör. ağ ekibi onayı):`, "");
+  if (not === null && dmz != null) { ciz(); return; }
+  try { await getJson("api/dmz/zon", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ zon, dmz, not: not || null }) }); st.ipler = {}; await yukle(); }
+  catch (err) { alert("Kaydedilemedi: " + err.message); ciz(); }
+});
+$("#tara").addEventListener("click", async () => {
+  if (!confirm("Firewall logları taranacak (birkaç dakika sürebilir). Başlatılsın mı?")) return;
+  try { await getJson("api/dmz/tara", { method: "POST" }); izle(); } catch (e) { alert(e.message); }
+});
+async function izle() {
+  await yukle();
+  const t = setInterval(async () => { try { const d = await getJson("api/dmz/durum"); if (!d || d.bitti) { clearInterval(t); await yukle(); } } catch { clearInterval(t); } }, 5000);
+}
+$("#excel").addEventListener("click", () => { location.href = "api/dmz/excel"; });
+["#q", "#fwF", "#uyumF", "#acikF"].forEach(id => $(id).addEventListener(id === "#q" ? "input" : "change", () => ciz()));
+$("#stats").addEventListener("click", e => { const t = e.target.closest("[data-kart]"); if (!t) return; st.kart = st.kart === t.dataset.kart ? "" : t.dataset.kart; ciz(); });
+
+(async () => {
+  const me = await fetch("api/me").then(r => r.ok ? r.json() : null).catch(() => null);
+  $("#me").textContent = me?.name || "—";
+  if (me?.yetki && !me.yetki.dmz) {
+    $("#run").className = "run hata"; $("#run").innerHTML = `<span class="err">🔒 DMZ sayfası yetkiniz yok. Yetki DokuPanel'den verilir (Yetki:Dmz).</span>`;
+    document.querySelectorAll("button").forEach(b => b.disabled = true); return;
+  }
+  if (me?.yetki && !me.yetki.disari) $("#excel").disabled = true;
+  if (me?.yetki && !me.yetki.topoloji) $("#tara").disabled = true;
+  st.yaz = !me?.yetki || !!me.yetki.yazma;
+  await yukle();
+  if (st.veri?.is && !st.veri.is.bitti) izle();
+})();
+</script>
+</body>
+</html>
