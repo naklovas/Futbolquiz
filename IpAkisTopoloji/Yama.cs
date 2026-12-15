@@ -229,4 +229,62 @@ sealed partial class UpdateService
             new object?[] { "'log yok': sunucu Splunk'a Windows logu gönderiyor ama hiç Windows Update kurulum olayı yok — büyük ihtimalle yalnız Security logu toplanıyor (System / WindowsUpdateClient logu gelmiyor); yama durumu bilinmiyor." } };
         return Xlsx.Yaz([("Sunucular", s1), ("Aylara göre", s2), ("Güncelleme geçmişi", s3), ("Bilgi", s4)]);
     }
+
+    // ---- Nessus tanısı (kullanıcı: "bu mantığı yama kontrole koyabilir miyiz" → önce plugin adlarının biçimini görelim) ----
+    // Tenable her Patch Tuesday için işletim sistemi / .NET başına plugin yayınlar; adında genelde ay ve KB geçer. Bulgu = o ayın güncellemesi EKSİK.
+    // sumid özeti yalnız bulgusu olan plugin'leri listeler. Bu uç yalnız okur, bir şey yazmaz.
+    static readonly string[] _ayAd = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    static readonly Regex _nAy = new(@"\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+(20\d{2})\b", RegexOptions.IgnoreCase);
+    static readonly Regex _nMs = new(@"\bKB\d{6,8}\b|Windows|Microsoft|\.NET", RegexOptions.IgnoreCase);
+    public async Task<string> YamaNessusTaniAsync(string? ay, string? ip, CancellationToken ct)
+    {
+        var sb = new System.Text.StringBuilder();
+        void S(string x) => sb.AppendLine(x);
+        if (!nessus.Acik) return "Nessus tanımlı değil (Nessus:BaseUrl).";
+        string secAy = ay is { Length: 7 } && Regex.IsMatch(ay, @"^\d{4}-\d{2}$") ? ay : VarsayilanAy(DateTime.Today);
+        S($"YAMA KONTROL · NESSUS TANISI · {DateTime.Now:dd.MM.yyyy HH:mm} · seçili ay {secAy} · repolar {string.Join(", ", nessus.RepoListesi)} · son {nessus.AcikGun} gün (Zafiyet:NessusGun)");
+        S("Plugin özeti yalnız BULGUSU OLAN plugin'leri listeler: bulgu = o güncelleme sunucuda EKSİK.");
+        S("");
+        var oz = await nessus.PluginOzetiAsync(ct);
+        S($"Repodaki bulgulu plugin: {oz.Count:N0}");
+        var ms = oz.Where(x => _nMs.IsMatch(x.Ad)).ToList();
+        var ayli = ms.Select(x => (x, m: _nAy.Match(x.Ad))).Where(t => t.m.Success)
+            .Select(t => (t.x, Ay: $"{t.m.Groups[2].Value}-{Array.FindIndex(_ayAd, a => a.Equals(t.m.Groups[1].Value, StringComparison.OrdinalIgnoreCase)) + 1:00}")).ToList();
+        S($"Microsoft / Windows / .NET / KB geçen: {ms.Count:N0} · adında 'Ay Yıl' geçen: {ayli.Count:N0}");
+        S("");
+        S("== AYLARA GÖRE (adında ay geçen Microsoft plugin'leri) ==");
+        foreach (var g in ayli.GroupBy(t => t.Ay).OrderByDescending(g => g.Key).Take(18))
+            S($"  {g.Key}: {g.Count(),4} plugin · toplam {g.Sum(t => t.x.Host),7:N0} sunucu bulgusu");
+        S("");
+        S($"== {secAy} AYININ PLUGIN'LERİ (sunucu sayısına göre) ==");
+        foreach (var (x, _) in ayli.Where(t => t.Ay == secAy).OrderByDescending(t => t.x.Host))
+            S($"  {x.Id,-7} {x.Host,6:N0} sunucu · {x.Ad}");
+        S("");
+        S("== ADINDA AY GEÇMEYEN, KB GEÇEN İLK 40 PLUGIN (başka ad biçimi var mı) ==");
+        foreach (var x in ms.Where(x => !_nAy.IsMatch(x.Ad) && Regex.IsMatch(x.Ad, @"\bKB\d{6,8}\b")).OrderByDescending(x => x.Host).Take(40))
+            S($"  {x.Id,-7} {x.Host,6:N0} sunucu · {x.Ad}");
+        S("");
+        S("== 'MISSING' / 'SUMMARY' / 'REBOOT' GEÇEN MICROSOFT PLUGIN'LERİ ==");
+        foreach (var x in ms.Where(x => Regex.IsMatch(x.Ad, @"missing|summary|reboot|restart", RegexOptions.IgnoreCase)).OrderByDescending(x => x.Host).Take(20))
+            S($"  {x.Id,-7} {x.Host,6:N0} sunucu · {x.Ad}");
+        S("");
+        try
+        {
+            var (k, kesik) = await nessus.PluginKayitlariAsync([19506], null, null, nessus.AcikGun, Math.Max(1, U.GetValue("NessusMaxSayfa", 40)), null, ct);
+            var kim = k.Where(x => Regex.IsMatch(x.Metin, @"Credentialed checks\s*:\s*yes", RegexOptions.IgnoreCase)).Select(x => x.Ip).Distinct().Count();
+            var hepsi = k.Select(x => x.Ip).Distinct().Count();
+            S($"== KİMLİKLİ TARAMA (plugin 19506, son {nessus.AcikGun} gün) == {hepsi:N0} IP tarandı · {kim:N0} IP kimlikli (Credentialed checks : yes){(kesik ? " · SAYFA SINIRINDA KESİLDİ" : "")}");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { S("Kimlikli tarama listesi okunamadı: " + ex.Message); }
+        if (ip is { Length: > 0 } && LookupQuery.TryParseIpv4(ip.Trim(), out var tip))
+        {
+            S("");
+            S($"== {tip} İÇİN MICROSOFT BULGULARI ==");
+            var (hl, _) = await nessus.HamBulgularAsync([tip], ct);
+            foreach (var x in hl.Where(x => _nMs.IsMatch(x.PluginAd) || x.PluginId == "19506").OrderByDescending(x => x.Son).Take(60))
+                S($"  {x.PluginId,-7} seviye {x.Seviye} · son {DateTimeOffset.FromUnixTimeSeconds(x.Son).LocalDateTime:dd.MM.yyyy} · {x.PluginAd}");
+            if (hl.Count == 0) S("  (bu IP için son günlerde hiç bulgu yok — taranmamış olabilir)");
+        }
+        return sb.ToString();
+    }
 }

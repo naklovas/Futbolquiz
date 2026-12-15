@@ -1478,6 +1478,15 @@ app.MapGet("/api/yama", async (string? ay, bool? yenile, UpdateService u, Cancel
     try { return Results.Ok(await u.YamaAsync(ay, yenile == true, ct)); }
     catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message }); }
 });
+// Yama kontrol · Nessus tanısı (düz metin): aylık Microsoft plugin adlarının biçimi, seçili ayın plugin'leri, kimlikli tarama sayısı; ip verilirse o IP'nin bulguları
+app.MapGet("/api/yama/nessustani", async (string? ay, string? ip, bool? indir, UpdateService u, CancellationToken ct) =>
+{
+    string metin;
+    try { metin = await u.YamaNessusTaniAsync(ay, ip, ct); }
+    catch (Exception ex) when (ex is not OperationCanceledException) { metin = "Nessus tanısı alınamadı: " + ex.Message; }
+    return indir == true ? Results.File(System.Text.Encoding.UTF8.GetBytes(metin), "text/plain; charset=utf-8", $"yama_nessus_tani_{DateTime.Now:yyyyMMdd_HHmm}.txt")
+        : Results.Text(metin, "text/plain; charset=utf-8");
+});
 app.MapGet("/api/yama/excel", async (string? ay, HttpContext ctx, IConfiguration cfg, UpdateService u, CancellationToken ct) =>
 {
     if (!Yetki.Var(cfg, ctx, Yetki.Disari)) return Yetki.Red(ctx, "Dışa aktarma");

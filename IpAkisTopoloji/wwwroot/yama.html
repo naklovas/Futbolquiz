@@ -78,6 +78,7 @@
     <div class="sub">Aylık Windows ve .NET güncellemesini alan / almayan sunucular · Windows Update kurulum kayıtları (saatlik tablo) + envanter · şimdilik yalnız Windows</div></div>
   <span class="sp"></span>
   <a href="api/update/ucmdbtani" target="_blank" rel="noopener" title="UCMDB kurulu güncellemeleri (hotfix) topluyor mu — tanı çıktısı (yalnız okur)">UCMDB tanısı ↗</a>
+  <a href="api/yama/nessustani" target="_blank" rel="noopener" id="nessusTani" title="Nessus'taki aylık Windows / .NET güncelleme kontrollerinin adları ve sunucu sayıları — tanı çıktısı (yalnız okur)">Nessus tanısı ↗</a>
   <a href="update.html" target="_blank" rel="noopener">Zafiyet vs Güncelleme ↗</a>
   <a href="./">← DeltaFlow</a>
   <span id="me">…</span>
@@ -139,6 +140,7 @@ async function getir() {
     st.veri = await getJson(`api/yama${ay ? "?ay=" + encodeURIComponent(ay) : ""}`);
     const v = st.veri;
     $("#ay").innerHTML = v.aylar.map(a => `<option value="${esc(a)}"${a === v.ay ? " selected" : ""}>${esc(ayAd(a))}</option>`).join("");
+    $("#nessusTani").href = "api/yama/nessustani?ay=" + encodeURIComponent(v.ay);
     $("#run").innerHTML = `<span><b>${fmt(v.sunucular.length)}</b> sunucu · seçilen ay <b>${esc(ayAd(v.ay))}</b> · ${tarih(v.tarih)}</span>`
       + `<span class="sub">🕐 ${esc(v.kaynak ?? "")}</span>` + (v.disAcikBilgi ? `<span class="sub">${esc(v.disAcikBilgi)}</span>` : "");
     const sec = (id, adlar, bas) => { const e = $(id), dv = e.value; e.innerHTML = `<option value="">${bas}</option>` + adlar.map(d => `<option${d === dv ? " selected" : ""}>${esc(d)}</option>`).join(""); };

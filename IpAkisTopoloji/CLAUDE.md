@@ -1947,4 +1947,11 @@ KB yanında "UCMDB" (mor) / "Splunk + UCMDB" rozeti (`kaynakR`), altta "⚠ Ness
 "kaynak: UCMDB", "NESSUS: …". Kullanıcı: "Nessus: açık yok ne demek, ne zaman taranmış?" → `UpdCveDurum.NessusTarama` (son kimlikli tarama; açıkta tarama ya da bulgu günü) hücrede yazılır:
 "✓ Nessus: açık yok · kimlikli tarama gg.aa.yyyy · KB logda / UCMDB'de görülmedi", "Nessus: açık yok (kimlikli tarama …)", "⚠ Nessus hâlâ açık görüyor (…)". Sahte Tenable (cveID + 19506) ile: ZB1PWIBWEBSRW13 IIS Forms → yamalı (Nessus), COARCKIRAWEB iis2bleed KB var + Nessus açık → uyarı. UCMDB canlıda denenmedi.
 
+YAMA KONTROL · NESSUS TANISI (15.12.2026; kullanıcı: "bu mantığı yama kontrole koyabilir miyiz" → önce plugin ad biçimini görmek için tanı, KAYNAK OLARAK HENÜZ EKLENMEDİ):
+GET `/api/yama/nessustani?ay=&ip=&indir=` (`UpdateService.YamaNessusTaniAsync`, Yama.cs; düz metin, yalnız okur): `PluginOzetiAsync` (sumid — yalnız BULGUSU olan plugin'ler =
+güncelleme EKSİK) → Microsoft / Windows / .NET / KB geçenler, adında "Ay Yıl" (İngilizce ay adı, `_nAy`) geçenlerin aylara göre plugin / sunucu bulgusu sayısı (son 18 ay), seçili ayın
+plugin'leri, adında ay geçmeyen KB'li ilk 40 (başka ad biçimi), missing / summary / reboot geçenler, 19506 kimlikli IP sayısı; `ip` verilirse o IP'nin Microsoft bulguları
+(`HamBulgularAsync`). yama.html başlığında "Nessus tanısı ↗" (seçili ayla). Sahte Tenable sumid'iyle denendi. Sonraki adım (kullanıcının çıktısına göre): ayın plugin'i bulgu
+verdiyse "almadı", ay yayınından sonra kimlikli tarandı + bulgu yoksa "aldı" — özellikle "log yok" sunucular için üçüncü kaynak.
+
 GERİLEME TESTİ: scratchpad `regres.sh [OS]` — 4 gerçek sunucunun mesajları (COARCKIRAWEB, COARCKIRAWEB2, ZYPRDZKESUBE02, ZB1PWIBWEBSRW13) hem iki sayfada; yeni gelen sunucular buna eklenir. Gerçek mesajlarla: NemesIIS yamalı (KB5139776 alt KB'leri kapsar), Yama Windows + .NET aralık aldı.
