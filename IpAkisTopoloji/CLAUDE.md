@@ -1899,4 +1899,8 @@ herhangi bir yerde arar + TrAy. GERİLEME (kullanıcı: "COARCKIRAWEB geri geldi
 OS SAĞLAMLIĞI (canlı ZB1PWIBWEBSRW13: envanterde OS yerine CPU / RAM): `OsGibi` — MSY / ÇSY OS değeri windows / linux / server / red hat … içermiyorsa yok sayılır;
 Zafiyet vs Güncelleme'de sunucunun OS anahtarı önce kurulu .NET toplu güncellemesinin platformundan (envanterden önce), .NET kapsamasında sunucu OS'u ile ek uyum şartı
 kaldırıldı (kurulmuş olması + CVE platformu yeter). Bu sunucu gerçekten "kısmen": NemesIIS (KB5139776) + iis2bleed (KB5133464) var, IIS Forms OOB KB5143584 YOK.
+İNTERNETE AÇIK KRİTERİ (kullanıcı: "kriterlerimizi verir misin" → "evet düzeltelim"): `UcmdbService.DisAcikHarita(dl, env, gun)` artık yalnız Erisim=internet (kaynak zonu
+internet; S2S VPN / özel hat / VPN GW / yalnız CB sayılmaz) + DIŞLAMASI OLMAYAN (`DeServis.Dislama == null`; dış erişim dışlamalar sayfası) + son `DisErisim:AcikGun`=30 günde
+(son tarama gününe göre; NetSon ?? FwSon ?? Son) servisler; doğrudan → "doğrudan internetten · port", VIP → üyeleri. Zafiyet vs Güncelleme, Yama kontrol ve config taraması
+aynı kuralı kullanır; bant metni "son N günde izinli internet oturumu olan, dışlananlar hariç". Testte dışlanmış 10.1.7.0/24 servisi düştü (4 → 3 IP).
 GERİLEME TESTİ: scratchpad `regres.sh [OS]` — 4 gerçek sunucunun mesajları (COARCKIRAWEB, COARCKIRAWEB2, ZYPRDZKESUBE02, ZB1PWIBWEBSRW13) hem iki sayfada; yeni gelen sunucular buna eklenir. Gerçek mesajlarla: NemesIIS yamalı (KB5139776 alt KB'leri kapsar), Yama Windows + .NET aralık aldı.

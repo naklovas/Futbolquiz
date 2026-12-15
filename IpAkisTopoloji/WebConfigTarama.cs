@@ -159,12 +159,15 @@ sealed partial class UcmdbService
     }
 
     // İnternete açık IP haritası: servis IP'si doğrudan; VIP ise üyeleri (aynı VIP portundaki Entropi üyeleri, yoksa VIP'in tüm üyeleri; ERT VIP_IP kayıtları)
-    internal static Dictionary<string, string> DisAcikHarita(DeListe dl, EnvanterSnapshot env)
+    // gun: yalnız son N günde (son tarama gününe göre) internetten izinli oturumu olan servisler; dış erişim DIŞLAMALARI uygulanır
+    // (kullanıcı: "internete açık kriterleri" → dışlananlar ve aylar önce erişilmiş servisler de açık sayılıyordu; DisErisim:AcikGun, varsayılan 30)
+    internal static Dictionary<string, string> DisAcikHarita(DeListe dl, EnvanterSnapshot env, int gun = 30)
     {
+        var sinir = (dl.SonGun ?? DateTime.Today).Date.AddDays(-Math.Max(1, gun) + 1);
         var r = new Dictionary<string, List<string>>();
         void Ekle(string? ip, string neden) { if (string.IsNullOrWhiteSpace(ip)) return; ip = ip.Trim(); if (!r.TryGetValue(ip, out var l)) r[ip] = l = []; if (!l.Contains(neden) && l.Count < 5) l.Add(neden); }
         var ertVip = env.HostIps.SelectMany(h => env.AppsOnIp(h)).Where(a => !string.IsNullOrWhiteSpace(a.VipIp)).GroupBy(a => a.VipIp!.Trim()).ToDictionary(g => g.Key, g => g.ToList());
-        foreach (var x in dl.Servisler.Where(x => x.Erisim == "internet"))
+        foreach (var x in dl.Servisler.Where(x => x.Erisim == "internet" && x.Dislama == null && (x.NetSon ?? x.FwSon ?? x.Son) is { } t && t >= sinir))
         {
             string port = x.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var uye = env.VipMembers(x.Ip);
@@ -214,7 +217,7 @@ sealed partial class UcmdbService
                     {
                         j.Asama = "İnternetten erişilen servisler okunuyor";
                         var dl = await dis.ListeAsync(1, j.Cts.Token);
-                        j.DisAcik = DisAcikHarita(dl, env);
+                        j.DisAcik = DisAcikHarita(dl, env, Kok.GetValue("DisErisim:AcikGun", 30));
                         j.DisAcikBilgi = $"İnternete açık: {j.DisAcik.Count:N0} IP (internetten erişilen servisler · son gün {dl.SonGun:dd.MM.yyyy}; VIP'lerin üyeleri dahil)";
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException) { lock (j) j.Mesajlar.Add("İnternete açıklık okunamadı: " + ex.Message); }

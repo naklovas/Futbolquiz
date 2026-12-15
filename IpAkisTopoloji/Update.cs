@@ -40,8 +40,8 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
         try
         {
             var dl = await disErisim.ListeAsync(1, ct);
-            dis = UcmdbService.DisAcikHarita(dl, env);
-            disBilgi = $"İnternete açık: {dis.Count:N0} IP (internetten erişilen servisler · son gün {dl.SonGun:dd.MM.yyyy}; VIP üyeleri dahil)";
+            dis = UcmdbService.DisAcikHarita(dl, env, AcikGun);
+            disBilgi = $"İnternete açık: {dis.Count:N0} IP (internetten erişilen servisler · son {AcikGun} günde izinli internet oturumu olan, dışlananlar hariç · son tarama {dl.SonGun:dd.MM.yyyy}; VIP üyeleri dahil)";
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { uyari.Add("İnternete açıklık okunamadı: " + ex.Message); }
         var adIp = new Dictionary<string, List<string>>();
@@ -52,6 +52,7 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
     }
     internal string? BaglantiCumlesi => Baglanti;
     internal IConfigurationSection Ayar => U;
+    int AcikGun => Math.Max(1, cfg.GetValue("DisErisim:AcikGun", 30));
     internal UcmdbService Ucmdb => ucmdb;
 
     IConfigurationSection U => cfg.GetSection("Update");
@@ -384,8 +385,8 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
         try
         {
             var dl = await disErisim.ListeAsync(1, ct);
-            dis = UcmdbService.DisAcikHarita(dl, env);
-            disBilgi = $"İnternete açık: {dis.Count:N0} IP (internetten erişilen servisler · son gün {dl.SonGun:dd.MM.yyyy}; VIP üyeleri dahil)";
+            dis = UcmdbService.DisAcikHarita(dl, env, AcikGun);
+            disBilgi = $"İnternete açık: {dis.Count:N0} IP (internetten erişilen servisler · son {AcikGun} günde izinli internet oturumu olan, dışlananlar hariç · son tarama {dl.SonGun:dd.MM.yyyy}; VIP üyeleri dahil)";
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { uyari.Add("İnternete açıklık okunamadı: " + ex.Message); }
         var rHost = await tHost; var rKb = await tKb;
