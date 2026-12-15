@@ -1944,6 +1944,7 @@ yeniden başlatılmamış olabilir"; değilse "Nessus da açık görüyor"); bul
 mevcut) → "temiz"; KB görülmediyse Yamali=true, Kaynak "Nessus", Tarih = tarama. Plugin'i olmayan CVE'de (repoda hiç bulgu yok) Nessus hüküm vermez. `UpdCveDurum` + Kaynak,
 Nessus, NessusNot. Kaynak metni: UCMDB'ye özel KB / sunucu sayısı, Nessus kimlikli IP ve temiz sayısı. update.html: hücrede "✓ Nessus: açık yok · KB logda / UCMDB'de görülmedi",
 KB yanında "UCMDB" (mor) / "Splunk + UCMDB" rozeti (`kaynakR`), altta "⚠ Nessus hâlâ açık görüyor" / "Nessus: açık yok" (`nessusR`); detay metni ve Excel "yamalı (Nessus)",
-"kaynak: UCMDB", "NESSUS: …". Sahte Tenable (cveID + 19506) ile: ZB1PWIBWEBSRW13 IIS Forms → yamalı (Nessus), COARCKIRAWEB iis2bleed KB var + Nessus açık → uyarı. UCMDB canlıda denenmedi.
+"kaynak: UCMDB", "NESSUS: …". Kullanıcı: "Nessus: açık yok ne demek, ne zaman taranmış?" → `UpdCveDurum.NessusTarama` (son kimlikli tarama; açıkta tarama ya da bulgu günü) hücrede yazılır:
+"✓ Nessus: açık yok · kimlikli tarama gg.aa.yyyy · KB logda / UCMDB'de görülmedi", "Nessus: açık yok (kimlikli tarama …)", "⚠ Nessus hâlâ açık görüyor (…)". Sahte Tenable (cveID + 19506) ile: ZB1PWIBWEBSRW13 IIS Forms → yamalı (Nessus), COARCKIRAWEB iis2bleed KB var + Nessus açık → uyarı. UCMDB canlıda denenmedi.
 
 GERİLEME TESTİ: scratchpad `regres.sh [OS]` — 4 gerçek sunucunun mesajları (COARCKIRAWEB, COARCKIRAWEB2, ZYPRDZKESUBE02, ZB1PWIBWEBSRW13) hem iki sayfada; yeni gelen sunucular buna eklenir. Gerçek mesajlarla: NemesIIS yamalı (KB5139776 alt KB'leri kapsar), Yama Windows + .NET aralık aldı.

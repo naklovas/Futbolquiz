@@ -123,8 +123,9 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // KB'nin görüldüğü kaynak (Splunk = Windows Update logu; UCMDB = kurulu yazılım / Get-HotFix listesi — elle kurulan OOB yamalar yalnız burada)
 const kaynakR = k => k && k !== "Splunk" ? ` <span class="r ${k === "UCMDB" ? "pq" : ""}" title="${k === "UCMDB" ? "KB Windows Update logunda yok, UCMDB kurulu yazılım listesinde var (elle kurulmuş olabilir)" : "KB hem Windows Update logunda hem UCMDB'de"}">${esc(k)}</span>` : "";
-const nessusR = d => d.nessus === "açık" ? `<div class="${d.yamali ? "uyari" : "sub"}" title="${esc(d.nessusNot ?? "")}">${d.yamali ? "⚠ Nessus hâlâ açık görüyor" : "Nessus da açık görüyor"}</div>`
-  : d.nessus === "temiz" && d.kaynak !== "Nessus" ? `<div class="sub" title="${esc(d.nessusNot ?? "")}">Nessus: açık yok</div>` : "";
+const gun = t => t ? new Date(t).toLocaleDateString("tr-TR") : "?";
+const nessusR = d => d.nessus === "açık" ? `<div class="${d.yamali ? "uyari" : "sub"}" title="${esc(d.nessusNot ?? "")}">${d.yamali ? "⚠ Nessus hâlâ açık görüyor" : "Nessus da açık görüyor"} (${gun(d.nessusTarama)})</div>`
+  : d.nessus === "temiz" && d.kaynak !== "Nessus" ? `<div class="sub" title="${esc(d.nessusNot ?? "")}">Nessus: açık yok (kimlikli tarama ${gun(d.nessusTarama)})</div>` : "";
 const fmt = n => n == null ? "" : Number(n).toLocaleString("tr-TR");
 const tarih = d => d ? new Date(d).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) : "—";
 const st = { veri: null, cveler: [], varsayilan: [], secenek: [], bilinen: {}, kart: "", acik: new Set() };
@@ -220,7 +221,7 @@ function ciz() {
       <td>${durumR(s.durum)}</td>`
       + v.cveler.map(c => { const d = s.cveler.find(x => x.cve === c);
           return `<td class="c">${!d ? '<span class="sub">—</span>' : d.yamali && d.kosullu ? `<span class="r warn" title="${esc(d.kapsam + " · Kapsama yalnız bu ürün için geçerli; sunucuda başka sürüm (ör. .NET 4.8) kuruluysa onun güncellemesi ayrıca gerekir · " + tarih(d.tarih))}">⚠ ${esc(d.kuruluKb[0])} kapsıyor (koşullu)</span><div class="sub">yalnız ${esc(d.kapsadigiUrun ?? "")} için</div>`
-            : d.yamali && d.kaynak === "Nessus" ? `<span class="r ok" title="${esc(d.nessusNot ?? "")}">✓ Nessus: açık yok</span><div class="sub">KB logda / UCMDB'de görülmedi</div>`
+            : d.yamali && d.kaynak === "Nessus" ? `<span class="r ok" title="${esc(d.nessusNot ?? "")}">✓ Nessus: açık yok</span><div class="sub">kimlikli tarama ${gun(d.nessusTarama)} · KB logda / UCMDB'de görülmedi</div>`
             : d.yamali ? `<span class="r ok" title="${esc((d.dolayli ? d.kapsam + " · " : "") + d.kuruluKb.join(", ") + " · " + tarih(d.tarih) + (d.kaynak ? " · kaynak: " + d.kaynak : ""))}">✓ ${esc(d.kuruluKb[0])}${d.dolayli ? " kapsıyor" : ""}</span>${kaynakR(d.kaynak)}${d.dolayli ? `<div class="sub">doğrudan KB'si kurulu değil</div>` : ""}` : d.gecersiz ? `<span class="sub" title="${esc(d.kapsam ?? "")}">— bu OS'ta yok</span>` : '<span class="r err">KB yok</span>'}${nessusR(d)}</td>`; }).join("")
       + `<td class="sub">${tarih(s.sonGuncelleme)}<div>${fmt(s.guncellemeSayisi)} KB</div></td></tr>`
       + (ac ? `<tr class="detay"><td colspan="${9 + v.cveler.length}"><b>Kurulu KB'ler (seçili CVE'ler):</b> <span class="kb">${esc(s.kuruluKblar.join(", ")) || "yok"}</span>

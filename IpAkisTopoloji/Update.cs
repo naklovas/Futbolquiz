@@ -20,7 +20,7 @@ record UpdKb(string Cve, string Kb, string? Urun, string? Platform, string? Onem
 record UpdCveOzet(string Cve, string? Onem, string? Etki, string? Tarih, List<string> Kblar, List<string> Urunler, int Yamali, int Eksik, string? Ad = null, List<string>? Kapsayan = null, string? Skor = null);
 // Kaynak: KB'nin görüldüğü yer (Splunk | UCMDB | Splunk + UCMDB | Nessus). Nessus: "açık" (CVE bulgusu son kimlikli taramada da var) | "temiz" (kimlikli taramada yok) | null.
 record UpdCveDurum(string Cve, bool Yamali, List<string> KuruluKb, DateTime? Tarih, bool Dolayli = false, string? Kapsam = null, bool Kosullu = false, string? KapsadigiUrun = null,
-    bool Gecersiz = false, string? Kaynak = null, string? Nessus = null, string? NessusNot = null);
+    bool Gecersiz = false, string? Kaynak = null, string? Nessus = null, string? NessusNot = null, DateTime? NessusTarama = null);
 record UpdSunucu(string Host, List<string> Ipler, string? Segment, string? Domain, string? Vlan, List<string> Uygulamalar, string? Muhafiz, string? IsletenBirim,
     string? DisAcik, DateTime? SonLog, DateTime? SonGuncelleme, int GuncellemeSayisi, List<string> KuruluKblar, List<UpdCveDurum> Cveler, string Durum, bool ErtteYok, string? Os = null, string? OsKaynak = null);
 record UpdRapor(DateTime Tarih, int Gun, List<string> Cveler, List<UpdCveOzet> Ozet, List<UpdSunucu> Sunucular, List<UpdKb> Kblar, List<string> Uyarilar,
@@ -67,14 +67,14 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
         DateTime? bul = a == null ? null : ipler.Select(i => a.TryGetValue(i, out var t) ? t : (DateTime?)null).Max();
         // bulgu tarihi gün çözünürlüğünde: son kimlikli tarama günü ya da sonrası → hâlâ açık
         if (bul is { } b && (tar == null || b.Date >= tar.Value.Date))
-            return d with { Nessus = "açık", NessusNot = d.Yamali ? $"Nessus {b:dd.MM.yyyy} taramasında bu CVE'yi hâlâ açık görüyor — KB kurulu ama sunucu yeniden başlatılmamış olabilir"
+            return d with { Nessus = "açık", NessusTarama = tar ?? b, NessusNot = d.Yamali ? $"Nessus {b:dd.MM.yyyy} taramasında bu CVE'yi hâlâ açık görüyor — KB kurulu ama sunucu yeniden başlatılmamış olabilir"
                 : $"Nessus da açık görüyor ({b:dd.MM.yyyy})" };
         if (tar is { } tr && a is { Count: > 0 } && (yayin == null || tr >= yayin))
         {
             string ek = bul is { } eski ? $" (eski bulgu {eski:dd.MM.yyyy}, son taramada yok)" : "";
-            if (d.Yamali) return d with { Nessus = "temiz", NessusNot = $"Nessus kimlikli tarama {tr:dd.MM.yyyy}: açık bulgusu yok{ek}" };
+            if (d.Yamali) return d with { Nessus = "temiz", NessusTarama = tr, NessusNot = $"Nessus kimlikli tarama {tr:dd.MM.yyyy}: açık bulgusu yok{ek}" };
             temiz++;
-            return d with { Yamali = true, Kaynak = "Nessus", Tarih = tr, Nessus = "temiz",
+            return d with { Yamali = true, Kaynak = "Nessus", Tarih = tr, Nessus = "temiz", NessusTarama = tr,
                 NessusNot = $"KB Windows Update logunda / UCMDB'de görülmedi; Nessus {tr:dd.MM.yyyy} kimlikli taramasında bu CVE'nin açığını bulmadı{ek}" };
         }
         return d;
