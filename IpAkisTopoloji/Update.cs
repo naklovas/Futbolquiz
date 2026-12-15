@@ -154,6 +154,9 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
     {
         if (string.IsNullOrWhiteSpace(s)) return null;
         var l = s.ToLowerInvariant();
+        // VMware "Microsoft Windows Server 2016 or later (64-bit)" 2019 / 2022'yi de kapsar → sürüm belirsiz (canlı: Server 2022'nin .NET toplu güncellemesi "başka OS" diye
+        // reddediliyordu); Windows olduğu bilinir ama anahtar verilmez
+        if (Regex.IsMatch(l, @"or later|ve sonras|veya [üu]st")) return null;
         if (Regex.Match(l, @"server operating system,? version (21h2|23h2|24h2)") is { Success: true } so) return so.Groups[1].Value == "24h2" ? "ws2025" : "ws2022";
         if (Regex.Match(l, @"server[^0-9]{0,12}(20\d\d)(\s*r2)?") is { Success: true } m) return "ws" + m.Groups[1].Value + (m.Groups[2].Success ? "r2" : "");
         if (Regex.Match(l, @"windows\s*(10|11)\b") is { Success: true } w) return "w" + w.Groups[1].Value;

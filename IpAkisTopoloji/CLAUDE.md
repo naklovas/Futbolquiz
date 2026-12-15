@@ -1889,3 +1889,6 @@ KB5137290 (3.5 + 4.6.2–4.7.2); KB5134640 aralık CU (653 CVE, NemesIIS değil)
 `AylikCoz` Türkçe yedek: yyyy-MM + Toplu Güncelleştirme / Güvenlik Aylık Kalite Toplaması / Aylık Kalite Toplaması / Yalnızca Güvenlik Kalite; Önizleme / Dinamik hariç.
 WSUS başlıkları "Security Update for Windows (KBn)" / "Update for Windows (KBn)" ay içermez → KB katalog yedeği. Kullanıcının iki sunucusunun gerçek satırlarıyla: ikisi de
 NemesIIS / iis2bleed / IIS Forms yamalı, Yama kontrol Windows + .NET aldı.
+"OR LATER" (kullanıcı: Türkçe düzeltmesiyle yalnız 4 azaldı): VMware / RVTools guest OS "Microsoft Windows Server 2016 or later (64-bit)" 2019 / 2022'yi de kapsar ama OsAnahtar
+ws2016 veriyordu → Server 2022 / 2019 .NET toplu güncellemesi "başka OS" diye reddediliyor, bazı CVE'ler "bu OS'ta yok" oluyordu. `OsAnahtar` "or later / ve sonrası /
+veya üstü" → null (sürüm belirsiz, eşleşmeyi engellemez). Testte iki sunucu OS'u "2016 or later" iken de yamalı.
