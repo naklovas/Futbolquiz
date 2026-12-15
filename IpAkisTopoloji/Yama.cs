@@ -31,13 +31,14 @@ sealed partial class UpdateService
             // TÜRKÇE (canlı: "… .NET Framework 3.5, 4.7.2 ve 4.8 için2026-12 Toplu Güncelleştirmesi (KB5139772)"; Windows: "… 2026-12 Toplu Güncelleştirmesi",
             // "Güvenlik Aylık Kalite Toplaması"); Önizleme / Dinamik sayılmaz
             if (Regex.IsMatch(mesaj, @"Önizleme|Preview|Dinamik|Dynamic", RegexOptions.IgnoreCase)) return null;
-            var t = Regex.Match(mesaj, @"(?<ay>\d{4}-\d{2})\s*(?:Toplu G[üu]ncelle[şs]tirme|G[üu]venlik Ayl[ıi]k Kalite Toplamas|Ayl[ıi]k Kalite Toplamas|Yaln[ıi]zca G[üu]venlik Kalite)", RegexOptions.IgnoreCase);
+            // tür kelimesi herhangi bir yerde, ay "2026-12" ya da bölünmüş "2026-… 12 Toplu" (canlı Server 2022 başlıkları)
+            bool turVar = Regex.IsMatch(mesaj, @"Toplu G[üu]ncelle[şs]tirme|G[üu]venlik Ayl[ıi]k Kalite Toplamas|Ayl[ıi]k Kalite Toplamas|Yaln[ıi]zca G[üu]venlik Kalite", RegexOptions.IgnoreCase);
             var kbm = Regex.Match(mesaj, @"\(KB(?<kb>\d{6,8})\)");
-            if (!t.Success || !kbm.Success) return null;
+            if (!turVar || !kbm.Success || TrAy(mesaj) is not { } trAy) return null;
             var u = Regex.Replace(mesaj, @"^.*?(update|güncelleştirme)\s*:\s*", "", RegexOptions.IgnoreCase).Trim();
             string tr = mesaj.Contains(".NET", StringComparison.OrdinalIgnoreCase) ? ".NET"
                 : Regex.IsMatch(mesaj, @"windows|server operating system", RegexOptions.IgnoreCase) ? "Windows" : "Diğer";
-            return new YamaKayit(t.Groups["ay"].Value, tr, "KB" + kbm.Groups["kb"].Value, u.Length > 200 ? u[..200] : u, tarih);
+            return new YamaKayit(trAy, tr, "KB" + kbm.Groups["kb"].Value, u.Length > 200 ? u[..200] : u, tarih);
         }
         var urun = m.Groups["urun"].Value.Trim();
         string tur = urun.Contains(".NET", StringComparison.OrdinalIgnoreCase) ? ".NET"

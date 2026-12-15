@@ -172,10 +172,18 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
         if (string.IsNullOrEmpty(m) || m.IndexOf(".NET Framework", StringComparison.OrdinalIgnoreCase) < 0) return null;
         if (Regex.IsMatch(m, @"Preview|Önizleme", RegexOptions.IgnoreCase)) return null;
         if (Regex.Match(m, NetRx) is { Success: true } e) return (e.Groups["nay"].Value, e.Groups["nplat"].Value, e.Groups["nsur"].Value);
-        if (Regex.Match(m, @"(?<ay>\d{4}-\d{2})\s*Toplu G[üu]ncelle[şs]tirme", RegexOptions.IgnoreCase) is not { Success: true } t) return null;
+        if (!Regex.IsMatch(m, @"Toplu G[üu]ncelle[şs]tirme", RegexOptions.IgnoreCase) || TrAy(m) is not { } ay) return null;
         var plat = Regex.Match(m, @"Windows Server \d{4}(?: R2)?(?: \(\d+\))?|server operating system,? version \w+|Windows 1[01](?: Version \w+)?", RegexOptions.IgnoreCase);
         var sur = Regex.Match(m, @"\.NET Framework (?<s>[\d\.]+(?:\s*(?:,|ve|and)\s*[\d\.]+)*)", RegexOptions.IgnoreCase);
-        return (t.Groups["ay"].Value, plat.Success ? plat.Value : null, sur.Success ? sur.Groups["s"].Value : null);
+        return (ay, plat.Success ? plat.Value : null, sur.Success ? sur.Groups["s"].Value : null);
+    }
+    // Türkçe başlıklarda ay: "2026-12 …" (herhangi bir yerde) ya da bölünmüş "2026-x64 tabanlı … 21H2 12 Toplu Güncelleştirmesi" (canlı, Server 2022)
+    internal static string? TrAy(string m)
+    {
+        if (Regex.Match(m, @"\b(?<y>20\d{2})-(?<a>0[1-9]|1[0-2])\b") is { Success: true } a) return $"{a.Groups["y"].Value}-{a.Groups["a"].Value}";
+        if (Regex.Match(m, @"\b(?<y>20\d{2})-.*?\s(?<a>0?[1-9]|1[0-2])\s+Toplu G", RegexOptions.IgnoreCase) is { Success: true } b)
+            return $"{b.Groups["y"].Value}-{int.Parse(b.Groups["a"].Value):00}";
+        return null;
     }
     public string KurulumTablo => U["KurulumTablosu"] is { Length: > 0 } t && Regex.IsMatch(t, @"^[\w\.\[\]\-]+$") ? t : "dbo.DF_UPDATE_KURULUM";
     public string HostTablo => U["HostTablosu"] is { Length: > 0 } t && Regex.IsMatch(t, @"^[\w\.\[\]\-]+$") ? t : "dbo.DF_UPDATE_HOST";

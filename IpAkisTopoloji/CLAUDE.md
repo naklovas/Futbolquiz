@@ -1892,3 +1892,7 @@ NemesIIS / iis2bleed / IIS Forms yamalı, Yama kontrol Windows + .NET aldı.
 "OR LATER" (kullanıcı: Türkçe düzeltmesiyle yalnız 4 azaldı): VMware / RVTools guest OS "Microsoft Windows Server 2016 or later (64-bit)" 2019 / 2022'yi de kapsar ama OsAnahtar
 ws2016 veriyordu → Server 2022 / 2019 .NET toplu güncellemesi "başka OS" diye reddediliyor, bazı CVE'ler "bu OS'ta yok" oluyordu. `OsAnahtar` "or later / ve sonrası /
 veya üstü" → null (sürüm belirsiz, eşleşmeyi engellemez). Testte iki sunucu OS'u "2016 or later" iken de yamalı.
+TÜRKÇE BAŞLIK SIRASI (canlı Server 2022 ZYPRDZKESUBE02): .NET "2026-12 x64'e yönelik Microsoft server operating system version 21H2 (KB5139776) için .NET Framework 3.5, 4.8
+ve 4.8.1 sürümleriyle uyumlu Toplu Güncelleştirme" (ay başta, tür sonda), Windows "2026-x64 tabanlı Sistemler için Microsoft server operating system version 21H2 12 Toplu
+Güncelleştirmesi (KB5133464)" (ay BÖLÜNMÜŞ). `UpdateService.TrAy`: önce herhangi bir yerde yyyy-MM, yoksa "yyyy-… M Toplu G"; NetCuCoz ve Yama AylikCoz tür kelimesini
+herhangi bir yerde arar + TrAy. Gerçek mesajlarla: NemesIIS yamalı (KB5139776 alt KB'leri kapsar), Yama Windows + .NET aralık aldı.
