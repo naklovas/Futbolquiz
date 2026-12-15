@@ -162,6 +162,18 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
     }
 
     const string NetRx = @"(?<nay>\d{4}-\d{2}) Cumulative Update for \.NET Framework (?<nsur>.+?) for (?<nplat>.+?) \(KB";
+    // .NET aylık toplu güncellemesi mesajı → (ay, platform, sürümler); İngilizce ve TÜRKÇE (canlı: "x64 için Windows Server 2019 Üzerinde .NET Framework 3.5, 4.7.2 ve 4.8
+    // için2026-12 Toplu Güncelleştirmesi (KB5139772)" — İngilizce kalıp tanımıyordu, KB5139772 de CVE tablosunda yok → sunucu NemesIIS'te yanlışlıkla "KB yok")
+    internal static (string Ay, string? Plat, string? Sur)? NetCuCoz(string? m)
+    {
+        if (string.IsNullOrEmpty(m) || m.IndexOf(".NET Framework", StringComparison.OrdinalIgnoreCase) < 0) return null;
+        if (Regex.IsMatch(m, @"Preview|Önizleme", RegexOptions.IgnoreCase)) return null;
+        if (Regex.Match(m, NetRx) is { Success: true } e) return (e.Groups["nay"].Value, e.Groups["nplat"].Value, e.Groups["nsur"].Value);
+        if (Regex.Match(m, @"(?<ay>\d{4}-\d{2})\s*Toplu G[üu]ncelle[şs]tirme", RegexOptions.IgnoreCase) is not { Success: true } t) return null;
+        var plat = Regex.Match(m, @"Windows Server \d{4}(?: R2)?(?: \(\d+\))?|server operating system,? version \w+|Windows 1[01](?: Version \w+)?", RegexOptions.IgnoreCase);
+        var sur = Regex.Match(m, @"\.NET Framework (?<s>[\d\.]+(?:\s*(?:,|ve|and)\s*[\d\.]+)*)", RegexOptions.IgnoreCase);
+        return (t.Groups["ay"].Value, plat.Success ? plat.Value : null, sur.Success ? sur.Groups["s"].Value : null);
+    }
     public string KurulumTablo => U["KurulumTablosu"] is { Length: > 0 } t && Regex.IsMatch(t, @"^[\w\.\[\]\-]+$") ? t : "dbo.DF_UPDATE_KURULUM";
     public string HostTablo => U["HostTablosu"] is { Length: > 0 } t && Regex.IsMatch(t, @"^[\w\.\[\]\-]+$") ? t : "dbo.DF_UPDATE_HOST";
 
@@ -187,7 +199,7 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
             var kl = kblar.Take(2000).ToList();
             var w = new List<string>();
             if (kl.Count > 0) w.Add($"KB IN ({string.Join(",", kl.Select((_, i) => "@k" + i))})");
-            if (net) w.Add("MESAJ LIKE N'%Cumulative Update for .NET Framework%'");
+            if (net) w.Add("(MESAJ LIKE N'%Cumulative Update for .NET Framework%' OR (MESAJ LIKE N'%.NET Framework%' AND MESAJ LIKE N'%Toplu G%'))");
             if (w.Count > 0)
             {
                 await using var cmd = new SqlCommand($"SELECT HOST, KB, SON_KURULUM, MESAJ, GUNCELLEME FROM {KurulumTablo} WITH (NOLOCK) WHERE SON_KURULUM >= @bas AND ({string.Join(" OR ", w)})", c) { CommandTimeout = 120 };
@@ -199,8 +211,8 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
                     if (rd.IsDBNull(0) || rd.IsDBNull(1)) continue;
                     var d = new Dictionary<string, string> { ["host"] = rd.GetString(0), ["kb"] = rd.GetString(1) };
                     if (!rd.IsDBNull(2)) d["t"] = Ep(rd.GetDateTime(2));
-                    if (!rd.IsDBNull(3) && Regex.Match(rd.GetString(3), NetRx) is { Success: true } m)
-                    { d["nay"] = m.Groups["nay"].Value; d["nplat"] = m.Groups["nplat"].Value; d["nsur"] = m.Groups["nsur"].Value; }
+                    if (!rd.IsDBNull(3) && NetCuCoz(rd.GetString(3)) is { } nc)
+                    { d["nay"] = nc.Ay; if (nc.Plat != null) d["nplat"] = nc.Plat; if (nc.Sur != null) d["nsur"] = nc.Sur; }
                     if (!rd.IsDBNull(4) && (son == null || rd.GetDateTime(4) > son)) son = rd.GetDateTime(4);
                     kbR.Add(d);
                 }
@@ -337,13 +349,12 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
         // for x64 (KB5139776)" kurulu, ama MS tablosu NemesIIS için alt KB'leri (KB5137284 / KB5137287) listeliyor; ana KB tabloda hiç yok) → bu olaylar da alınır,
         // mesajdan ay + platform okunur
         bool netVar = kbs.Any(x => NetMi(x.Urun));
-        const string netRx = NetRx;
         var tKb = !canli || kbTerim.Length == 0 ? Task.FromResult(new SplunkResult([], [], 0)) : SplunkService.ExportAsync($"""
-            search index={idx} EventCode=19 (({kbTerim}){(netVar ? " OR \"Cumulative Update for .NET Framework\"" : "")})
+            search index={idx} EventCode=19 (({kbTerim}){(netVar ? " OR \".NET Framework\"" : "")})
             | rex field=_raw max_match=5 "(?<kb>{kbRx})"
-            | rex field=_raw "{netRx}"
+            | eval nmsg=if(like(_raw, "%.NET Framework%"), substr(coalesce(Message, _raw), 1, 600), null())
             | mvexpand kb
-            | stats max(_time) as t values(nay) as nay values(nplat) as nplat values(nsur) as nsur by host kb
+            | stats max(_time) as t values(nmsg) as nmsg by host kb
             """, q, cfg, factory.CreateClient("splunk"), ct, "Update: kurulan güncellemeler", sure);
         var env = await envanter.GetAsync(false, ct);
         var osH = await OsHaritaAsync(ct);
@@ -392,10 +403,13 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
                 var t = Zaman(r.GetValueOrDefault("t"));
                 if (!d.TryGetValue(kb, out var e) || t > e) d[kb] = t;
                 if (!hostlar.ContainsKey(k)) hostlar[k] = (h, t);
-                if (Ilk(r.GetValueOrDefault("nay")) is { } nay)
+                // .NET toplu güncellemesi: tablodan gelende nay / nplat / nsur hazır, anlık Splunk'ta nmsg (ham mesaj) C#'ta çözülür (Türkçe mesaj da)
+                var nc = Ilk(r.GetValueOrDefault("nay")) is { } nay0 ? (nay0, Ilk(r.GetValueOrDefault("nplat")), Ilk(r.GetValueOrDefault("nsur")))
+                    : NetCuCoz(r.GetValueOrDefault("nmsg")) is { } nc0 ? (nc0.Ay, nc0.Plat, nc0.Sur) : ((string, string?, string?)?)null;
+                if (nc is { } n)
                 {
                     if (!netCu.TryGetValue(k, out var nl)) netCu[k] = nl = [];
-                    nl.Add((kb, nay, Ilk(r.GetValueOrDefault("nplat")), Ilk(r.GetValueOrDefault("nsur")), t));
+                    nl.Add((kb, n.Item1, n.Item2, n.Item3, t));
                 }
             }
         static string? Ilk(string? v) => v?.Split(new[] { "|||", "\n" }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).FirstOrDefault(x => x.Length > 0);

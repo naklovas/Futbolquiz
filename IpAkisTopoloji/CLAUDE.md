@@ -1881,3 +1881,11 @@ RAWTOHEX ↔ UPPER). `UcmdbHotfix` (kısa ad → [(KB, tarih)], Not). UpdateServ
 "hazırlanıyor", sonraki açılışta gelir); UCMDB KB'leri kbAy (CVE-KKB) ile aya çevrilir, Splunk'tan daha yeni ay ise o geçerli (`YamaSunucu.Kaynak` Splunk | UCMDB, `UcmdbWindows`),
 geçmişe "(UCMDB)" notuyla eklenir; sayfada mor "UCMDB" rozeti, bantta "UCMDB: N KB kaydı · … · M sunucunun son Windows güncellemesi UCMDB'den"; Excel KAYNAK + UCMDB SON WINDOWS.
 Bağlantı yok / hata → uyarı, sayfa Splunk'la çalışır (erişilemez Oracle ile 1 sn'de döndü). Oracle'da denenmedi.
+TÜRKÇE MESAJ (kullanıcının Server 2019 doğrulaması, "ekip NemesIIS'i geçtik diye inat ediyor"): Server 2019 NemesIIS KB'leri CVE-KKB ile teyit edildi — KB5137289 (.NET 3.5 + 4.8),
+KB5137290 (3.5 + 4.6.2–4.7.2); KB5134640 aralık CU (653 CVE, NemesIIS değil), KB5143582 OOB; ana paket KB5139772 tabloda YOK. COARCKIRAWEB'de KB5139772 mesajı TÜRKÇE
+("x64 için Windows Server 2019 Üzerinde .NET Framework 3.5, 4.7.2 ve 4.8 için2026-12 Toplu Güncelleştirmesi (KB5139772)") → İngilizce NetRx tanımıyordu, sunucu yanlışlıkla "KB yok".
+`UpdateService.NetCuCoz(mesaj)` İngilizce + Türkçe (yyyy-MM … Toplu Güncelleştirme, platform Windows Server NNNN / server operating system version / Windows 10-11, sürümler
+"3.5, 4.7.2 ve 4.8"; Preview / Önizleme hariç); tablo okuma SQL'i Türkçe mesajı da alır; anlık SPL artık `OR ".NET Framework"` + `nmsg` (ham mesaj, 600) → C#'ta NetCuCoz. Yama
+`AylikCoz` Türkçe yedek: yyyy-MM + Toplu Güncelleştirme / Güvenlik Aylık Kalite Toplaması / Aylık Kalite Toplaması / Yalnızca Güvenlik Kalite; Önizleme / Dinamik hariç.
+WSUS başlıkları "Security Update for Windows (KBn)" / "Update for Windows (KBn)" ay içermez → KB katalog yedeği. Kullanıcının iki sunucusunun gerçek satırlarıyla: ikisi de
+NemesIIS / iis2bleed / IIS Forms yamalı, Yama kontrol Windows + .NET aldı.
