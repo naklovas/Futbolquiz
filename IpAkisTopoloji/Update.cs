@@ -133,7 +133,8 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
                     string? S(string a) => k.TryGetValue(a, out int i) && !rd.IsDBNull(i) ? Convert.ToString(rd.GetValue(i))?.Trim() is { Length: > 0 } v ? v : null : null;
                     while (await rd.ReadAsync(ct))
                     {
-                        var os = osK.Select(S).FirstOrDefault(x => x != null);
+                        // yalnız işletim sistemine benzeyen değer (canlı: bir sunucuda OS yerine CPU / RAM yazıyordu)
+                        var os = osK.Select(S).FirstOrDefault(x => x != null && OsGibi(x));
                         var guc = gucK.Select(S).FirstOrDefault(x => x != null) is { } g0 ? $"{g0} ({kaynak})" : null;
                         if (os == null && guc == null) continue;
                         foreach (var a in adK.Select(S).OfType<string>().Select(KisaAd).Where(a => a.Length > 0))
@@ -150,6 +151,7 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
         return _os.Value;
     }
     // "Microsoft Windows Server 2016 (64-bit)" / "Windows Server 2016 (Server Core installation)" → "ws2016"; "… 2012 R2" → "ws2012r2"; Windows 10 / 11 → w10 / w11; Linux → linux; tanınmazsa null
+    internal static bool OsGibi(string v) => Regex.IsMatch(v, @"windows|linux|server|red ?hat|rhel|centos|ubuntu|suse|oracle|debian|unix|aix|solaris|esx|vmware|microsoft", RegexOptions.IgnoreCase);
     internal static string? OsAnahtar(string? s)
     {
         if (string.IsNullOrWhiteSpace(s)) return null;
@@ -441,7 +443,9 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
             var seg = ipler.Select(env.FindSegment).FirstOrDefault(s => s != null);
             var kur = kurulu.GetValueOrDefault(k) ?? new(StringComparer.OrdinalIgnoreCase);
             (string Os, string Kaynak)? osB = osH.Ad.TryGetValue(k, out var oa) ? oa : ipler.Select(i => osH.Ip.TryGetValue(i, out var oi) ? oi : ((string, string)?)null).FirstOrDefault(x => x != null);
-            var osA = OsAnahtar(osB?.Os);
+            // kurulum mesajındaki platform envanterden önce gelir: sunucuya Server 2022 .NET güncellemesi kurulduysa sunucu Server 2022'dir
+            // (canlı: ZB1PWIBWEBSRW13 — envanterde OS yerine alakasız değer, doğru güncelleme "başka OS" diye reddediliyordu)
+            var osA = netCu.GetValueOrDefault(k)?.Select(n => OsAnahtar(n.Plat)).FirstOrDefault(x => x != null) ?? OsAnahtar(osB?.Os);
             var cd = secili.Where(cveKb.ContainsKey).Select(c =>
             {
                 var es = kur.Where(x => cveKb[c].Contains(x.Key)).OrderByDescending(x => x.Value).ToList();
@@ -450,7 +454,7 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
                 if (cveNet.TryGetValue(c, out var cn) && netCu.GetValueOrDefault(k) is { } nl2)
                 {
                     var uy = nl2.Where(n => string.CompareOrdinal(n.Ay, cn.Ay) >= 0
-                            && (OsAnahtar(n.Plat) is not { } np || cn.Os.Count == 0 || cn.Os.Contains(np)) && (osA == null || OsAnahtar(n.Plat) is not { } np2 || np2 == osA))
+                            && (OsAnahtar(n.Plat) is not { } np || cn.Os.Count == 0 || cn.Os.Contains(np)) /* sunucuya kurulmuş olması yeterli; OS uyumu yukarıda CVE platformlarıyla */)
                         .OrderByDescending(n => n.T).ToList();
                     if (uy.Count > 0)
                     {
