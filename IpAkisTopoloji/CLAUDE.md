@@ -1947,6 +1947,12 @@ KB yanında "UCMDB" (mor) / "Splunk + UCMDB" rozeti (`kaynakR`), altta "⚠ Ness
 "kaynak: UCMDB", "NESSUS: …". Kullanıcı: "Nessus: açık yok ne demek, ne zaman taranmış?" → `UpdCveDurum.NessusTarama` (son kimlikli tarama; açıkta tarama ya da bulgu günü) hücrede yazılır:
 "✓ Nessus: açık yok · kimlikli tarama gg.aa.yyyy · KB logda / UCMDB'de görülmedi", "Nessus: açık yok (kimlikli tarama …)", "⚠ Nessus hâlâ açık görüyor (…)". Sahte Tenable (cveID + 19506) ile: ZB1PWIBWEBSRW13 IIS Forms → yamalı (Nessus), COARCKIRAWEB iis2bleed KB var + Nessus açık → uyarı. UCMDB canlıda denenmedi.
 
+ÇATI / ALT KB (16.12.2026; kullanıcı: "çatı KB'yi ne yapacağız, ekiple anlaşamıyoruz" — log .NET çatı paketini (KB5139776) yazar, Get-HotFix sunucudaki .NET'e uyan alt paketi
+(KB5137284 / KB5137287; Server 2019 çatı KB5139772 → KB5137289 / KB5137290) → "çatı ve altında alt KB olsun"): `UpdCveDurum.AltKb` (.NET toplu güncellemesi yolunda CVE tablosunun
+o platformdaki .NET KB'leri — kodda sabit numara YOK) ve `CatiKb` (alt paket doğrudan görüldüyse aynı sunucuda logda görülen, ay ≥ CVE ayı, aynı platformlu çatı paket). update.html:
+"✓ KB5139776 (.NET çatı paketi)" + altında "Get-HotFix'te: KB5137284 ya da KB5137287" (eski "kapsıyor · doğrudan KB'si kurulu değil" yerine); doğrudan alt pakette "çatı paket KBx" alt
+satırı; Excel aynı metin. Ekip rehberi artifact'ı (scratchpad zafiyet-guncelleme-rehberi.html, repoda değil) da güncellendi. regres.sh: 2022 → KB5137284/87, 2019 → KB5137289/90.
+
 YAMA KONTROL · NESSUS TANISI (15.12.2026; kullanıcı: "bu mantığı yama kontrole koyabilir miyiz" → önce plugin ad biçimini görmek için tanı, KAYNAK OLARAK HENÜZ EKLENMEDİ):
 GET `/api/yama/nessustani?ay=&ip=&indir=` (`UpdateService.YamaNessusTaniAsync`, Yama.cs; düz metin, yalnız okur): `PluginOzetiAsync` (sumid — yalnız BULGUSU olan plugin'ler =
 güncelleme EKSİK) → Microsoft / Windows / .NET / KB geçenler, adında "Ay Yıl" (İngilizce ay adı, `_nAy`) geçenlerin aylara göre plugin / sunucu bulgusu sayısı (son 18 ay), seçili ayın

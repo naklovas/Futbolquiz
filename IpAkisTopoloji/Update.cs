@@ -20,7 +20,10 @@ record UpdKb(string Cve, string Kb, string? Urun, string? Platform, string? Onem
 record UpdCveOzet(string Cve, string? Onem, string? Etki, string? Tarih, List<string> Kblar, List<string> Urunler, int Yamali, int Eksik, string? Ad = null, List<string>? Kapsayan = null, string? Skor = null);
 // Kaynak: KB'nin görüldüğü yer (Splunk | UCMDB | Splunk + UCMDB | Nessus). Nessus: "açık" (CVE bulgusu son kimlikli taramada da var) | "temiz" (kimlikli taramada yok) | null.
 record UpdCveDurum(string Cve, bool Yamali, List<string> KuruluKb, DateTime? Tarih, bool Dolayli = false, string? Kapsam = null, bool Kosullu = false, string? KapsadigiUrun = null,
-    bool Gecersiz = false, string? Kaynak = null, string? Nessus = null, string? NessusNot = null, DateTime? NessusTarama = null);
+    bool Gecersiz = false, string? Kaynak = null, string? Nessus = null, string? NessusNot = null, DateTime? NessusTarama = null,
+    List<string>? AltKb = null, string? CatiKb = null);
+// AltKb: .NET ÇATI paketi (ör. KB5139776) logda görüldüğünde CVE tablosundaki alt paketler (Get-HotFix'te görünenler, sunucudaki .NET sürümüne göre biri);
+// CatiKb: alt paket doğrudan görüldüğünde (UCMDB / log) aynı sunucuda logda görülen çatı paket. Kullanıcı: "çatı ve altında alt KB olsun" (ekip Get-HotFix ile alt paketi görüyor).
 record UpdSunucu(string Host, List<string> Ipler, string? Segment, string? Domain, string? Vlan, List<string> Uygulamalar, string? Muhafiz, string? IsletenBirim,
     string? DisAcik, DateTime? SonLog, DateTime? SonGuncelleme, int GuncellemeSayisi, List<string> KuruluKblar, List<UpdCveDurum> Cveler, string Durum, bool ErtteYok, string? Os = null, string? OsKaynak = null);
 record UpdRapor(DateTime Tarih, int Gun, List<string> Cveler, List<UpdCveOzet> Ozet, List<UpdSunucu> Sunucular, List<UpdKb> Kblar, List<string> Uyarilar,
@@ -550,7 +553,16 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
             var cd = secili.Where(cveKb.ContainsKey).Select(c =>
             {
                 var es = kur.Where(x => cveKb[c].Contains(x.Key)).OrderByDescending(x => x.Value).ToList();
-                if (es.Count > 0) return new UpdCveDurum(c, true, es.Select(x => x.Key).ToList(), es.Select(x => x.Value).FirstOrDefault());
+                if (es.Count > 0)
+                {
+                    var e0 = es[0].Key;
+                    string? cati = !cveNet.TryGetValue(c, out var cn0) ? null : netCu.GetValueOrDefault(k)?
+                        .Where(n => string.CompareOrdinal(n.Ay, cn0.Ay) >= 0 && !n.Kb.Equals(e0, StringComparison.OrdinalIgnoreCase)
+                            && kbs.Any(x => x.Cve == c && NetMi(x.Urun) && x.Kb.Equals(e0, StringComparison.OrdinalIgnoreCase)
+                                && (OsAnahtar(n.Plat) is not { } p1 || OsAnahtar(x.Platform) == p1)))
+                        .OrderByDescending(n => n.T).Select(n => n.Kb).FirstOrDefault();
+                    return new UpdCveDurum(c, true, es.Select(x => x.Key).ToList(), es.Select(x => x.Value).FirstOrDefault(), CatiKb: cati);
+                }
                 // .NET toplu güncellemesi: aynı ya da sonraki ayın, aynı Windows sürümünün .NET Cumulative Update'i kuruluysa CVE'nin .NET KB'leri içinde sayılır
                 if (cveNet.TryGetValue(c, out var cn) && netCu.GetValueOrDefault(k) is { } nl2)
                 {
@@ -562,7 +574,8 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
                         var n0 = uy[0];
                         var alt = kbs.Where(x => x.Cve == c && NetMi(x.Urun) && (OsAnahtar(n0.Plat) is not { } p0 || OsAnahtar(x.Platform) == p0)).Select(x => x.Kb).Distinct().ToList();
                         return new UpdCveDurum(c, true, uy.Select(n => n.Kb).Distinct().ToList(), n0.T, true,
-                            $"{n0.Kb} = {n0.Ay} .NET Framework toplu güncellemesi ({n0.Sur} · {n0.Plat}); tablodaki alt KB'leri ({string.Join(", ", alt)}) içerir", false, ".NET " + n0.Ay + " toplu güncellemesi");
+                            $"{n0.Kb} = {n0.Ay} .NET Framework toplu güncellemesi ({n0.Sur} · {n0.Plat}); tablodaki alt KB'leri ({string.Join(", ", alt)}) içerir", false, ".NET " + n0.Ay + " toplu güncellemesi",
+                            AltKb: alt);
                     }
                 }
                 // OS biliniyor, CVE'nin yalnız işletim sistemi KB'leri var ve hiçbiri bu OS için değil → bu sunucuya uygulanmaz
@@ -627,7 +640,9 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
             s1.Add(new object?[] { s.Host, string.Join(", ", s.Ipler), s.Domain, s.Segment, s.Vlan, s.DisAcik != null ? "evet · " + s.DisAcik : "", string.Join(" | ", s.Uygulamalar),
                     s.Muhafiz, s.IsletenBirim, s.Os, s.Durum }
                 .Concat(r.Cveler.Select(c => s.Cveler.FirstOrDefault(x => x.Cve == c) is { } d ? (object?)(d.Yamali && d.Kaynak == "Nessus" ? "yamalı (Nessus) · " + d.NessusNot
-                    : (d.Yamali ? (d.Dolayli ? (d.Kosullu ? $"KOŞULLU yamalı · {d.KuruluKb[0]} kapsıyor — yalnız {d.KapsadigiUrun} için (sunucuda başka sürüm, ör. .NET 4.8 varsa ayrı güncelleme gerekir)" : $"yamalı · {string.Join(", ", d.KuruluKb)} kapsıyor (doğrudan KB'si kurulu değil)") : "yamalı · " + string.Join(", ", d.KuruluKb)) + " · " + T(d.Tarih) + (d.Kaynak is { } kn && kn != "Splunk" ? " · kaynak: " + kn : "") : d.Gecersiz ? "bu OS'a uygulanmaz" : "KB görülmedi")
+                    : d.Yamali && d.AltKb is { Count: > 0 } ? $"yamalı · {d.KuruluKb[0]} (.NET çatı paketi) · Get-HotFix'te alt paket: {string.Join(" ya da ", d.AltKb)} · {T(d.Tarih)}"
+                        + (d.Nessus == "açık" ? " · NESSUS: " + d.NessusNot : d.Nessus == "temiz" ? " · Nessus: açık yok" : "")
+                    : (d.Yamali ? (d.Dolayli ? (d.Kosullu ? $"KOŞULLU yamalı · {d.KuruluKb[0]} kapsıyor — yalnız {d.KapsadigiUrun} için (sunucuda başka sürüm, ör. .NET 4.8 varsa ayrı güncelleme gerekir)" : $"yamalı · {string.Join(", ", d.KuruluKb)} kapsıyor (doğrudan KB'si kurulu değil)") : "yamalı · " + string.Join(", ", d.KuruluKb)) + (d.CatiKb != null ? $" (çatı paket {d.CatiKb})" : "") + " · " + T(d.Tarih) + (d.Kaynak is { } kn && kn != "Splunk" ? " · kaynak: " + kn : "") : d.Gecersiz ? "bu OS'a uygulanmaz" : "KB görülmedi")
                     + (d.Nessus == "açık" ? " · NESSUS: " + d.NessusNot : d.Nessus == "temiz" && d.Kaynak != "Nessus" ? " · Nessus: açık yok" : "")) : "—"))
                 .Concat(new object?[] { T(s.SonGuncelleme), s.GuncellemeSayisi, string.Join(", ", s.KuruluKblar), T(s.SonLog), s.ErtteYok ? "yok" : "var" }).ToArray());
         var s2 = new List<object?[]> { new object?[] { "CVE", "AD", "ÖNEM", "CVSS", "ETKİ", "YAYIN", "KB'LER", "YERİNE GEÇEN (KAPSAYAN) KB'LER", "ÜRÜNLER", "YAMALI SUNUCU", "KB GÖRÜLMEYEN SUNUCU" } };
