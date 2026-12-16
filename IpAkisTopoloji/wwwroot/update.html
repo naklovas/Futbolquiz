@@ -212,8 +212,8 @@ function ciz() {
   $("#thead").innerHTML = `<tr><th>Sunucu</th><th>IP</th><th>Domain · segment</th><th>İnternete açık</th><th>Uygulama (ERT)</th><th>Varlık muhafızı</th><th>İşletim sistemi</th><th>Durum</th>`
     + v.cveler.map(c => `<th title="${esc(cveAd(c))}"><span class="mono">${esc(c)}</span>${cveAd(c) ? `<div class="sub" style="font-weight:400;max-width:180px;white-space:normal">${esc(cveAd(c))}</div>` : ""}</th>`).join("") + `<th>Son kurulum</th></tr>`;
   $("#body").innerHTML = l.slice(0, 2000).map(s => { const ac = st.acik.has(s.host);
-    return `<tr class="vip ${ac ? "acik" : ""}" data-h="${esc(s.host)}"><td><b>${esc(s.host)}</b>${s.ertteYok ? ` <span class="r" title="Splunk'taki sunucu adı ERT UNIXNAME'de bulunamadı">ERT'de yok</span>` : ""}</td>
-      <td class="mono">${esc(s.ipler.join(", ")) || '<span class="sub">—</span>'}</td>
+    return `<tr class="vip ${ac ? "acik" : ""}" data-h="${esc(s.host)}"><td><b>${esc(s.host)}</b>${s.ertteYok ? ` <span class="r" title="Splunk'taki sunucu adı ERT UNIXNAME'de bulunamadı (IP MSY / ÇSY'den gelmiş olabilir)">ERT'de yok</span>` : ""}</td>
+      <td class="mono">${esc(s.ipler.join(", ")) || '<span class="sub">—</span>'}${s.ipler.length && s.ipKaynak ? ` <span class="r" title="IP'nin kaynağı: önce MSY / ÇSY sanal sunucu envanteri, orada yoksa ERT">${esc(s.ipKaynak)}</span>` : ""}</td>
       <td>${esc(s.domain ?? "")}<div class="sub">${esc([s.segment, s.vlan ? "VLAN " + s.vlan : ""].filter(Boolean).join(" · "))}</div></td>
       <td>${s.disAcik ? `<span class="r err" title="${esc(s.disAcik)}">🌐 evet</span><div class="sub">${esc(s.disAcik)}</div>` : '<span class="sub">—</span>'}</td>
       <td class="sub">${esc(s.uygulamalar.join(" | "))}</td><td class="sub">${esc(s.muhafiz ?? "")}${s.isletenBirim ? `<div>${esc(s.isletenBirim)}</div>` : ""}</td>

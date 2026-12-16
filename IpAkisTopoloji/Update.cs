@@ -25,7 +25,7 @@ record UpdCveDurum(string Cve, bool Yamali, List<string> KuruluKb, DateTime? Tar
 // AltKb: .NET ÇATI paketi (ör. KB5139776) logda görüldüğünde CVE tablosundaki alt paketler (Get-HotFix'te görünenler, sunucudaki .NET sürümüne göre biri);
 // CatiKb: alt paket doğrudan görüldüğünde (UCMDB / log) aynı sunucuda logda görülen çatı paket. Kullanıcı: "çatı ve altında alt KB olsun" (ekip Get-HotFix ile alt paketi görüyor).
 record UpdSunucu(string Host, List<string> Ipler, string? Segment, string? Domain, string? Vlan, List<string> Uygulamalar, string? Muhafiz, string? IsletenBirim,
-    string? DisAcik, DateTime? SonLog, DateTime? SonGuncelleme, int GuncellemeSayisi, List<string> KuruluKblar, List<UpdCveDurum> Cveler, string Durum, bool ErtteYok, string? Os = null, string? OsKaynak = null);
+    string? DisAcik, DateTime? SonLog, DateTime? SonGuncelleme, int GuncellemeSayisi, List<string> KuruluKblar, List<UpdCveDurum> Cveler, string Durum, bool ErtteYok, string? Os = null, string? OsKaynak = null, string? IpKaynak = null);
 record UpdRapor(DateTime Tarih, int Gun, List<string> Cveler, List<UpdCveOzet> Ozet, List<UpdSunucu> Sunucular, List<UpdKb> Kblar, List<string> Uyarilar,
     string KbTablo, string Index, string? DisAcikBilgi, Dictionary<string, string>? Adlar = null, bool Canli = false, string? Kaynak = null, DateTime? VeriZamani = null);
 record UpdCveSecenek(string Cve, string? Onem, string? Etki, string? Tarih, int Kb, int Urun, string? Ad = null, bool KodAdi = false);
@@ -35,7 +35,7 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
     // ---- Yama kontrol sayfasıyla (Yama.cs) ortak zenginleştirme: ERT ad → IP, segment, uygulama, internete açık, işletim sistemi ----
     internal sealed record Ortak(EnvanterSnapshot Env, Dictionary<string, List<string>> AdIp, Dictionary<string, string> Dis, string? DisBilgi,
         Dictionary<string, (string Os, string Kaynak)> OsAd, Dictionary<string, (string Os, string Kaynak)> OsIp,
-        Dictionary<string, string> GucAd, Dictionary<string, string> GucIp);
+        Dictionary<string, string> GucAd, Dictionary<string, string> GucIp, Dictionary<string, string> IpKaynak, HashSet<string> ErtAd);
     internal async Task<Ortak> OrtakAsync(List<string> uyari, CancellationToken ct)
     {
         var env = await envanter.GetAsync(false, ct);
@@ -49,11 +49,26 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
             disBilgi = $"İnternete açık: {dis.Count:N0} IP (internetten erişilen servisler · son {AcikGun} günde izinli internet oturumu olan, dışlananlar hariç · son tarama {dl.SonGun:dd.MM.yyyy}; VIP üyeleri dahil)";
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { uyari.Add("İnternete açıklık okunamadı: " + ex.Message); }
-        var adIp = new Dictionary<string, List<string>>();
+        var (adIp, ipKaynak, ertAd) = AdIpHarita(env);
+        return new Ortak(env, adIp, dis, disBilgi, osH.Ad, osH.Ip, _gucAd, _gucIp, ipKaynak, ertAd);
+    }
+
+    // Sunucu adı (kısa, küçük harf) → IP'ler. Kullanıcı: "ERT eksik olabilir, ana kaynak olarak almayalım, MSY / ÇSY envanterlerine bakalım"
+    // (canlı: ZI1PWISTWBDBD01 ERT'de adıyla bulunamadı). Önce MSY / ÇSY (VMware'den gelen sanal sunucu envanteri, OsHaritaAsync'te okunur);
+    // orada yoksa (fiziksel sunucu vb.) ERT UNIXNAME; ERT'de ek IP varsa o da eklenir. IpKaynak: ad → "MSY" | "ÇSY" | "ERT" | "MSY + ERT"…; ErtAd: ERT'de adı geçen sunucular ("ERT'de yok" rozeti için).
+    (Dictionary<string, List<string>> AdIp, Dictionary<string, string> IpKaynak, HashSet<string> ErtAd) AdIpHarita(EnvanterSnapshot env)
+    {
+        var ert = new Dictionary<string, List<string>>();
         foreach (var ip in env.HostIps)
             foreach (var a in env.AppsOnIp(ip).Select(a => a.UnixName).Where(a => !string.IsNullOrWhiteSpace(a)).Select(KisaAd).Distinct())
-            { if (!adIp.TryGetValue(a, out var l)) adIp[a] = l = []; if (!l.Contains(ip)) l.Add(ip); }
-        return new Ortak(env, adIp, dis, disBilgi, osH.Ad, osH.Ip, _gucAd, _gucIp);
+            { if (!ert.TryGetValue(a, out var l)) ert[a] = l = []; if (!l.Contains(ip)) l.Add(ip); }
+        var adIp = new Dictionary<string, List<string>>(); var kaynak = new Dictionary<string, string>();
+        foreach (var (a, v) in _vmIp) { adIp[a] = [.. v.Ip]; kaynak[a] = v.Kaynak; }
+        // ERT'deki ek IP'ler de eklenir (çok bacaklı sunucu / ERT'de farklı IP: internete açıklık kaçmasın)
+        foreach (var (a, l) in ert)
+            if (adIp.TryAdd(a, [.. l])) kaynak[a] = "ERT";
+            else if (l.Where(x => !adIp[a].Contains(x)).ToList() is { Count: > 0 } ek) { adIp[a].AddRange(ek); kaynak[a] += " + ERT"; }
+        return (adIp, kaynak, ert.Keys.ToHashSet());
     }
     internal string? BaglantiCumlesi => Baglanti;
     internal IConfigurationSection Ayar => U;
@@ -177,11 +192,13 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
     (Dictionary<string, (string Os, string Kaynak)> Ad, Dictionary<string, (string Os, string Kaynak)> Ip, string? Uyari)? _os; DateTime _osZaman;
     // VMware güç durumu (aynı sorgudan; kullanıcı: "makineler açık mı kontrol edebilir miyiz") — kısa ad / IP → "poweredOn (MSY)"
     Dictionary<string, string> _gucAd = new(StringComparer.OrdinalIgnoreCase), _gucIp = new();
+    Dictionary<string, (List<string> Ip, string Kaynak)> _vmIp = new();
     async Task<(Dictionary<string, (string Os, string Kaynak)> Ad, Dictionary<string, (string Os, string Kaynak)> Ip, string? Uyari)> OsHaritaAsync(CancellationToken ct)
     {
         if (_os is { } o && DateTime.UtcNow - _osZaman < TimeSpan.FromMinutes(30)) return o;
         var ad = new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase); var ip = new Dictionary<string, (string, string)>(); var uy = new List<string>();
         var gAd = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); var gIp = new Dictionary<string, string>();
+        var vIp = new Dictionary<string, (List<string> Ip, string Kaynak)>();
         string T(string k, string d) => cfg[$"Islev:Tablolar:{k}"] is { } t && Regex.IsMatch(t, @"^[\w\.\[\]\-]+$") ? t : d;
         try
         {
@@ -207,6 +224,13 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
                     while (await rd.ReadAsync(ct))
                     {
                         // yalnız işletim sistemine benzeyen değer (canlı: bir sunucuda OS yerine CPU / RAM yazıyordu)
+                        // ad → IP (OS / güç boş olsa da): sunucu adından IP'ye MSY / ÇSY önce (AdIpHarita)
+                        var vmIpler = ipK.Select(S).OfType<string>().SelectMany(x => x.Split(new[] { ',', ';', ' ', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+                            .Select(x => x.Trim()).Where(x => LookupQuery.TryParseIpv4(x, out _)).Distinct().ToList();
+                        if (vmIpler.Count > 0)
+                            foreach (var a in adK.Select(S).OfType<string>().Select(KisaAd).Where(a => a.Length > 0))
+                                if (!vIp.TryGetValue(a, out var vv)) vIp[a] = (vmIpler.ToList(), kaynak);
+                                else if (vv.Kaynak == kaynak) foreach (var x in vmIpler) if (!vv.Ip.Contains(x)) vv.Ip.Add(x);
                         var os = osK.Select(S).FirstOrDefault(x => x != null && OsGibi(x));
                         var guc = gucK.Select(S).FirstOrDefault(x => x != null) is { } g0 ? $"{g0} ({kaynak})" : null;
                         if (os == null && guc == null) continue;
@@ -220,7 +244,7 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { uy.Add(ex.Message); }
         _os = (ad, ip, uy.Count > 0 ? "İşletim sistemi bilgisi: " + string.Join("; ", uy) : null); _osZaman = DateTime.UtcNow;
-        (_gucAd, _gucIp) = (gAd, gIp);
+        (_gucAd, _gucIp, _vmIp) = (gAd, gIp, vIp);
         return _os.Value;
     }
     // "Microsoft Windows Server 2016 (64-bit)" / "Windows Server 2016 (Server Core installation)" → "ws2016"; "… 2012 R2" → "ws2012r2"; Windows 10 / 11 → w10 / w11; Linux → linux; tanınmazsa null
@@ -533,11 +557,8 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
         static string? Ilk(string? v) => v?.Split(new[] { "|||", "\n" }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).FirstOrDefault(x => x.Length > 0);
         if (canli && rHost.Rows.Count == 0 && !rHost.Messages.Any(m => m.Contains("sınırında"))) uyari.Add($"Splunk'ta index={idx} için son 1 günde log gönderen sunucu bulunamadı (Update:Index ayarını kontrol edin).");
 
-        // ERT: kısa sunucu adı → IP'ler
-        var adIp = new Dictionary<string, List<string>>();
-        foreach (var ip in env.HostIps)
-            foreach (var a in env.AppsOnIp(ip).Select(a => a.UnixName).Where(a => !string.IsNullOrWhiteSpace(a)).Select(KisaAd).Distinct())
-            { if (!adIp.TryGetValue(a, out var l)) adIp[a] = l = []; if (!l.Contains(ip)) l.Add(ip); }
+        // kısa sunucu adı → IP'ler: önce MSY / ÇSY, yoksa ERT
+        var (adIp, ipKaynak, ertAd) = AdIpHarita(env);
 
         var sunucular = new List<UpdSunucu>();
         foreach (var (k, (ad, sonLog)) in hostlar)
@@ -608,7 +629,8 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
                 apps.Select(a => a.VarlikMuhafizi).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)),
                 apps.Select(a => a.SunucuIsletenBirim).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)),
                 ipler.Select(i => dis.GetValueOrDefault(i)).FirstOrDefault(x => x != null),
-                sonLog, kur.Values.Max(), kur.Count, kur.OrderByDescending(x => x.Value).Select(x => x.Key).Take(30).ToList(), cd, durum, ipler.Count == 0, osB?.Os, osB?.Kaynak));
+                sonLog, kur.Values.Max(), kur.Count, kur.OrderByDescending(x => x.Value).Select(x => x.Key).Take(30).ToList(), cd, durum, !ertAd.Contains(k), osB?.Os, osB?.Kaynak,
+                ipKaynak.GetValueOrDefault(k)));
         }
         string[] sira = ["KB görülmedi", "kısmen", "bilinmiyor", "yamalı", "bu OS'a uygulanmaz"];
         sunucular = [.. sunucular.OrderBy(s => s.DisAcik == null ? 1 : 0).ThenBy(s => Array.IndexOf(sira, s.Durum)).ThenBy(s => s.Host, StringComparer.OrdinalIgnoreCase)];

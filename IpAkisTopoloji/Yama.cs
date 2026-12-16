@@ -13,7 +13,7 @@ using Microsoft.Data.SqlClient;
 record YamaKayit(string Ay, string Tur, string Kb, string? Urun, DateTime? Tarih);
 record YamaSunucu(string Host, List<string> Ipler, string? Segment, string? Domain, string? Vlan, List<string> Uygulamalar, string? Muhafiz, string? IsletenBirim,
     string? DisAcik, string? Os, string? OsKaynak, DateTime? SonLog, YamaKayit? Windows, YamaKayit? Net, string Durum, string NetDurum, int? Gecikme, bool ErtteYok,
-    List<YamaKayit> Gecmis, string? Guc = null, YamaKayit? UcmdbWindows = null, string? Kaynak = null);
+    List<YamaKayit> Gecmis, string? Guc = null, YamaKayit? UcmdbWindows = null, string? Kaynak = null, string? IpKaynak = null);
 record YamaAy(string Ay, int Windows, int Net);
 record YamaRapor(DateTime Tarih, string Ay, List<string> Aylar, List<YamaAy> SonAyDagilimi, List<YamaSunucu> Sunucular, List<string> Uyarilar, string? Kaynak,
     DateTime? VeriZamani, string? DisAcikBilgi, DateTime? VeriBaslangic = null);
@@ -188,8 +188,9 @@ sealed partial class UpdateService
                 apps.Select(a => a.VarlikMuhafizi).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)),
                 apps.Select(a => a.SunucuIsletenBirim).FirstOrDefault(a => !string.IsNullOrWhiteSpace(a)),
                 ipler.Select(i => o2.Dis.GetValueOrDefault(i)).FirstOrDefault(x => x != null),
-                osB?.Os, osB?.Kaynak, sonLog, win, net, durum, netDurum, gecikme, ipler.Count == 0, gecmis.Take(40).ToList(),
-                o2.GucAd.TryGetValue(k, out var ga) ? ga : ipler.Select(i => o2.GucIp.GetValueOrDefault(i)).FirstOrDefault(x => x != null), uWin, kaynakS));
+                osB?.Os, osB?.Kaynak, sonLog, win, net, durum, netDurum, gecikme, !o2.ErtAd.Contains(k), gecmis.Take(40).ToList(),
+                o2.GucAd.TryGetValue(k, out var ga) ? ga : ipler.Select(i => o2.GucIp.GetValueOrDefault(i)).FirstOrDefault(x => x != null), uWin, kaynakS,
+                o2.IpKaynak.GetValueOrDefault(k)));
         }
         string[] sira = ["almadı", "aylık yok", "log yok", "aldı", "Linux"];
         sunucular = [.. sunucular.OrderBy(s => s.DisAcik == null ? 1 : 0).ThenBy(s => Array.IndexOf(sira, s.Durum)).ThenByDescending(s => s.Gecikme ?? 99)

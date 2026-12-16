@@ -1953,6 +1953,13 @@ o platformdaki .NET KB'leri — kodda sabit numara YOK) ve `CatiKb` (alt paket d
 "✓ KB5139776 (.NET çatı paketi)" + altında "Get-HotFix'te: KB5137284 ya da KB5137287" (eski "kapsıyor · doğrudan KB'si kurulu değil" yerine); doğrudan alt pakette "çatı paket KBx" alt
 satırı; Excel aynı metin. Ekip rehberi artifact'ı (scratchpad zafiyet-guncelleme-rehberi.html, repoda değil) da güncellendi. regres.sh: 2022 → KB5137284/87, 2019 → KB5137289/90.
 
+SUNUCU ADI → IP: MSY / ÇSY ÖNCE (16.12.2026; kullanıcı: "ERT eksik olabilir, ana kaynak olarak almayalım, MSY ÇSY envanterlerine bakalım" — ZI1PWISTWBDBD01 ERT'de adıyla
+bulunamadı): `UpdateService.AdIpHarita(env)` — OsHaritaAsync artık MSY (`Islev:Tablolar:Msy` dbo.Envanter: Vm / DnsName → Ip) ve ÇSY (dbo.CsyEnvanter: VM / DNS_Name →
+Primary_IP_Address) satırlarından ad → IP'leri de toplar (`_vmIp`, OS / güç boş olsa da); harita: önce MSY / ÇSY, ERT UNIXNAME yalnız orada olmayan adlar için + ERT'de EK IP varsa
+eklenir (internete açıklık kaçmasın). `Ortak.IpKaynak` (ad → "MSY" | "ÇSY" | "ERT" | "MSY + ERT"), `Ortak.ErtAd`; `UpdSunucu.IpKaynak`, `YamaSunucu.IpKaynak` → IP hücresinde rozet;
+"ERT'de yok" artık ad ERT'de yoksa (IP MSY / ÇSY'den gelebilir). Zafiyet vs Güncelleme (RaporAsync) ve Yama kontrol (OrtakAsync) aynı haritayı kullanır. VMware'e bağlanılmaz;
+tablolar doku'daki hazır MSY / ÇSY envanterleri. Test DB'de: ERT'siz MSY sunucusu IP'siyle geldi, MSY ile ERT IP'si farklı olan iki IP'yle "MSY + ERT".
+
 YAMA KONTROL · NESSUS TANISI (15.12.2026; kullanıcı: "bu mantığı yama kontrole koyabilir miyiz" → önce plugin ad biçimini görmek için tanı, KAYNAK OLARAK HENÜZ EKLENMEDİ):
 GET `/api/yama/nessustani?ay=&ip=&indir=` (`UpdateService.YamaNessusTaniAsync`, Yama.cs; düz metin, yalnız okur): `PluginOzetiAsync` (sumid — yalnız BULGUSU olan plugin'ler =
 güncelleme EKSİK) → Microsoft / Windows / .NET / KB geçenler, adında "Ay Yıl" (İngilizce ay adı, `_nAy`) geçenlerin aylara göre plugin / sunucu bulgusu sayısı (son 18 ay), seçili ayın
