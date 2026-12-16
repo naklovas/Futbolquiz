@@ -1,4 +1,4 @@
-using ITInventory.Data.Common;
+﻿using ITInventory.Data.Common;
 using ITInventory.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -20,6 +20,7 @@ public class ServerConfiguration : IEntityTypeConfiguration<Server>
         builder.Property(x => x.SerialNo).HasMaxLength(150);
         builder.Property(x => x.VendorSupplier).HasMaxLength(150);
         builder.Property(x => x.Branch).HasMaxLength(150);
+        builder.Property(x => x.EsxHostName).HasMaxLength(255);
         builder.Property(x => x.Location).HasMaxLength(255);
         builder.Property(x => x.CreatedBy).HasMaxLength(100);
         builder.Property(x => x.UpdatedBy).HasMaxLength(100);

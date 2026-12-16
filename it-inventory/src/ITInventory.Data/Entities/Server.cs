@@ -1,4 +1,4 @@
-using ITInventory.Data.Common;
+﻿using ITInventory.Data.Common;
 
 namespace ITInventory.Data.Entities;
 
@@ -27,6 +27,18 @@ public class Server : AuditableEntity
     /// <summary>Sanal ise bu sunucunun üzerinde çalıştığı fiziksel host (Physical Devices'a bağlantı).</summary>
     public int? HostPhysicalDeviceId { get; set; }
     public PhysicalDevice? HostPhysicalDevice { get; set; }
+
+    /// <summary>
+    /// Uzerinde calistigi ESXi host'un ADI, kaynak sistemin bildirdigi gibi.
+    ///
+    /// NEDEN AYRI ALAN:
+    /// Host bilgisi yalnizca HostPhysicalDeviceId'de tutuluyordu, yani host
+    /// Physical Devices'a girilmeden sunucu kaydedilemiyordu. Oysa bilgi
+    /// Aria'da zaten var. Bu alan sayesinde "hangi host'ta calisiyor"
+    /// sorusu, host envantere girilmemisken de cevaplanabiliyor; host
+    /// sonradan eklenirse baglanti da kurulur ve ekran onu gosterir.
+    /// </summary>
+    public string? EsxHostName { get; set; }
 
     public string? OperatingSystem { get; set; }
     public string? Brand { get; set; }

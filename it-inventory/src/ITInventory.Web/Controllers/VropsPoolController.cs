@@ -196,17 +196,19 @@ public class VropsPoolController : Controller
     /// form acip ayni alanlari elle doldurmak, var olan veriyi ikinci kez
     /// yazmaktan ibaretti.
     ///
-    /// ESXi HOST SARTI:
-    /// Bir sunucunun subesi, lokasyon kategorisi ve site rolu kendi uzerinde
-    /// degil, uzerinde calistigi host'un kaydinda duruyor (tekli ekleme de
-    /// ayni kurali uyguluyor). Host henuz Physical Devices'ta yoksa o VM
-    /// aktarilmaz ve sebebi yazilir -- uydurma bir sube yazmaktansa atlamak
-    /// dogru olani.
+    /// ESXi HOST ENVANTERDE OLMAK ZORUNDA DEGIL:
+    /// Ilk surumde host Physical Devices'ta yoksa VM aktarilmiyordu, cunku
+    /// sube / lokasyon / site rolu host'un kaydindan geliyor. Ama bu, fiziksel
+    /// tarafi sirayla doldurmayi sanal envanterin onkosulu haline getiriyordu.
+    /// Artik host adi Servers.EsxHostName alanina METIN olarak yaziliyor --
+    /// bilgi Aria'da zaten var. Host envanterdeyse ayrica baglanti kuruluyor
+    /// ve sube/rol ondan aliniyor; degilse o alanlar bos kaliyor ve ozet
+    /// mesajinda kac kaydin boyle geldigi yaziyor.
     /// </summary>
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> SunuculariEkle(int countryId, string[] vmIds,
-        bool showSystemVms = false, int vmPage = 1)
+        bool tumu = false, bool showSystemVms = false, int vmPage = 1)
     {
         var isAdmin = User.IsAdministrator();
         var scopedCountryId = User.ScopedCountryId();
@@ -219,7 +221,7 @@ public class VropsPoolController : Controller
             && (isAdmin || c.Id == scopedCountryId));
         if (ulke is null) return Forbid();
 
-        if (vmIds is null || vmIds.Length == 0)
+        if (!tumu && (vmIds is null || vmIds.Length == 0))
             return RedirectToAction(nameof(Index), new { countryId, showSystemVms, vmPage });
 
         var datacenterlar = await _db.VropsDatacenters
@@ -227,13 +229,22 @@ public class VropsPoolController : Controller
                      && (isAdmin || d.CountryId == scopedCountryId))
             .ToListAsync();
 
-        var istenenler = vmIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var istenenler = (vmIds ?? Array.Empty<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var secilenVmler = new List<VropsVmDto>();
 
         foreach (var dc in datacenterlar)
         {
             var icerik = await _vrops.GetDatacenterContentAsync(dc.DatacenterName, dc.ResourceKind, HttpContext.RequestAborted);
-            secilenVmler.AddRange(icerik.Vms.Where(v => istenenler.Contains(v.VropsId)));
+
+            // "Hepsini aktar" sayfadan bagimsiz calisir: ekranda gorunen 25
+            // satir degil, vCenter'daki tum VM'ler. Sistem VM'leri (vCLS-...)
+            // ekranda gizliyse burada da disarida kalir -- envantere girmeleri
+            // gereken makineler degil.
+            var aday = tumu
+                ? icerik.Vms.Where(v => showSystemVms || !v.IsSystemVm)
+                : icerik.Vms.Where(v => istenenler.Contains(v.VropsId));
+
+            secilenVmler.AddRange(aday);
         }
 
         if (secilenVmler.Count == 0)
@@ -287,11 +298,11 @@ public class VropsPoolController : Controller
                 continue;
             }
 
-            if (!hostSozluk.TryGetValue(vm.HostName, out var hostCihaz))
-            {
-                hostYok.Add(vm.Name);
-                continue;
-            }
+            // Host envanterde VARSA sube/rol ondan gelir ve baglanti kurulur.
+            // Yoksa kayit yine olusur: host ADI Aria'dan geliyor ve
+            // EsxHostName alaninda duruyor.
+            hostSozluk.TryGetValue(vm.HostName, out var hostCihaz);
+            if (hostCihaz is null) hostYok.Add(vm.Name);
 
             var sunucu = new Server
             {
@@ -299,12 +310,11 @@ public class VropsPoolController : Controller
                 HostName = vm.Name,
                 ApplianceType = ApplianceType.Virtual,
                 OperatingSystem = vm.OperatingSystem,
-                // Sube / lokasyon / site rolu host'un kaydindan geliyor --
-                // tekli ekleme de ayni yeri okuyor.
-                LocationCategory = hostCihaz.LocationCategory,
-                SiteRole = hostCihaz.SiteRole,
-                Branch = hostCihaz.Branch,
-                HostPhysicalDeviceId = hostCihaz.Id,
+                EsxHostName = vm.HostName,
+                LocationCategory = hostCihaz?.LocationCategory ?? LocationCategory.Local,
+                SiteRole = hostCihaz?.SiteRole ?? SiteRole.Primary,
+                Branch = hostCihaz?.Branch,
+                HostPhysicalDeviceId = hostCihaz?.Id,
                 CreatedAt = DateTime.UtcNow,
                 CreatedBy = _currentUser.Username
             };
@@ -335,12 +345,16 @@ public class VropsPoolController : Controller
 
         var ozet = new List<string>();
         if (eklenen > 0) ozet.Add($"{eklenen} virtual machine(s) added to Servers.");
-        if (zatenVar.Count > 0) ozet.Add($"{zatenVar.Count} already in inventory: {Birlestir(zatenVar)}.");
+        if (zatenVar.Count > 0) ozet.Add($"{zatenVar.Count} already in inventory.");
         if (hostYok.Count > 0)
-            ozet.Add($"{hostYok.Count} skipped because their ESXi host is not in Physical Devices yet: {Birlestir(hostYok)}. "
-                   + "Add the host first, then transfer these.");
+        {
+            // Bu bir engel degil, bir not: kayitlar olustu ama subesiz.
+            ozet.Add($"{hostYok.Count} of them have no branch or site role yet, because their ESXi host "
+                   + "is not in Physical Devices. The host name is recorded; add the host and those "
+                   + "fields can be completed.");
+        }
 
-        TempData[hostYok.Count > 0 && eklenen == 0 ? "Error" : "Info"] = string.Join(" ", ozet);
+        TempData[eklenen == 0 && zatenVar.Count == 0 ? "Error" : "Info"] = string.Join(" ", ozet);
         return RedirectToAction(nameof(Index), new { countryId, showSystemVms, vmPage });
     }
 

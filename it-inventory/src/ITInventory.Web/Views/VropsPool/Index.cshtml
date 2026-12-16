@@ -216,10 +216,25 @@ else
                 <div class="bg-white border border-slate-200 rounded-lg overflow-hidden">
                     <div class="px-4 py-2 bg-slate-50 border-b border-slate-200 text-xs font-medium text-slate-500 uppercase tracking-wider flex items-center justify-between">
                         <span>Virtual Machines &rarr; Servers</span>
-                        @if (dc.HiddenSystemVmCount > 0)
-                        {
-                            <span class="normal-case tracking-normal text-slate-400">@dc.HiddenSystemVmCount vSphere system VM(s) hidden</span>
-                        }
+                        <span class="flex items-center gap-3">
+                            @if (dc.HiddenSystemVmCount > 0)
+                            {
+                                <span class="normal-case tracking-normal text-slate-400">@dc.HiddenSystemVmCount vSphere system VM(s) hidden</span>
+                            }
+                            @* Sayfadan bagimsiz: vCenter'daki tum VM'leri tek islemde aktarir.
+                               Zaten envanterde olanlar atlanir, sayim ozet mesajinda. *@
+                            @if (canEdit && dc.VisibleVmCount > 0)
+                            {
+                                @* Formda iki gonder dugmesi var ve bu, DOM sirasinda ilk olan --
+                                   yani bir onay kutusundayken Enter'a basmak bunu tetikleyebilir.
+                                   Binlerce kaydi yanlislikla olusturmamak icin onay istiyoruz. *@
+                                <button type="submit" name="tumu" value="true"
+                                        onclick="return confirm('Add all @dc.VisibleVmCount virtual machines to Servers? Machines already in inventory are skipped.');"
+                                        class="normal-case tracking-normal text-brand-700 hover:text-brand-800 font-medium">
+                                    <i class="fa-solid fa-angles-right mr-1"></i>Add all @dc.VisibleVmCount as servers
+                                </button>
+                            }
+                        </span>
                     </div>
                     @if (canEdit)
                     {
@@ -243,7 +258,10 @@ else
                                 <tr class="border-b border-slate-200">
                                     @if (canEdit)
                                     {
-                                        <th class="px-4 py-2 w-10"></th>
+                                        <th class="px-4 py-2 w-10">
+                                            <input type="checkbox" class="vm-select-all rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                                                   title="Select every machine on this page" />
+                                        </th>
                                     }
                                     <th class="px-4 py-2 text-left font-medium text-slate-500 text-xs uppercase tracking-wider">Virtual Machine</th>
                                     <th class="px-4 py-2 text-left font-medium text-slate-500 text-xs uppercase tracking-wider">IP</th>
@@ -358,11 +376,19 @@ else
                 }
 
                 form.addEventListener('change', function (e) {
-                    if (e.target && e.target.classList.contains('vm-select')) tazele();
+                    if (!e.target) return;
+                    if (e.target.classList.contains('vm-select')) tazele();
+                    if (e.target.classList.contains('vm-select-all')) {
+                        var isaretli = e.target.checked;
+                        form.querySelectorAll('.vm-select').forEach(function (c) { c.checked = isaretli; });
+                        tazele();
+                    }
                 });
 
                 temizle.addEventListener('click', function () {
                     secilenler().forEach(function (c) { c.checked = false; });
+                    var hepsi = form.querySelector('.vm-select-all');
+                    if (hepsi) hepsi.checked = false;
                     tazele();
                 });
 
