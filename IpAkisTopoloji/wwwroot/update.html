@@ -109,9 +109,7 @@
       <select id="durumF"><option value="">Durum: hepsi</option><option value="eksik">yamasız / eksik (KB görülmedi, kısmen)</option><option value="KB görülmedi">KB görülmedi</option><option value="kısmen">kısmen</option><option value="yamalı">yamalı</option><option value="bu OS'a uygulanmaz">bu OS'a uygulanmaz</option><option value="kosullu">koşullu kapsama (⚠ doğrulanmalı)</option></select>
       <select id="domF"><option value="">Domain: hepsi</option></select>
       <label class="sub"><input type="checkbox" id="disF"> yalnız internete açık</label>
-      <label class="sub"><input type="checkbox" id="ertF"> ERT'de olmayanları gizle</label>
-      <label class="sub" title="IP'si de işletim sistemi de MSY / ÇSY sanal sunucu envanterinden bulunamayan sunucular (fiziksel ya da envantere girmemiş); Excel'de ayrı sayfa"><input type="checkbox" id="vmF"> yalnız MSY / ÇSY'de olmayanlar <span id="vmSay"></span></label>
-      <label class="sub" title="ERT, MSY ve ÇSY'nin hiçbirinde olmayan makineler (çoğu kullanıcı bilgisayarı) ana listeden ve sayılardan ayrıldı. İşaretlerseniz listenin sonuna eklenir; sunucu ad standardına uyanlar 'sunucu · envanterde yok' diye işaretli. Excel'de ayrı sayfa."><input type="checkbox" id="edF"> envanterde olmayanları da göster <span id="edSay"></span></label>
+      <select id="kapF" title="Envanterdeki sunucular: ERT, MSY ya da ÇSY'nin en az birinde olanlar (kartlardaki sayılar bunlardan). Envanterde olmayan: Windows logu gelen ama üçünde de bulunamayan makineler; sunucu adlı = ad standardına uyan (Update:SunucuAdDeseni), diğer = çoğu kullanıcı bilgisayarı. Excel'de ayrı sayfalar."><option value="">Kapsam</option></select>
       <span class="sp"></span><span class="sub" id="say"></span>
     </div>
     <div class="scroll"><table>
@@ -199,9 +197,11 @@ const EKSIK = ["KB görülmedi", "kısmen"];
 const durumR = d => `<span class="r ${d === "yamalı" ? "ok" : d === "kısmen" ? "warn" : d === "bilinmiyor" || d === "bu OS'a uygulanmaz" ? "" : "err"}">${esc(d)}</span>`;
 function suz() {
   const v = st.veri, q = $("#q").value.trim().toLocaleLowerCase("tr"), df = $("#durumF").value, dom = $("#domF").value, k = st.kart;
-  const kaynakL = $("#edF").checked ? v.sunucular.concat(v.envanterDisi ?? []) : v.sunucular;
+  const kp = $("#kapF").value, ed = v.envanterDisi ?? [];
+  const kaynakL = kp === "hepsi" ? v.sunucular.concat(ed) : kp.startsWith("ed") ? ed.filter(s => kp === "ed" || (kp === "ed-sunucu") === !!s.sunucuAdi)
+    : v.sunucular.filter(s => kp === "msyyok" ? !vmDe(s) : kp === "ertyok" ? s.ertteYok : true);
   return kaynakL.filter(s => (!df || (df === "eksik" ? EKSIK.includes(s.durum) : df === "kosullu" ? s.cveler.some(c => c.kosullu) : s.durum === df))
-    && (!dom || (dom === "-" ? !s.domain : s.domain === dom)) && (!$("#disF").checked || s.disAcik) && (!$("#ertF").checked || !s.ertteYok) && (!$("#vmF").checked || !vmDe(s))
+    && (!dom || (dom === "-" ? !s.domain : s.domain === dom)) && (!$("#disF").checked || s.disAcik)
     && (!k || (k === "dis" ? s.disAcik && EKSIK.includes(s.durum) : k.startsWith("cve:") ? s.cveler.some(c => c.cve === k.slice(4) && !c.yamali && !c.gecersiz) : k.startsWith("kos:") ? s.cveler.some(c => c.cve === k.slice(4) && c.kosullu) : s.durum === k))
     && (!q || [s.host, ...s.ipler, s.os, s.osKaynak, s.domain, s.segment, s.muhafiz, s.isletenBirim, ...s.uygulamalar, ...s.kuruluKblar].some(x => String(x ?? "").toLocaleLowerCase("tr").includes(q))));
 }
@@ -236,12 +236,15 @@ function ciz() {
       <td class="kb">${esc(o.kblar.join(", ")) || '<span class="err">KB tablosunda yok</span>'}${o.kapsayan?.length ? `<div class="sub" title="Bu KB'lerin yerini alan daha yeni güncellemeler — kurulu olan sunucu da yamalı sayılır">↑ yerine geçen: ${esc(o.kapsayan.join(", "))}</div>` : ""}</td><td class="sub">${esc(o.urunler.slice(0, 6).join(" | "))}${o.urunler.length > 6 ? ` +${o.urunler.length - 6}` : ""}</td>
       <td><span class="r ok">${fmt(o.yamali)}</span></td><td>${(kn => kn ? `<span class="r warn" data-kart="kos:${esc(o.cve)}" title="Tıkla: koşullu kapsanan sunucular">⚠ ${fmt(kn)}</span>` : '<span class="sub">—</span>')(S.filter(s => s.cveler.some(c => c.cve === o.cve && c.kosullu)).length)}</td><td><span class="r err">${fmt(o.eksik)}</span></td></tr>`).join("") + `</tbody></table>`;
   $("#uyari").innerHTML = v.uyarilar.map(u => `<div class="uyari">⚠ ${esc(u)}</div>`).join("");
-  { const n = st.veri?.sunucular?.filter(x => !vmDe(x)).length ?? 0; $("#vmSay").textContent = n ? `(${n.toLocaleString("tr-TR")})` : ""; }
-  { const e = st.veri?.envanterDisi ?? [], sa = e.filter(x => x.sunucuAdi).length;
-    $("#edSay").textContent = e.length ? `(${e.length.toLocaleString("tr-TR")}${sa ? ` · ${sa.toLocaleString("tr-TR")} sunucu adlı` : ""})` : ""; }
+  { const S0 = v.sunucular, ed = v.envanterDisi ?? [], sa = ed.filter(x => x.sunucuAdi).length, f = n => n.toLocaleString("tr-TR"), sec = $("#kapF").value;
+    const o = (k, t) => `<option value="${k}"${k === sec ? " selected" : ""}>${esc(t)}</option>`;
+    $("#kapF").innerHTML = `<optgroup label="Envanterde (ERT / MSY / ÇSY)">` + o("", `Envanterdeki sunucular (${f(S0.length)})`)
+      + o("msyyok", `· MSY / ÇSY'de olmayan, yalnız ERT'de (${f(S0.filter(x => !vmDe(x)).length)})`) + o("ertyok", `· ERT'de olmayan, MSY / ÇSY'de var (${f(S0.filter(x => x.ertteYok).length)})`)
+      + `</optgroup><optgroup label="Envanterde olmayan (üçünde de yok)">` + o("ed-sunucu", `Sunucu adlı (${f(sa)})`) + o("ed-diger", `Diğer — çoğu kullanıcı bilgisayarı (${f(ed.length - sa)})`)
+      + o("ed", `Hepsi (${f(ed.length)})`) + `</optgroup>` + o("hepsi", `Tümü: envanterdeki + olmayan (${f(S0.length + ed.length)})`); }
   lsCiz();
   const l = suz();
-  $("#say").textContent = `${fmt(l.length)} / ${fmt(S.length)} sunucu`;
+  $("#say").textContent = $("#kapF").value ? `${fmt(l.length)} makine gösteriliyor (envanterdeki: ${fmt(S.length)} sunucu)` : `${fmt(l.length)} / ${fmt(S.length)} sunucu`;
   $("#thead").innerHTML = `<tr><th>Sunucu</th><th>IP</th><th>Domain · segment</th><th>İnternete açık</th><th>Uygulama (ERT)</th><th>Varlık muhafızı</th><th>İşletim sistemi</th><th>Durum</th>`
     + v.cveler.map(c => `<th title="${esc(cveAd(c))}"><span class="mono">${esc(c)}</span>${cveAd(c) ? `<div class="sub" style="font-weight:400;max-width:180px;white-space:normal">${esc(cveAd(c))}</div>` : ""}</th>`).join("") + `<th>Son kurulum</th></tr>`;
   $("#body").innerHTML = l.slice(0, 2000).map(s => { const ac = st.acik.has(s.host);
@@ -266,7 +269,7 @@ function ciz() {
 $("#getir").addEventListener("click", () => getir(false));
 $("#yenile").addEventListener("click", () => { if (confirm("Anlık veri Splunk'tan şimdi sorgulanır ve birkaç dakika sürebilir. Devam edilsin mi?")) getir(true); });
 $("#excel").addEventListener("click", () => { if (st.cveler.length) location.href = `api/update/excel?cve=${encodeURIComponent(st.cveler.join(","))}&gun=${$("#gun").value}${st.canli ? "&canli=true" : ""}`; });
-["#q", "#durumF", "#domF", "#disF", "#ertF", "#vmF", "#edF"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", ciz));
+["#q", "#durumF", "#domF", "#disF", "#kapF"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", ciz));
 $("#stats").addEventListener("click", e => { const s = e.target.closest(".stat"); if (!s) return; st.kart = st.kart === s.dataset.kart ? "" : s.dataset.kart; ciz(); });
 $("#ozet").addEventListener("click", e => { const t = e.target.closest("[data-kart]"); if (!t) return; st.kart = st.kart === t.dataset.kart ? "" : t.dataset.kart; ciz(); });
 $("#body").addEventListener("click", e => { const tr = e.target.closest("tr.vip"); if (!tr) return; const h = tr.dataset.h; st.acik.has(h) ? st.acik.delete(h) : st.acik.add(h); ciz(); });

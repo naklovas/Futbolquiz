@@ -1960,7 +1960,7 @@ eklenir (internete açıklık kaçmasın). `Ortak.IpKaynak` (ad → "MSY" | "ÇS
 "ERT'de yok" artık ad ERT'de yoksa (IP MSY / ÇSY'den gelebilir). Zafiyet vs Güncelleme (RaporAsync) ve Yama kontrol (OrtakAsync) aynı haritayı kullanır. VMware'e bağlanılmaz;
 tablolar doku'daki hazır MSY / ÇSY envanterleri. Test DB'de: ERT'siz MSY sunucusu IP'siyle geldi, MSY ile ERT IP'si farklı olan iki IP'yle "MSY + ERT".
 MSY / ÇSY'DE OLMAYANLAR (kullanıcı: "MSY ÇSY envanterlerinden veri alamadığımız makineleri listeleyelim"): `UpdateService.VmDe(ipKaynak, osKaynak)` = IP'si MSY / ÇSY'den
-geldi ya da OS'u oradan; değilse "MSY / ÇSY'de yok". Zafiyet vs Güncelleme ve Yama kontrolde "yalnız MSY / ÇSY'de olmayanlar (N)" süzgeci (`#vmF`, arayüzde aynı kural `vmDe`),
+geldi ya da OS'u oradan; değilse "MSY / ÇSY'de yok". Zafiyet vs Güncelleme ve Yama kontrolde "MSY / ÇSY'de olmayan" kapsam seçeneği (`#kapF` = msyyok, arayüzde aynı kural `vmDe`),
 Excel'lerde "MSY-ÇSY'de olmayan" sayfası (sunucu, IP, IP kaynağı (ERT / bulunamadı), ERT'de, domain, segment, durum, son log). Liste yalnız bu sayfalardaki (Splunk'a Windows logu
 gönderen) sunucular.
 KULLANICI BİLGİSAYARLARI ÇIKARILIR (kullanıcı: "user makineleri geliyor, ZT ya da ZF ile başlayıp N01 ile bitenler, 10 haneli"): `UpdateService.HaricAd` =
@@ -1980,9 +1980,14 @@ GERİLEME TESTİ: scratchpad `regres.sh [OS]` — 4 gerçek sunucunun mesajları
 ## ENVANTER DIŞI ↔ LİSTEDE OLMAYAN (Zafiyet vs Güncelleme + Yama kontrol)
 İki ayrı, birbirinin tersi liste:
 - **Envanterde olmayan** (`rapor.EnvanterDisi`): Windows Update logu gelen ama ERT, MSY ve ÇSY'nin hiçbirinde olmayan (IP'si de OS'u da bulunamayan) makine.
-  Ana listeden ve tüm sayılardan çıkar; `#edF` "envanterde olmayanları da göster" ile listeye eklenir. `Update:SunucuAdDeseni` (varsayılan `^z[a-z]\d[a-z][wl][a-z0-9]{6,12}$`)
+  Ana listeden ve tüm sayılardan çıkar; `#kapF` Kapsam menüsünden görülür. `Update:SunucuAdDeseni` (varsayılan `^z[a-z]\d[a-z][wl][a-z0-9]{6,12}$`)
   sunucu adlıları "sunucu · envanterde yok" diye işaretler — yalnız ipucudur, ad standardına uymayan sunucu da aynı listede durur. Excel "Envanterde olmayan".
 - **Listede olmayan** (`rapor.Logsuz`, `UpdateService.Logsuzlar`): MSY / ÇSY'de işletim sistemi `Update:LogsuzOsDeseni`'ne (varsayılan `windows.*server|server.*windows`;
   Linux / Windows 10 VDI girmez) uyan ama adı da IP'si de listede olmayan makine — Splunk'a Windows Update logu göndermiyor ya da başka adla gönderiyor.
   Kullanıcı bilgisayarı deseni (HaricAd) dışlanır. Sayfada ana tablonun altında açılır bölüm (`#lsPanel`: arama, yalnız açık, yalnız internete açık), Excel "Listede olmayan".
   Kaynak: OsHaritaAsync'in okuduğu MSY / ÇSY satırları (`_vmListe`, 30 dk önbellek).
+
+KAPSAM MENÜSÜ (`#kapF`, kullanıcı: "107'yi göremiyorum, dropdownlar ile daha akıllı filtre"): eski üç kutunun (ERT'de olmayanları gizle / yalnız MSY-ÇSY'de olmayanlar /
+envanterde olmayanları da göster) yerine tek açılır menü, seçenekler sayılarıyla: Envanterdeki sunucular (varsayılan) · MSY / ÇSY'de olmayan, yalnız ERT'de (msyyok) ·
+ERT'de olmayan, MSY / ÇSY'de var (ertyok) · Envanterde olmayan: sunucu adlı (ed-sunucu) / diğer (ed-diger) / hepsi (ed) · Tümü (hepsi). Diğer süzgeçler (durum, domain,
+internete açık, arama, kartlar) seçilen kapsamın üstüne uygulanır. Zafiyet vs Güncelleme ve Yama kontrolde aynı.
