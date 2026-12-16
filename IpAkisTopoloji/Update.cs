@@ -25,9 +25,13 @@ record UpdCveDurum(string Cve, bool Yamali, List<string> KuruluKb, DateTime? Tar
 // AltKb: .NET ÇATI paketi (ör. KB5139776) logda görüldüğünde CVE tablosundaki alt paketler (Get-HotFix'te görünenler, sunucudaki .NET sürümüne göre biri);
 // CatiKb: alt paket doğrudan görüldüğünde (UCMDB / log) aynı sunucuda logda görülen çatı paket. Kullanıcı: "çatı ve altında alt KB olsun" (ekip Get-HotFix ile alt paketi görüyor).
 record UpdSunucu(string Host, List<string> Ipler, string? Segment, string? Domain, string? Vlan, List<string> Uygulamalar, string? Muhafiz, string? IsletenBirim,
-    string? DisAcik, DateTime? SonLog, DateTime? SonGuncelleme, int GuncellemeSayisi, List<string> KuruluKblar, List<UpdCveDurum> Cveler, string Durum, bool ErtteYok, string? Os = null, string? OsKaynak = null, string? IpKaynak = null);
+    string? DisAcik, DateTime? SonLog, DateTime? SonGuncelleme, int GuncellemeSayisi, List<string> KuruluKblar, List<UpdCveDurum> Cveler, string Durum, bool ErtteYok, string? Os = null, string? OsKaynak = null, string? IpKaynak = null, bool EnvanterDisi = false, bool SunucuAdi = false);
 record UpdRapor(DateTime Tarih, int Gun, List<string> Cveler, List<UpdCveOzet> Ozet, List<UpdSunucu> Sunucular, List<UpdKb> Kblar, List<string> Uyarilar,
-    string KbTablo, string Index, string? DisAcikBilgi, Dictionary<string, string>? Adlar = null, bool Canli = false, string? Kaynak = null, DateTime? VeriZamani = null);
+    string KbTablo, string Index, string? DisAcikBilgi, Dictionary<string, string>? Adlar = null, bool Canli = false, string? Kaynak = null, DateTime? VeriZamani = null,
+    List<UpdSunucu>? EnvanterDisi = null, List<UpdLogsuz>? Logsuz = null);
+// LİSTEDE OLMAYAN (EnvanterDisi'nin tersi; kullanıcı: "çsy ve msy de olup listede olmayanları da görmemiz lazım"): MSY / ÇSY'de Windows Server olarak duran ama
+// Windows Update logunda (DF_UPDATE_HOST / kurulum tablosu) hiç görünmeyen makine — Splunk'a log göndermiyor ya da başka adla gönderiyor (IP eşleşmesi de aranır)
+record UpdLogsuz(string Ad, string? Os, string Kaynak, List<string> Ipler, string? Guc, string? DisAcik);
 record UpdCveSecenek(string Cve, string? Onem, string? Etki, string? Tarih, int Kb, int Urun, string? Ad = null, bool KodAdi = false);
 
 sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpClientFactory factory, DisErisimService disErisim, ILogger<UpdateService> log, UcmdbService ucmdb, NessusService nessus)
@@ -67,6 +71,34 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
                 catch (ArgumentException ex) { log.LogWarning("Update:HaricAdDeseni geçersiz: {M}", ex.Message); _haric = null; _haricDesen = d; }
             return _haric;
         }
+    }
+
+    // LİSTEDE OLMAYAN: MSY / ÇSY'de işletim sistemi Update:LogsuzOsDeseni'ne uyan (varsayılan Windows Server; Linux / Windows 10 VDI girmez) ama adı da IP'si de
+    // listede (Windows Update logu gelen makineler) olmayan makineler. Kullanıcı bilgisayarı deseni (HaricAd) burada da dışlanır. Sıra: internete açık, açık (poweredOn), ad.
+    internal List<UpdLogsuz> Logsuzlar(IEnumerable<string> listeAd, IEnumerable<string> listeIp, Dictionary<string, string> dis, out string desen)
+    {
+        desen = U["LogsuzOsDeseni"] is { Length: > 0 } d ? d : @"windows.*server|server.*windows";
+        Regex rx;
+        try { rx = new Regex(desen, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200)); }
+        catch (ArgumentException ex) { log.LogWarning("Update:LogsuzOsDeseni geçersiz: {M}", ex.Message); desen = @"windows.*server|server.*windows"; rx = new Regex(desen, RegexOptions.IgnoreCase); }
+        var ad = listeAd.ToHashSet(StringComparer.OrdinalIgnoreCase); var ip = listeIp.ToHashSet(); var h = HaricAd;
+        return _vmListe.Where(v => v.Os != null && rx.IsMatch(v.Os) && !v.Adlar.Any(a => ad.Contains(a) || h?.IsMatch(a) == true) && !v.Ip.Any(ip.Contains))
+            .Select(v => new UpdLogsuz(v.Gorunen, v.Os, v.Kaynak, v.Ip, v.Guc, v.Ip.Select(i => dis.GetValueOrDefault(i)).FirstOrDefault(x => x != null)))
+            .OrderBy(x => x.DisAcik == null ? 1 : 0).ThenBy(x => x.Guc?.Contains("on", StringComparison.OrdinalIgnoreCase) == true ? 0 : 1).ThenBy(x => x.Ad, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    // ENVANTER DIŞI (kullanıcı: ZT…N / ZT…MP / ZD…N / ZF… / ZIZRYW… gibi yüzlerce kullanıcı bilgisayarı listeye giriyordu; ad deseni yetmedi):
+    // ERT, MSY ve ÇSY'nin hiçbirinde olmayan (IP'si ve OS'u bulunamayan) makine ana listeden ve sayılardan çıkar, rapor.EnvanterDisi'nde ayrı durur.
+    // İçlerinde sunucu ad standardına uyanlar (Update:SunucuAdDeseni, varsayılan ZB1PW… / ZD2PW… / ZD1TW… biçimi) SunucuAdi=true: "sunucu ama envanterde yok".
+    internal static bool EnvanterDisiMi(List<string> ipler, string? os) => ipler.Count == 0 && string.IsNullOrEmpty(os);
+    Regex? _sunAd; string? _sunAdDesen;
+    internal bool SunucuAdiMi(string host)
+    {
+        var d = U["SunucuAdDeseni"] is { Length: > 0 } x ? x : @"^z[a-z]\d[a-z][wl][a-z0-9]{6,12}$";
+        if (d != _sunAdDesen)
+            try { _sunAd = new Regex(d, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200)); _sunAdDesen = d; }
+            catch (ArgumentException ex) { log.LogWarning("Update:SunucuAdDeseni geçersiz: {M}", ex.Message); _sunAd = null; _sunAdDesen = d; }
+        return _sunAd?.IsMatch(KisaAd(host)) == true;
     }
 
     internal static bool VmDe(string? ipKaynak, string? osKaynak) => (ipKaynak is { Length: > 0 } k && k != "ERT") || osKaynak is { Length: > 0 };
@@ -211,12 +243,15 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
     // VMware güç durumu (aynı sorgudan; kullanıcı: "makineler açık mı kontrol edebilir miyiz") — kısa ad / IP → "poweredOn (MSY)"
     Dictionary<string, string> _gucAd = new(StringComparer.OrdinalIgnoreCase), _gucIp = new();
     Dictionary<string, (List<string> Ip, string Kaynak)> _vmIp = new();
+    // MSY / ÇSY'deki her makine (ilk görülen kaynak): listede olmayanlar için (UpdLogsuz)
+    List<(string Gorunen, List<string> Adlar, string? Os, string Kaynak, List<string> Ip, string? Guc)> _vmListe = [];
     async Task<(Dictionary<string, (string Os, string Kaynak)> Ad, Dictionary<string, (string Os, string Kaynak)> Ip, string? Uyari)> OsHaritaAsync(CancellationToken ct)
     {
         if (_os is { } o && DateTime.UtcNow - _osZaman < TimeSpan.FromMinutes(30)) return o;
         var ad = new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase); var ip = new Dictionary<string, (string, string)>(); var uy = new List<string>();
         var gAd = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); var gIp = new Dictionary<string, string>();
         var vIp = new Dictionary<string, (List<string> Ip, string Kaynak)>();
+        var vL = new List<(string Gorunen, List<string> Adlar, string? Os, string Kaynak, List<string> Ip, string? Guc)>(); var vLAd = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string T(string k, string d) => cfg[$"Islev:Tablolar:{k}"] is { } t && Regex.IsMatch(t, @"^[\w\.\[\]\-]+$") ? t : d;
         try
         {
@@ -251,6 +286,14 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
                                 else if (vv.Kaynak == kaynak) foreach (var x in vmIpler) if (!vv.Ip.Contains(x)) vv.Ip.Add(x);
                         var os = osK.Select(S).FirstOrDefault(x => x != null && OsGibi(x));
                         var guc = gucK.Select(S).FirstOrDefault(x => x != null) is { } g0 ? $"{g0} ({kaynak})" : null;
+                        {
+                            var adlar = adK.Select(S).OfType<string>().Select(KisaAd).Where(a => a.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                            if (adlar.Count > 0 && !adlar.Any(vLAd.Contains))
+                            {
+                                foreach (var a in adlar) vLAd.Add(a);
+                                vL.Add(((adK.Select(S).OfType<string>().FirstOrDefault() ?? adlar[0]).Split('.')[0].Trim(), adlar, os, kaynak, vmIpler, guc));
+                            }
+                        }
                         if (os == null && guc == null) continue;
                         foreach (var a in adK.Select(S).OfType<string>().Select(KisaAd).Where(a => a.Length > 0))
                         { if (os != null) ad.TryAdd(a, (os, kaynak)); if (guc != null) gAd.TryAdd(a, guc); }
@@ -262,7 +305,7 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { uy.Add(ex.Message); }
         _os = (ad, ip, uy.Count > 0 ? "İşletim sistemi bilgisi: " + string.Join("; ", uy) : null); _osZaman = DateTime.UtcNow;
-        (_gucAd, _gucIp, _vmIp) = (gAd, gIp, vIp);
+        (_gucAd, _gucIp, _vmIp, _vmListe) = (gAd, gIp, vIp, vL);
         return _os.Value;
     }
     // "Microsoft Windows Server 2016 (64-bit)" / "Windows Server 2016 (Server Core installation)" → "ws2016"; "… 2012 R2" → "ws2012r2"; Windows 10 / 11 → w10 / w11; Linux → linux; tanınmazsa null
@@ -654,6 +697,10 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
         }
         string[] sira = ["KB görülmedi", "kısmen", "bilinmiyor", "yamalı", "bu OS'a uygulanmaz"];
         sunucular = [.. sunucular.OrderBy(s => s.DisAcik == null ? 1 : 0).ThenBy(s => Array.IndexOf(sira, s.Durum)).ThenBy(s => s.Host, StringComparer.OrdinalIgnoreCase)];
+        var envDisi = sunucular.Where(s => EnvanterDisiMi(s.Ipler, s.Os)).Select(s => s with { EnvanterDisi = true, SunucuAdi = SunucuAdiMi(s.Host) })
+            .OrderByDescending(s => s.SunucuAdi).ThenBy(s => s.Host, StringComparer.OrdinalIgnoreCase).ToList();
+        var logsuz = Logsuzlar(hostlar.Keys, sunucular.SelectMany(s => s.Ipler), dis, out var lsDesen);
+        sunucular = [.. sunucular.Where(s => !EnvanterDisiMi(s.Ipler, s.Os))];
 
         var ozet = secili.Select(c =>
         {
@@ -668,10 +715,20 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
         kaynak += hf != null ? $" · UCMDB kurulu yazılım: {hf.Not} (okuma {hf.Zaman:dd.MM HH:mm}) · {ucmdbKb:N0} KB yalnız UCMDB'de görüldü ({ucmdbSunucu:N0} sunucu)" : " · UCMDB: okunmadı";
         kaynak += nv != null ? $" · Nessus: {nv.Kimlikli.Count:N0} IP son {nessus.AcikGun} günde kimlikli tarandı · {nessusTemiz:N0} CVE durumu Nessus'a göre temiz (log / UCMDB'de KB yok)" : " · Nessus: okunmadı";
         kaynak += $" · İşletim sistemi: MSY {sunucular.Count(x => x.OsKaynak == "MSY"):N0}, ÇSY {sunucular.Count(x => x.OsKaynak == "ÇSY"):N0}, bulunamadı {sunucular.Count(x => x.Os == null):N0} sunucu";
-        var rapor = new UpdRapor(DateTime.Now, g, secili, ozet, sunucular, kbs.OrderBy(x => x.Cve).ThenBy(x => x.Urun).ToList(), uyari, KbTablo, idx, disBilgi, ozet.Where(o => !string.IsNullOrEmpty(o.Ad)).ToDictionary(o => o.Cve, o => o.Ad!), canli, kaynak, veriZamani);
+        var rapor = new UpdRapor(DateTime.Now, g, secili, ozet, sunucular, kbs.OrderBy(x => x.Cve).ThenBy(x => x.Urun).ToList(), uyari, KbTablo, idx, disBilgi, ozet.Where(o => !string.IsNullOrEmpty(o.Ad)).ToDictionary(o => o.Cve, o => o.Ad!), canli, kaynak + (envDisi.Count > 0 ? $" · {envDisi.Count:N0} makine ERT / MSY / ÇSY'de olmadığı için ana listeden ayrıldı ({envDisi.Count(x => x.SunucuAdi):N0}'i sunucu adlı)" : "")
+            + $" · MSY / ÇSY'de olup listede olmayan: {logsuz.Count:N0} (OS deseni {lsDesen})",
+            veriZamani, envDisi, logsuz);
         _onbellek[anahtar] = (DateTime.UtcNow, rapor);
         log.LogInformation("Update raporu: {Cve} CVE, {Sunucu} sunucu, {Gun} gün", secili.Count, sunucular.Count, g);
         return rapor;
+    }
+
+    internal static List<object?[]> LogsuzSayfa(List<UpdLogsuz>? l)
+    {
+        var s = new List<object?[]> { new object?[] { "MAKİNE (MSY / ÇSY)", "IP", "İŞLETİM SİSTEMİ", "KAYNAK", "GÜÇ", "İNTERNETE AÇIK", "AÇIKLAMA" } };
+        s.AddRange((l ?? []).Select(x => new object?[] { x.Ad, string.Join(", ", x.Ipler), x.Os, x.Kaynak, x.Guc, x.DisAcik,
+            "Envanterde Windows Server, Windows Update logu (Splunk) hiç gelmiyor — log göndermiyor ya da Splunk'ta başka adla" }));
+        return s;
     }
 
     public static byte[] Excel(UpdRapor r)
@@ -702,6 +759,8 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
         var s5 = new List<object?[]> { new object?[] { "SUNUCU", "IP", "IP KAYNAĞI", "ERT'DE", "DOMAIN", "SEGMENT", "DURUM", "SON LOG" } };
         s5.AddRange(r.Sunucular.Where(x => !VmDe(x.IpKaynak, x.OsKaynak))
             .Select(x => new object?[] { x.Host, string.Join(", ", x.Ipler), x.IpKaynak ?? "bulunamadı", x.ErtteYok ? "yok" : "var", x.Domain, x.Segment, x.Durum, T(x.SonLog) }));
-        return Xlsx.Yaz([("Sunucular", s1), ("CVE özeti", s2), ("CVE → KB", s3), ("MSY-ÇSY'de olmayan", s5), ("Bilgi", s4)]);
+        var s6 = new List<object?[]> { new object?[] { "MAKİNE", "SUNUCU AD STANDARDINA UYUYOR", "SON LOG", "DURUM", "KURULU SEÇİLİ KB" } };
+        s6.AddRange((r.EnvanterDisi ?? []).Select(x => new object?[] { x.Host, x.SunucuAdi ? "evet — sunucu ama envanterde yok" : "hayır (kullanıcı bilgisayarı olabilir)", T(x.SonLog), x.Durum, string.Join(", ", x.KuruluKblar) }));
+        return Xlsx.Yaz([("Sunucular", s1), ("CVE özeti", s2), ("CVE → KB", s3), ("MSY-ÇSY'de olmayan", s5), ("Envanterde olmayan", s6), ("Listede olmayan", LogsuzSayfa(r.Logsuz)), ("Bilgi", s4)]);
     }
 }

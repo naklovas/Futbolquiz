@@ -111,12 +111,21 @@
       <label class="sub"><input type="checkbox" id="disF"> yalnız internete açık</label>
       <label class="sub"><input type="checkbox" id="ertF"> ERT'de olmayanları gizle</label>
       <label class="sub" title="IP'si de işletim sistemi de MSY / ÇSY sanal sunucu envanterinden bulunamayan sunucular (fiziksel ya da envantere girmemiş); Excel'de ayrı sayfa"><input type="checkbox" id="vmF"> yalnız MSY / ÇSY'de olmayanlar <span id="vmSay"></span></label>
+      <label class="sub" title="ERT, MSY ve ÇSY'nin hiçbirinde olmayan makineler (çoğu kullanıcı bilgisayarı) ana listeden ve sayılardan ayrıldı. İşaretlerseniz listenin sonuna eklenir; sunucu ad standardına uyanlar 'sunucu · envanterde yok' diye işaretli. Excel'de ayrı sayfa."><input type="checkbox" id="edF"> envanterde olmayanları da göster <span id="edSay"></span></label>
       <span class="sp"></span><span class="sub" id="say"></span>
     </div>
     <div class="scroll"><table>
       <thead id="thead"></thead>
       <tbody id="body"></tbody>
     </table></div>
+  </section>
+  <section class="panel" id="lsPanel" hidden>
+    <details id="lsDet">
+      <summary><b>MSY / ÇSY'de olup listede olmayan Windows sunucular</b> <span id="lsSay" class="sub"></span></summary>
+      <div class="sub" style="margin:6px 0">Sanal sunucu envanterinde (MSY / ÇSY) işletim sistemi Windows Server görünen, ama ne adı ne IP'si yukarıdaki listede olan makineler: Windows Update logu Splunk'a hiç gelmiyor (log göndermiyor) ya da Splunk'ta başka adla. Güncelleme durumları bilinemez. Kapalı (poweredOff) makineler de listede, güç sütununa bakın. Excel'de "Listede olmayan" sayfası.</div>
+      <div class="tools"><input type="search" id="lsQ" placeholder="ara: makine, IP, OS…" style="min-width:260px"><label class="sub"><input type="checkbox" id="lsAcik"> yalnız açık (poweredOn)</label><label class="sub"><input type="checkbox" id="lsDis"> yalnız internete açık</label><span class="sp"></span><span class="sub" id="lsGoster"></span></div>
+      <div class="scroll"><table><thead><tr><th>Makine</th><th>IP</th><th>İşletim sistemi</th><th>Kaynak</th><th>Güç</th><th>İnternete açık</th></tr></thead><tbody id="lsBody"></tbody></table></div>
+    </details>
   </section>
 </main>
 <script>
@@ -190,11 +199,28 @@ const EKSIK = ["KB görülmedi", "kısmen"];
 const durumR = d => `<span class="r ${d === "yamalı" ? "ok" : d === "kısmen" ? "warn" : d === "bilinmiyor" || d === "bu OS'a uygulanmaz" ? "" : "err"}">${esc(d)}</span>`;
 function suz() {
   const v = st.veri, q = $("#q").value.trim().toLocaleLowerCase("tr"), df = $("#durumF").value, dom = $("#domF").value, k = st.kart;
-  return v.sunucular.filter(s => (!df || (df === "eksik" ? EKSIK.includes(s.durum) : df === "kosullu" ? s.cveler.some(c => c.kosullu) : s.durum === df))
+  const kaynakL = $("#edF").checked ? v.sunucular.concat(v.envanterDisi ?? []) : v.sunucular;
+  return kaynakL.filter(s => (!df || (df === "eksik" ? EKSIK.includes(s.durum) : df === "kosullu" ? s.cveler.some(c => c.kosullu) : s.durum === df))
     && (!dom || (dom === "-" ? !s.domain : s.domain === dom)) && (!$("#disF").checked || s.disAcik) && (!$("#ertF").checked || !s.ertteYok) && (!$("#vmF").checked || !vmDe(s))
     && (!k || (k === "dis" ? s.disAcik && EKSIK.includes(s.durum) : k.startsWith("cve:") ? s.cveler.some(c => c.cve === k.slice(4) && !c.yamali && !c.gecersiz) : k.startsWith("kos:") ? s.cveler.some(c => c.cve === k.slice(4) && c.kosullu) : s.durum === k))
     && (!q || [s.host, ...s.ipler, s.os, s.osKaynak, s.domain, s.segment, s.muhafiz, s.isletenBirim, ...s.uygulamalar, ...s.kuruluKblar].some(x => String(x ?? "").toLocaleLowerCase("tr").includes(q))));
 }
+// MSY / ÇSY'de olup listede olmayan Windows sunucular (UpdateService.Logsuzlar)
+function lsCiz() {
+  const l0 = st.veri?.logsuz; $("#lsPanel").hidden = !l0; if (!l0) return;
+  const q = $("#lsQ").value.trim().toLocaleLowerCase("tr");
+  const l = l0.filter(x => (!$("#lsAcik").checked || /on/i.test(x.guc ?? "")) && (!$("#lsDis").checked || x.disAcik)
+    && (!q || [x.ad, ...x.ipler, x.os, x.kaynak].some(y => String(y ?? "").toLocaleLowerCase("tr").includes(q))));
+  const ac = l0.filter(x => /on/i.test(x.guc ?? "")).length, di = l0.filter(x => x.disAcik).length;
+  $("#lsSay").textContent = `(${l0.length.toLocaleString("tr-TR")} · ${ac.toLocaleString("tr-TR")} açık${di ? ` · ${di.toLocaleString("tr-TR")} internete açık` : ""})`;
+  $("#lsGoster").textContent = `${l.length.toLocaleString("tr-TR")} / ${l0.length.toLocaleString("tr-TR")}`;
+  $("#lsBody").innerHTML = l.slice(0, 3000).map(x => `<tr><td><b>${esc(x.ad)}</b></td><td class="mono">${esc(x.ipler.join(", ")) || '<span class="sub">—</span>'}</td>
+    <td>${esc(String(x.os ?? "").replace(/^Microsoft\s+/i, "").replace(/\s*\((32|64)-bit\)/i, ""))}</td><td><span class="r">${esc(x.kaynak)}</span></td>
+    <td>${x.guc ? `<span class="r ${/on/i.test(x.guc) ? "ok" : ""}">${esc(x.guc)}</span>` : '<span class="sub">—</span>'}</td>
+    <td>${x.disAcik ? `<span class="r err" title="${esc(x.disAcik)}">🌐 evet</span><div class="sub">${esc(x.disAcik)}</div>` : '<span class="sub">—</span>'}</td></tr>`).join("")
+    || `<tr><td colspan="6" class="sub">Gösterilecek makine yok.</td></tr>`;
+}
+["#lsQ", "#lsAcik", "#lsDis"].forEach(s => $(s).addEventListener(s === "#lsQ" ? "input" : "change", lsCiz));
 function ciz() {
   const v = st.veri; if (!v) return;
   const S = v.sunucular, n = d => S.filter(s => s.durum === d).length;
@@ -211,12 +237,16 @@ function ciz() {
       <td><span class="r ok">${fmt(o.yamali)}</span></td><td>${(kn => kn ? `<span class="r warn" data-kart="kos:${esc(o.cve)}" title="Tıkla: koşullu kapsanan sunucular">⚠ ${fmt(kn)}</span>` : '<span class="sub">—</span>')(S.filter(s => s.cveler.some(c => c.cve === o.cve && c.kosullu)).length)}</td><td><span class="r err">${fmt(o.eksik)}</span></td></tr>`).join("") + `</tbody></table>`;
   $("#uyari").innerHTML = v.uyarilar.map(u => `<div class="uyari">⚠ ${esc(u)}</div>`).join("");
   { const n = st.veri?.sunucular?.filter(x => !vmDe(x)).length ?? 0; $("#vmSay").textContent = n ? `(${n.toLocaleString("tr-TR")})` : ""; }
+  { const e = st.veri?.envanterDisi ?? [], sa = e.filter(x => x.sunucuAdi).length;
+    $("#edSay").textContent = e.length ? `(${e.length.toLocaleString("tr-TR")}${sa ? ` · ${sa.toLocaleString("tr-TR")} sunucu adlı` : ""})` : ""; }
+  lsCiz();
   const l = suz();
   $("#say").textContent = `${fmt(l.length)} / ${fmt(S.length)} sunucu`;
   $("#thead").innerHTML = `<tr><th>Sunucu</th><th>IP</th><th>Domain · segment</th><th>İnternete açık</th><th>Uygulama (ERT)</th><th>Varlık muhafızı</th><th>İşletim sistemi</th><th>Durum</th>`
     + v.cveler.map(c => `<th title="${esc(cveAd(c))}"><span class="mono">${esc(c)}</span>${cveAd(c) ? `<div class="sub" style="font-weight:400;max-width:180px;white-space:normal">${esc(cveAd(c))}</div>` : ""}</th>`).join("") + `<th>Son kurulum</th></tr>`;
   $("#body").innerHTML = l.slice(0, 2000).map(s => { const ac = st.acik.has(s.host);
-    return `<tr class="vip ${ac ? "acik" : ""}" data-h="${esc(s.host)}"><td><b>${esc(s.host)}</b>${s.ertteYok ? ` <span class="r" title="Splunk'taki sunucu adı ERT UNIXNAME'de bulunamadı (IP MSY / ÇSY'den gelmiş olabilir)">ERT'de yok</span>` : ""}</td>
+    return `<tr class="vip ${ac ? "acik" : ""}" data-h="${esc(s.host)}"><td><b>${esc(s.host)}</b>${s.envanterDisi ? (s.sunucuAdi ? ` <span class="r warn" title="Sunucu ad standardına uyuyor ama ERT, MSY ve ÇSY'nin hiçbirinde yok — envantere eklenmeli">sunucu · envanterde yok</span>` : ` <span class="r" title="ERT, MSY ve ÇSY'nin hiçbirinde yok; büyük ihtimalle kullanıcı bilgisayarı">envanterde yok</span>`)
+      : s.ertteYok ? ` <span class="r" title="Splunk'taki sunucu adı ERT UNIXNAME'de bulunamadı (IP MSY / ÇSY'den gelmiş olabilir)">ERT'de yok</span>` : ""}</td>
       <td class="mono">${esc(s.ipler.join(", ")) || '<span class="sub">—</span>'}${s.ipler.length && s.ipKaynak ? ` <span class="r" title="IP'nin kaynağı: önce MSY / ÇSY sanal sunucu envanteri, orada yoksa ERT">${esc(s.ipKaynak)}</span>` : ""}</td>
       <td>${esc(s.domain ?? "")}<div class="sub">${esc([s.segment, s.vlan ? "VLAN " + s.vlan : ""].filter(Boolean).join(" · "))}</div></td>
       <td>${s.disAcik ? `<span class="r err" title="${esc(s.disAcik)}">🌐 evet</span><div class="sub">${esc(s.disAcik)}</div>` : '<span class="sub">—</span>'}</td>
@@ -236,7 +266,7 @@ function ciz() {
 $("#getir").addEventListener("click", () => getir(false));
 $("#yenile").addEventListener("click", () => { if (confirm("Anlık veri Splunk'tan şimdi sorgulanır ve birkaç dakika sürebilir. Devam edilsin mi?")) getir(true); });
 $("#excel").addEventListener("click", () => { if (st.cveler.length) location.href = `api/update/excel?cve=${encodeURIComponent(st.cveler.join(","))}&gun=${$("#gun").value}${st.canli ? "&canli=true" : ""}`; });
-["#q", "#durumF", "#domF", "#disF", "#ertF", "#vmF"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", ciz));
+["#q", "#durumF", "#domF", "#disF", "#ertF", "#vmF", "#edF"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", ciz));
 $("#stats").addEventListener("click", e => { const s = e.target.closest(".stat"); if (!s) return; st.kart = st.kart === s.dataset.kart ? "" : s.dataset.kart; ciz(); });
 $("#ozet").addEventListener("click", e => { const t = e.target.closest("[data-kart]"); if (!t) return; st.kart = st.kart === t.dataset.kart ? "" : t.dataset.kart; ciz(); });
 $("#body").addEventListener("click", e => { const tr = e.target.closest("tr.vip"); if (!tr) return; const h = tr.dataset.h; st.acik.has(h) ? st.acik.delete(h) : st.acik.add(h); ciz(); });

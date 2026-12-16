@@ -13,10 +13,10 @@ using Microsoft.Data.SqlClient;
 record YamaKayit(string Ay, string Tur, string Kb, string? Urun, DateTime? Tarih);
 record YamaSunucu(string Host, List<string> Ipler, string? Segment, string? Domain, string? Vlan, List<string> Uygulamalar, string? Muhafiz, string? IsletenBirim,
     string? DisAcik, string? Os, string? OsKaynak, DateTime? SonLog, YamaKayit? Windows, YamaKayit? Net, string Durum, string NetDurum, int? Gecikme, bool ErtteYok,
-    List<YamaKayit> Gecmis, string? Guc = null, YamaKayit? UcmdbWindows = null, string? Kaynak = null, string? IpKaynak = null);
+    List<YamaKayit> Gecmis, string? Guc = null, YamaKayit? UcmdbWindows = null, string? Kaynak = null, string? IpKaynak = null, bool EnvanterDisi = false, bool SunucuAdi = false);
 record YamaAy(string Ay, int Windows, int Net);
 record YamaRapor(DateTime Tarih, string Ay, List<string> Aylar, List<YamaAy> SonAyDagilimi, List<YamaSunucu> Sunucular, List<string> Uyarilar, string? Kaynak,
-    DateTime? VeriZamani, string? DisAcikBilgi, DateTime? VeriBaslangic = null);
+    DateTime? VeriZamani, string? DisAcikBilgi, DateTime? VeriBaslangic = null, List<YamaSunucu>? EnvanterDisi = null, List<UpdLogsuz>? Logsuz = null);
 
 sealed partial class UpdateService
 {
@@ -197,6 +197,11 @@ sealed partial class UpdateService
         string[] sira = ["almadı", "aylık yok", "log yok", "aldı", "Linux"];
         sunucular = [.. sunucular.OrderBy(s => s.DisAcik == null ? 1 : 0).ThenBy(s => Array.IndexOf(sira, s.Durum)).ThenByDescending(s => s.Gecikme ?? 99)
             .ThenBy(s => s.Host, StringComparer.OrdinalIgnoreCase)];
+        // ERT / MSY / ÇSY'nin hiçbirinde olmayanlar ana listeden ve sayılardan ayrılır (UpdateService.EnvanterDisiMi)
+        var envDisi = sunucular.Where(s => EnvanterDisiMi(s.Ipler, s.Os)).Select(s => s with { EnvanterDisi = true, SunucuAdi = SunucuAdiMi(s.Host) })
+            .OrderByDescending(s => s.SunucuAdi).ThenBy(s => s.Host, StringComparer.OrdinalIgnoreCase).ToList();
+        var logsuz = Logsuzlar(hostlar.Keys, sunucular.SelectMany(s => s.Ipler), o2.Dis, out var lsDesen);
+        sunucular = [.. sunucular.Where(s => !EnvanterDisiMi(s.Ipler, s.Os))];
 
         // ay seçenekleri (verideki aylar + varsayılan) ve "son kurulan ay" dağılımı
         var aylar = kayit.Values.SelectMany(x => x.L).Select(x => x.Ay).Append(VarsayilanAy(DateTime.Today)).Append(secAy)
@@ -206,9 +211,11 @@ sealed partial class UpdateService
             + $" · İşletim sistemi: MSY {sunucular.Count(x => x.OsKaynak == "MSY"):N0}, ÇSY {sunucular.Count(x => x.OsKaynak == "ÇSY"):N0}, bulunamadı {sunucular.Count(x => x.Os == null):N0}";
         if (enEski is { } ee2) kaynak += $" · veri {ee2:dd.MM.yyyy}'den beri";
         if (haricSay > 0) kaynak += $" · {haricSay:N0} kullanıcı bilgisayarı listeden çıkarıldı";
+        if (envDisi.Count > 0) kaynak += $" · {envDisi.Count:N0} makine ERT / MSY / ÇSY'de olmadığı için ana listeden ayrıldı ({envDisi.Count(x => x.SunucuAdi):N0}'i sunucu adlı)";
+        kaynak += $" · MSY / ÇSY'de olup listede olmayan: {logsuz.Count:N0} (OS deseni {lsDesen})";
         if (hf != null) kaynak += $" · UCMDB: {hf.Not} (okuma {hf.Zaman:dd.MM HH:mm}) · {ucmdbIle:N0} sunucunun son Windows güncellemesi UCMDB'den";
         if (katalogIle > 0) kaynak += $" · {katalogIle:N0} kurulumun ayı mesajdan değil KB kataloğundan ({KbTablo})";
-        var r = new YamaRapor(DateTime.Now, secAy, aylar, dag, sunucular, uyari, kaynak, son, o2.DisBilgi, enEski);
+        var r = new YamaRapor(DateTime.Now, secAy, aylar, dag, sunucular, uyari, kaynak, son, o2.DisBilgi, enEski, envDisi, logsuz);
         _yamaOnbellek[secAy] = (DateTime.UtcNow, r);
         return r;
     }
@@ -234,7 +241,10 @@ sealed partial class UpdateService
         var s5 = new List<object?[]> { new object?[] { "SUNUCU", "IP", "IP KAYNAĞI", "ERT'DE", "DOMAIN", "SEGMENT", "WINDOWS DURUMU", ".NET DURUMU", "SON LOG" } };
         s5.AddRange(r.Sunucular.Where(x => !VmDe(x.IpKaynak, x.OsKaynak))
             .Select(x => new object?[] { x.Host, string.Join(", ", x.Ipler), x.IpKaynak ?? "bulunamadı", x.ErtteYok ? "yok" : "var", x.Domain, x.Segment, x.Durum, x.NetDurum, T(x.SonLog) }));
-        return Xlsx.Yaz([("Sunucular", s1), ("Aylara göre", s2), ("Güncelleme geçmişi", s3), ("MSY-ÇSY'de olmayan", s5), ("Bilgi", s4)]);
+        var s6 = new List<object?[]> { new object?[] { "MAKİNE", "SUNUCU AD STANDARDINA UYUYOR", "SON LOG", "WINDOWS DURUMU", ".NET DURUMU", "SON WINDOWS GÜNCELLEMESİ" } };
+        s6.AddRange((r.EnvanterDisi ?? []).Select(x => new object?[] { x.Host, x.SunucuAdi ? "evet — sunucu ama envanterde yok" : "hayır (kullanıcı bilgisayarı olabilir)", T(x.SonLog), x.Durum, x.NetDurum,
+            x.Windows is { } w ? $"{w.Ay} · {w.Kb}" : "" }));
+        return Xlsx.Yaz([("Sunucular", s1), ("Aylara göre", s2), ("Güncelleme geçmişi", s3), ("MSY-ÇSY'de olmayan", s5), ("Envanterde olmayan", s6), ("Listede olmayan", LogsuzSayfa(r.Logsuz)), ("Bilgi", s4)]);
     }
 
     // ---- Nessus tanısı (kullanıcı: "bu mantığı yama kontrole koyabilir miyiz" → önce plugin adlarının biçimini görelim) ----

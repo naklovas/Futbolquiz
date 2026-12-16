@@ -1976,3 +1976,13 @@ plugin'leri, adında ay geçmeyen KB'li ilk 40 (başka ad biçimi), missing / su
 verdiyse "almadı", ay yayınından sonra kimlikli tarandı + bulgu yoksa "aldı" — özellikle "log yok" sunucular için üçüncü kaynak.
 
 GERİLEME TESTİ: scratchpad `regres.sh [OS]` — 4 gerçek sunucunun mesajları (COARCKIRAWEB, COARCKIRAWEB2, ZYPRDZKESUBE02, ZB1PWIBWEBSRW13) hem iki sayfada; yeni gelen sunucular buna eklenir. Gerçek mesajlarla: NemesIIS yamalı (KB5139776 alt KB'leri kapsar), Yama Windows + .NET aralık aldı.
+
+## ENVANTER DIŞI ↔ LİSTEDE OLMAYAN (Zafiyet vs Güncelleme + Yama kontrol)
+İki ayrı, birbirinin tersi liste:
+- **Envanterde olmayan** (`rapor.EnvanterDisi`): Windows Update logu gelen ama ERT, MSY ve ÇSY'nin hiçbirinde olmayan (IP'si de OS'u da bulunamayan) makine.
+  Ana listeden ve tüm sayılardan çıkar; `#edF` "envanterde olmayanları da göster" ile listeye eklenir. `Update:SunucuAdDeseni` (varsayılan `^z[a-z]\d[a-z][wl][a-z0-9]{6,12}$`)
+  sunucu adlıları "sunucu · envanterde yok" diye işaretler — yalnız ipucudur, ad standardına uymayan sunucu da aynı listede durur. Excel "Envanterde olmayan".
+- **Listede olmayan** (`rapor.Logsuz`, `UpdateService.Logsuzlar`): MSY / ÇSY'de işletim sistemi `Update:LogsuzOsDeseni`'ne (varsayılan `windows.*server|server.*windows`;
+  Linux / Windows 10 VDI girmez) uyan ama adı da IP'si de listede olmayan makine — Splunk'a Windows Update logu göndermiyor ya da başka adla gönderiyor.
+  Kullanıcı bilgisayarı deseni (HaricAd) dışlanır. Sayfada ana tablonun altında açılır bölüm (`#lsPanel`: arama, yalnız açık, yalnız internete açık), Excel "Listede olmayan".
+  Kaynak: OsHaritaAsync'in okuduğu MSY / ÇSY satırları (`_vmListe`, 30 dk önbellek).
