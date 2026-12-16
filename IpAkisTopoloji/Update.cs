@@ -53,6 +53,9 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
         return new Ortak(env, adIp, dis, disBilgi, osH.Ad, osH.Ip, _gucAd, _gucIp, ipKaynak, ertAd);
     }
 
+    // MSY / ÇSY envanterinde bulunan sunucu: IP'si ya da işletim sistemi oradan geldi (kullanıcı: "MSY / ÇSY'den veri alamadığımız makineleri listeleyelim")
+    internal static bool VmDe(string? ipKaynak, string? osKaynak) => (ipKaynak is { Length: > 0 } k && k != "ERT") || osKaynak is { Length: > 0 };
+
     // Sunucu adı (kısa, küçük harf) → IP'ler. Kullanıcı: "ERT eksik olabilir, ana kaynak olarak almayalım, MSY / ÇSY envanterlerine bakalım"
     // (canlı: ZI1PWISTWBDBD01 ERT'de adıyla bulunamadı). Önce MSY / ÇSY (VMware'den gelen sanal sunucu envanteri, OsHaritaAsync'te okunur);
     // orada yoksa (fiziksel sunucu vb.) ERT UNIXNAME; ERT'de ek IP varsa o da eklenir. IpKaynak: ad → "MSY" | "ÇSY" | "ERT" | "MSY + ERT"…; ErtAd: ERT'de adı geçen sunucular ("ERT'de yok" rozeti için).
@@ -678,6 +681,9 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
             new object?[] { "Sunucu listesi: son 1 günde Splunk'a Windows logu gönderen sunucular + seçili KB'lerden birini kurmuş sunucular. Log göndermeyen sunucular listede görünmez. Yalnız seçili CVE'lerin KB'leri aranır (diğer güncellemeler sayılmaz)." } };
         if (r.DisAcikBilgi != null) s4.Add([r.DisAcikBilgi]);
         s4.AddRange(r.Uyarilar.Select(u => new object?[] { u }));
-        return Xlsx.Yaz([("Sunucular", s1), ("CVE özeti", s2), ("CVE → KB", s3), ("Bilgi", s4)]);
+        var s5 = new List<object?[]> { new object?[] { "SUNUCU", "IP", "IP KAYNAĞI", "ERT'DE", "DOMAIN", "SEGMENT", "DURUM", "SON LOG" } };
+        s5.AddRange(r.Sunucular.Where(x => !VmDe(x.IpKaynak, x.OsKaynak))
+            .Select(x => new object?[] { x.Host, string.Join(", ", x.Ipler), x.IpKaynak ?? "bulunamadı", x.ErtteYok ? "yok" : "var", x.Domain, x.Segment, x.Durum, T(x.SonLog) }));
+        return Xlsx.Yaz([("Sunucular", s1), ("CVE özeti", s2), ("CVE → KB", s3), ("MSY-ÇSY'de olmayan", s5), ("Bilgi", s4)]);
     }
 }

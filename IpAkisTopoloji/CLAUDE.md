@@ -1959,6 +1959,10 @@ Primary_IP_Address) satırlarından ad → IP'leri de toplar (`_vmIp`, OS / gü�
 eklenir (internete açıklık kaçmasın). `Ortak.IpKaynak` (ad → "MSY" | "ÇSY" | "ERT" | "MSY + ERT"), `Ortak.ErtAd`; `UpdSunucu.IpKaynak`, `YamaSunucu.IpKaynak` → IP hücresinde rozet;
 "ERT'de yok" artık ad ERT'de yoksa (IP MSY / ÇSY'den gelebilir). Zafiyet vs Güncelleme (RaporAsync) ve Yama kontrol (OrtakAsync) aynı haritayı kullanır. VMware'e bağlanılmaz;
 tablolar doku'daki hazır MSY / ÇSY envanterleri. Test DB'de: ERT'siz MSY sunucusu IP'siyle geldi, MSY ile ERT IP'si farklı olan iki IP'yle "MSY + ERT".
+MSY / ÇSY'DE OLMAYANLAR (kullanıcı: "MSY ÇSY envanterlerinden veri alamadığımız makineleri listeleyelim"): `UpdateService.VmDe(ipKaynak, osKaynak)` = IP'si MSY / ÇSY'den
+geldi ya da OS'u oradan; değilse "MSY / ÇSY'de yok". Zafiyet vs Güncelleme ve Yama kontrolde "yalnız MSY / ÇSY'de olmayanlar (N)" süzgeci (`#vmF`, arayüzde aynı kural `vmDe`),
+Excel'lerde "MSY-ÇSY'de olmayan" sayfası (sunucu, IP, IP kaynağı (ERT / bulunamadı), ERT'de, domain, segment, durum, son log). Liste yalnız bu sayfalardaki (Splunk'a Windows logu
+gönderen) sunucular.
 
 YAMA KONTROL · NESSUS TANISI (15.12.2026; kullanıcı: "bu mantığı yama kontrole koyabilir miyiz" → önce plugin ad biçimini görmek için tanı, KAYNAK OLARAK HENÜZ EKLENMEDİ):
 GET `/api/yama/nessustani?ay=&ip=&indir=` (`UpdateService.YamaNessusTaniAsync`, Yama.cs; düz metin, yalnız okur): `PluginOzetiAsync` (sumid — yalnız BULGUSU olan plugin'ler =

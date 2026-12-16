@@ -228,7 +228,10 @@ sealed partial class UpdateService
             new object?[] { "Windows Update kurulum olaylarının mesajındaki 'yyyy-MM Cumulative Update / Security Monthly Quality Rollup for …' metninden ay okunur. Seçilen ayın ya da daha yeni bir ayın aylık güncellemesi kuruluysa 'aldı'. Önizleme (Preview) ve bant dışı (OOB) güncellemeler sayılmaz." },
             new object?[] { "'aylık yok': sunucunun Windows Update kurulum olayları geliyor (ör. Defender imza güncellemeleri) ama tabloda (son 13 ay) hiç aylık güncelleme kaydı yok — asıl incelenmesi gerekenler." },
             new object?[] { "'log yok': sunucu Splunk'a Windows logu gönderiyor ama hiç Windows Update kurulum olayı yok — büyük ihtimalle yalnız Security logu toplanıyor (System / WindowsUpdateClient logu gelmiyor); yama durumu bilinmiyor." } };
-        return Xlsx.Yaz([("Sunucular", s1), ("Aylara göre", s2), ("Güncelleme geçmişi", s3), ("Bilgi", s4)]);
+        var s5 = new List<object?[]> { new object?[] { "SUNUCU", "IP", "IP KAYNAĞI", "ERT'DE", "DOMAIN", "SEGMENT", "WINDOWS DURUMU", ".NET DURUMU", "SON LOG" } };
+        s5.AddRange(r.Sunucular.Where(x => !VmDe(x.IpKaynak, x.OsKaynak))
+            .Select(x => new object?[] { x.Host, string.Join(", ", x.Ipler), x.IpKaynak ?? "bulunamadı", x.ErtteYok ? "yok" : "var", x.Domain, x.Segment, x.Durum, x.NetDurum, T(x.SonLog) }));
+        return Xlsx.Yaz([("Sunucular", s1), ("Aylara göre", s2), ("Güncelleme geçmişi", s3), ("MSY-ÇSY'de olmayan", s5), ("Bilgi", s4)]);
     }
 
     // ---- Nessus tanısı (kullanıcı: "bu mantığı yama kontrole koyabilir miyiz" → önce plugin adlarının biçimini görelim) ----
