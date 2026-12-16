@@ -157,8 +157,10 @@ sealed partial class UpdateService
         var o2 = await OrtakAsync(uyari, ct);
         var env = o2.Env;
         var sunucular = new List<YamaSunucu>();
+        var haricRx = HaricAd; int haricSay = 0;
         foreach (var (k, (ad, sonLog)) in hostlar)
         {
+            if (haricRx?.IsMatch(k) == true) { haricSay++; continue; }   // kullanıcı bilgisayarı (Update:HaricAdDeseni)
             var ipler = o2.AdIp.GetValueOrDefault(k) ?? [];
             var apps = ipler.SelectMany(env.AppsOnIp).ToList();
             var seg = ipler.Select(env.FindSegment).FirstOrDefault(s => s != null);
@@ -203,6 +205,7 @@ sealed partial class UpdateService
         string kaynak = $"Saatlik tablo: {KurulumTablo} + {HostTablo}" + (son is { } t2 ? $" · son yükleme {t2:dd.MM.yyyy HH:mm}" : " · tablo boş")
             + $" · İşletim sistemi: MSY {sunucular.Count(x => x.OsKaynak == "MSY"):N0}, ÇSY {sunucular.Count(x => x.OsKaynak == "ÇSY"):N0}, bulunamadı {sunucular.Count(x => x.Os == null):N0}";
         if (enEski is { } ee2) kaynak += $" · veri {ee2:dd.MM.yyyy}'den beri";
+        if (haricSay > 0) kaynak += $" · {haricSay:N0} kullanıcı bilgisayarı listeden çıkarıldı";
         if (hf != null) kaynak += $" · UCMDB: {hf.Not} (okuma {hf.Zaman:dd.MM HH:mm}) · {ucmdbIle:N0} sunucunun son Windows güncellemesi UCMDB'den";
         if (katalogIle > 0) kaynak += $" · {katalogIle:N0} kurulumun ayı mesajdan değil KB kataloğundan ({KbTablo})";
         var r = new YamaRapor(DateTime.Now, secAy, aylar, dag, sunucular, uyari, kaynak, son, o2.DisBilgi, enEski);

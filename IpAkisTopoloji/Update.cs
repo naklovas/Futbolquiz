@@ -54,6 +54,21 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
     }
 
     // MSY / ÇSY envanterinde bulunan sunucu: IP'si ya da işletim sistemi oradan geldi (kullanıcı: "MSY / ÇSY'den veri alamadığımız makineleri listeleyelim")
+    // Kullanıcı bilgisayarları listeye girmez (kullanıcı: "user makineleri geliyor, ZT ya da ZF ile başlayıp N01 ile bitenler, 10 haneli"); Update:HaricAdDeseni ile değişir
+    // (boş verilirse hiçbiri dışlanmaz). Kısa ada (domain'siz) uygulanır, büyük / küçük harf fark etmez.
+    Regex? _haric; string? _haricDesen;
+    internal Regex? HaricAd
+    {
+        get
+        {
+            var d = U.GetSection("HaricAdDeseni").Exists() ? U["HaricAdDeseni"] ?? "" : @"^(zt|zf)[a-z0-9]{5}n01$";
+            if (d != _haricDesen)
+                try { _haric = d.Length == 0 ? null : new Regex(d, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200)); _haricDesen = d; }
+                catch (ArgumentException ex) { log.LogWarning("Update:HaricAdDeseni geçersiz: {M}", ex.Message); _haric = null; _haricDesen = d; }
+            return _haric;
+        }
+    }
+
     internal static bool VmDe(string? ipKaynak, string? osKaynak) => (ipKaynak is { Length: > 0 } k && k != "ERT") || osKaynak is { Length: > 0 };
 
     // Sunucu adı (kısa, küçük harf) → IP'ler. Kullanıcı: "ERT eksik olabilir, ana kaynak olarak almayalım, MSY / ÇSY envanterlerine bakalım"
@@ -564,8 +579,10 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
         var (adIp, ipKaynak, ertAd) = AdIpHarita(env);
 
         var sunucular = new List<UpdSunucu>();
+        var haricRx = HaricAd; int haricSay = 0;
         foreach (var (k, (ad, sonLog)) in hostlar)
         {
+            if (haricRx?.IsMatch(k) == true) { haricSay++; continue; }   // kullanıcı bilgisayarı
             var ipler = adIp.GetValueOrDefault(k) ?? [];
             var apps = ipler.SelectMany(env.AppsOnIp).ToList();
             var seg = ipler.Select(env.FindSegment).FirstOrDefault(s => s != null);
@@ -647,6 +664,7 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
                 cveKapsayan.GetValueOrDefault(c)?.Keys.OrderBy(x => x).ToList() ?? [], l.Select(x => x.Skor).Where(x => !string.IsNullOrEmpty(x)).Max());
         }).ToList();
         // OS eşleşme özeti (kullanıcı: "ÇSY'den hiç kayıt gelmiyor, boşlar var")
+        if (haricSay > 0) kaynak += $" · {haricSay:N0} kullanıcı bilgisayarı listeden çıkarıldı (ad deseni {_haricDesen})";
         kaynak += hf != null ? $" · UCMDB kurulu yazılım: {hf.Not} (okuma {hf.Zaman:dd.MM HH:mm}) · {ucmdbKb:N0} KB yalnız UCMDB'de görüldü ({ucmdbSunucu:N0} sunucu)" : " · UCMDB: okunmadı";
         kaynak += nv != null ? $" · Nessus: {nv.Kimlikli.Count:N0} IP son {nessus.AcikGun} günde kimlikli tarandı · {nessusTemiz:N0} CVE durumu Nessus'a göre temiz (log / UCMDB'de KB yok)" : " · Nessus: okunmadı";
         kaynak += $" · İşletim sistemi: MSY {sunucular.Count(x => x.OsKaynak == "MSY"):N0}, ÇSY {sunucular.Count(x => x.OsKaynak == "ÇSY"):N0}, bulunamadı {sunucular.Count(x => x.Os == null):N0} sunucu";

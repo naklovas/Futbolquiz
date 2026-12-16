@@ -1963,6 +1963,10 @@ MSY / ÇSY'DE OLMAYANLAR (kullanıcı: "MSY ÇSY envanterlerinden veri alamadı�
 geldi ya da OS'u oradan; değilse "MSY / ÇSY'de yok". Zafiyet vs Güncelleme ve Yama kontrolde "yalnız MSY / ÇSY'de olmayanlar (N)" süzgeci (`#vmF`, arayüzde aynı kural `vmDe`),
 Excel'lerde "MSY-ÇSY'de olmayan" sayfası (sunucu, IP, IP kaynağı (ERT / bulunamadı), ERT'de, domain, segment, durum, son log). Liste yalnız bu sayfalardaki (Splunk'a Windows logu
 gönderen) sunucular.
+KULLANICI BİLGİSAYARLARI ÇIKARILIR (kullanıcı: "user makineleri geliyor, ZT ya da ZF ile başlayıp N01 ile bitenler, 10 haneli"): `UpdateService.HaricAd` =
+`Update:HaricAdDeseni` (varsayılan `^(zt|zf)[a-z0-9]{5}n01$`, harf duyarsız, kısa ada; ayar var ve boşsa hiçbiri dışlanmaz; geçersiz regex log + dışlama yok). Zafiyet vs Güncelleme
+(RaporAsync) ve Yama kontrol (YamaAsync) sunucu döngüsünde atlanır, kaynak metninde "N kullanıcı bilgisayarı listeden çıkarıldı". Test: ZT12345N01.domain ve zf9876AN01 çıktı,
+ZT123456N01 (11 hane) ve …N02 kaldı.
 
 YAMA KONTROL · NESSUS TANISI (15.12.2026; kullanıcı: "bu mantığı yama kontrole koyabilir miyiz" → önce plugin ad biçimini görmek için tanı, KAYNAK OLARAK HENÜZ EKLENMEDİ):
 GET `/api/yama/nessustani?ay=&ip=&indir=` (`UpdateService.YamaNessusTaniAsync`, Yama.cs; düz metin, yalnız okur): `PluginOzetiAsync` (sumid — yalnız BULGUSU olan plugin'ler =
