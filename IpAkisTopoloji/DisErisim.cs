@@ -37,6 +37,13 @@ record DeServis(string Ip, int Port, DateTime? Ilk, DateTime? Son, DateTime? FwI
     public string? FwCihaz { get; set; }      // izinli oturumların görüldüğü firewall(lar), " | " ile (gece servisi FW_CIHAZ; null = eski kayıt / yalnız CB)
     public string? Erisim { get; set; }       // internet | vpn (S2S VPN) | ozelhat (karşı kurum özel hattı) | vpngw (VPN ağ geçidi: IKE / IPsec) | null (yalnız CB)
     public string? ErisimNot { get; set; }
+    // MSY / ÇSY sanal sunucu envanteri (UpdateService.VmIpAsync; kullanıcı: "dış erişim sayfasına MSY ÇSY koy, ekrana, Excel'e, filtre olarak"):
+    // IP doğrudan bulunursa o makine; VIP ise (IP'nin kendisi envanterde yoksa) havuz üyelerinin makineleri, VmVip = true
+    public string? VmKaynak { get; set; }     // MSY | ÇSY | MSY + ÇSY (yalnız VIP üyelerinde) | null = ikisinde de yok
+    public string? VmAd { get; set; }
+    public string? VmOs { get; set; }
+    public string? VmGuc { get; set; }
+    public bool VmVip { get; set; }
 }
 // Havuz üyesi / VIP satırı (sağ panel): Ip:Port, F5'teki ad, ERT sunucu adı, ERT uygulaması, segment · VLAN, havuz
 record DeVipUye(string Ip, string? Port, string? Hostname, string? Sunucu, string? Uygulama, string? Segment, string? Vlan, string? Havuz);
@@ -51,14 +58,21 @@ record DeGun(DateTime Tarih, string Ip, int Port, long Izin, int IzinDisIp, long
     public string? DomainSinif { get; set; }
     public string? DmzKaynak { get; set; }
     public string? Dislama { get; set; }
+    // MSY / ÇSY sanal sunucu envanteri (UpdateService.VmIpAsync; kullanıcı: "dış erişim sayfasına MSY ÇSY koy, ekrana, Excel'e, filtre olarak"):
+    // IP doğrudan bulunursa o makine; VIP ise (IP'nin kendisi envanterde yoksa) havuz üyelerinin makineleri, VmVip = true
+    public string? VmKaynak { get; set; }     // MSY | ÇSY | MSY + ÇSY (yalnız VIP üyelerinde) | null = ikisinde de yok
+    public string? VmAd { get; set; }
+    public string? VmOs { get; set; }
+    public string? VmGuc { get; set; }
+    public bool VmVip { get; set; }
 }
 record DeKaynak(string Ip, int Port, string DisIp, DateTime? Ilk, DateTime? Son, long Toplam, int Gun, DateTime? SonTarih) { public string? Zon { get; set; } }
 record DeDetay(DateTime Tarih, string DisIp, string Kaynak, long Oturum, DateTime? Ilk, DateTime? Son) { public string? Zon { get; set; } }
-record DeListe(DateTime? SonGun, DateTime? IlkGun, List<DateTime> Gunler, int YeniGun, string? EnvHata, string? DmzBilgi, string? DmzHata, List<DeCalisma> Calismalar, List<DeServis> Servisler, List<DeGun> Engel);
+record DeListe(DateTime? SonGun, DateTime? IlkGun, List<DateTime> Gunler, int YeniGun, string? EnvHata, string? DmzBilgi, string? DmzHata, List<DeCalisma> Calismalar, List<DeServis> Servisler, List<DeGun> Engel, string? VmHata = null);
 record DeCalisma(int Id, DateTime Baslangic, DateTime? Bitis, DateTime AralikBas, DateTime AralikBit, string Durum, int? Servis, int? Yeni, int? Detay, int? Kesik,
     string? Mesaj, string? Makine);
 
-sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envanter, NessusService nessus, IslevService islev, ILogger<DisErisimService> log)
+sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envanter, NessusService nessus, IslevService islev, ILogger<DisErisimService> log, IServiceProvider sp)
 {
     // Nessus DMZ asset'i (Zafiyet sayfasıyla aynı: Zafiyet:DmzAsset, isteğe bağlı Zafiyet:DmzRepolar) — 1 saat bellekte
     (DateTime Zaman, NessusService.NessusAssetIp? A, string? Hata)? _dmz;
@@ -230,6 +244,16 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
             if (env != null) Zengin(env, x.Ip, x.Port, a => x.Uygulama = a, s => x.ErtSunucu = s, (sg2, k, _) => { x.Segment = sg2; x.Kurum = k; }, (v, _, _, _) => x.Vip = v, _ => { });
             (x.DomainSinif, x.DmzKaynak) = Sinifla(x.Ip, env?.FindSegment(x.Ip)?.EpgName, x.Kurum);
         }
+        // MSY / ÇSY: UpdateService DisErisimService'e bağımlı (internete açıklık), bu yüzden kurucuya değil çağrı anında alınır
+        string? vmHata = null;
+        try
+        {
+            var vm = await sp.GetRequiredService<UpdateService>().VmIpAsync(ct);
+            foreach (var x in servis)
+                (x.VmKaynak, x.VmAd, x.VmOs, x.VmGuc, x.VmVip) = VmBul(vm, x.Ip, (x.VipTur ?? "").StartsWith("vip") ? x.VipUyeDetay?.Select(u => u.Ip) : null);
+            foreach (var x in engel) (x.VmKaynak, x.VmAd, x.VmOs, x.VmGuc, x.VmVip) = VmBul(vm, x.Ip, null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { vmHata = ex.Message; log.LogWarning(ex, "Dış erişim: MSY / ÇSY okunamadı"); }
         var disl = await DislamalarSessizAsync(ct);
         foreach (var x in servis) x.Dislama = DislamaNedeni(disl, x.Ip, x.Segment);
         foreach (var x in engel) x.Dislama = DislamaNedeni(disl, x.Ip, x.Segment);
@@ -250,7 +274,7 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
         string? dmzBilgi = dmzA == null ? null : $"{dmzA.Asset.Ad} · {dmzA.Araliklar.Count:N0} aralık";
         int yeniGun = D.GetValue("YeniGun", 7);
         return new DeListe(sonGun, ilkGun.FirstOrDefault(), gunler, yeniGun, envHata, dmzBilgi, dmzHata, calismalar,
-            servis.OrderByDescending(x => x.Son).ThenByDescending(x => x.SonOturum).ToList(), engel);
+            servis.OrderByDescending(x => x.Son).ThenByDescending(x => x.SonOturum).ToList(), engel, vmHata);
     }
 
     // Kullanıcı: "risk değerlendirmesi domain bazlı olmalı: host / acc geçen domainler DMZ'dir (Nessus başka repolarda takip ediliyor olabilir);
@@ -389,6 +413,16 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
         };
     }
 
+    static (string? Kaynak, string? Ad, string? Os, string? Guc, bool Vip) VmBul(Dictionary<string, (string Ad, string Kaynak, string? Os, string? Guc)> vm, string ip, IEnumerable<string>? uyeIp)
+    {
+        if (vm.TryGetValue(ip, out var v)) return (v.Kaynak, v.Ad, v.Os, v.Guc, false);
+        var l = (uyeIp ?? []).Distinct().Where(vm.ContainsKey).Select(i => vm[i]).ToList();
+        if (l.Count == 0) return (null, null, null, null, false);
+        return (string.Join(" + ", l.Select(x => x.Kaynak).Distinct().OrderBy(x => x == "MSY" ? 0 : 1)), string.Join(", ", l.Select(x => x.Ad).Distinct()),
+            string.Join(" | ", l.Select(x => x.Os).OfType<string>().Distinct()) is { Length: > 0 } o ? o : null, null, true);
+    }
+    static string? VmMetin(string? k, bool vip) => k == null ? "yok" : vip ? k + " (VIP üyesi)" : k;
+
     // Excel: servisler, yalnız engellenen (son gün), son günün dış kaynakları, çalışmalar
     public async Task<byte[]> ExcelAsync(CancellationToken ct)
     {
@@ -396,15 +430,15 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
         var (servis, engel, cal, sonGun, yeniGun) = (l.Servisler, l.Engel, l.Calismalar, l.SonGun, l.YeniGun);
         static object? T(DateTime? d) => d?.ToString("dd.MM.yyyy HH:mm:ss");
         static string DmzMetin(bool? d) => d switch { true => "DMZ'de", false => "DMZ DIŞI", _ => "bilinmiyor" };
-        var s1 = new List<object?[]> { new object?[] { "IP", "PORT", "NESSUS DMZ", "DMZ NOTU", "ERT UYGULAMA", "ERT SUNUCU", "SEGMENT", "DOMAIN", "DMZ SINIFI", "DMZ DAYANAĞI", "EPG", "VLAN", "VIP", "VIP ÜYELERİ", "ETİKETLER",
+        var s1 = new List<object?[]> { new object?[] { "IP", "PORT", "NESSUS DMZ", "DMZ NOTU", "ERT UYGULAMA", "ERT SUNUCU", "MSY / ÇSY", "VM ADI", "VM İŞLETİM SİSTEMİ", "VM GÜÇ", "SEGMENT", "DOMAIN", "DMZ SINIFI", "DMZ DAYANAĞI", "EPG", "VLAN", "VIP", "VIP ÜYELERİ", "ETİKETLER",
             "İLK GÖRÜLME", "SON GÖRÜLME", "YENİ", "SON GÜN OTURUM", "SON GÜN DIŞ IP", "SON GÜN ENGELLENEN", "TOPLAM OTURUM", "GÖRÜLDÜĞÜ GÜN", "KAYNAK", "DOĞRULAMA", "ERİŞİM TÜRÜ", "KARŞI KURUM ZONU", "FIREWALL (CİHAZ)",
             "FIREWALL İLK", "FIREWALL SON", "CARBON BLACK İLK", "CARBON BLACK SON", "PUBLIC HEDEF (NAT ÖNCESİ)", "FIREWALL KURALI", "APP-ID", "EXE (CARBON BLACK)", "SUNUCU (CARBON BLACK)", "EXE YORUMU (AI)" } };
-        s1.AddRange(servis.Select(x => new object?[] { x.Ip, x.Port, DmzMetin(x.Dmz), x.DmzNot, x.Uygulama, x.ErtSunucu, x.Segment, x.Kurum, x.DomainSinif, x.DmzKaynak, x.Epg, x.Vlan, x.Vip, x.VipUyeler == null ? null : string.Join(" | ", x.VipUyeler),
+        s1.AddRange(servis.Select(x => new object?[] { x.Ip, x.Port, DmzMetin(x.Dmz), x.DmzNot, x.Uygulama, x.ErtSunucu, VmMetin(x.VmKaynak, x.VmVip), x.VmAd, x.VmOs, x.VmGuc, x.Segment, x.Kurum, x.DomainSinif, x.DmzKaynak, x.Epg, x.Vlan, x.Vip, x.VipUyeler == null ? null : string.Join(" | ", x.VipUyeler),
             x.Etiketler == null ? null : string.Join(", ", x.Etiketler), T(x.Ilk), T(x.Son),
             x.Ilk != null && sonGun != null && x.Ilk.Value.Date > sonGun.Value.Date.AddDays(-yeniGun) ? "evet" : "", x.SonOturum, x.SonDisIp, x.SonEngel, x.Toplam, x.Gun, x.Kaynak, YalnizCb(x) ? "doğrulanmamış (yalnız Carbon Black)" : "firewall kanıtlı", ErisimMetin(x), x.KkZon, x.FwCihaz,
             T(x.FwIlk), T(x.FwSon), T(x.CbIlk), T(x.CbSon), x.DisHedef, x.Kural, x.FwUygulama, x.Exe, x.Sunucu, ExeAiMetin(x.Exe) }));
-        var s2 = new List<object?[]> { new object?[] { "TARİH", "IP", "PORT", "NESSUS DMZ", "ERT UYGULAMA", "ERT SUNUCU", "SEGMENT", "DOMAIN", "VIP", "ENGELLENEN OTURUM", "ENGELLENEN DIŞ IP" } };
-        s2.AddRange(engel.Select(x => new object?[] { x.Tarih.ToString("dd.MM.yyyy"), x.Ip, x.Port, DmzMetin(x.Dmz), x.Uygulama, x.ErtSunucu, x.Segment, x.Kurum, x.Vip, x.Engel, x.EngelDisIp }));
+        var s2 = new List<object?[]> { new object?[] { "TARİH", "IP", "PORT", "NESSUS DMZ", "ERT UYGULAMA", "ERT SUNUCU", "MSY / ÇSY", "VM ADI", "VM İŞLETİM SİSTEMİ", "VM GÜÇ", "SEGMENT", "DOMAIN", "VIP", "ENGELLENEN OTURUM", "ENGELLENEN DIŞ IP" } };
+        s2.AddRange(engel.Select(x => new object?[] { x.Tarih.ToString("dd.MM.yyyy"), x.Ip, x.Port, DmzMetin(x.Dmz), x.Uygulama, x.ErtSunucu, VmMetin(x.VmKaynak, x.VmVip), x.VmAd, x.VmOs, x.VmGuc, x.Segment, x.Kurum, x.Vip, x.Engel, x.EngelDisIp }));
         var s3 = new List<object?[]> { new object?[] { "TARİH", "IP", "PORT", "DIŞ IP", "KAYNAK", "OTURUM", "İLK", "SON" } };
         if (sonGun != null)
             s3.AddRange((await OkuAsync($"""

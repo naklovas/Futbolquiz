@@ -73,6 +73,15 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
         }
     }
 
+    // İnternetten erişilen servisler sayfası (DisErisimService): IP → MSY / ÇSY makinesi (aynı okuma, 30 dk önbellek)
+    internal async Task<Dictionary<string, (string Ad, string Kaynak, string? Os, string? Guc)>> VmIpAsync(CancellationToken ct)
+    {
+        await OsHaritaAsync(ct);
+        var d = new Dictionary<string, (string Ad, string Kaynak, string? Os, string? Guc)>();
+        foreach (var v in _vmListe) foreach (var ip in v.Ip) d.TryAdd(ip, (v.Gorunen, v.Kaynak, v.Os, v.Guc));
+        return d;
+    }
+
     // LİSTEDE OLMAYAN: MSY / ÇSY'de işletim sistemi Update:LogsuzOsDeseni'ne uyan (varsayılan Windows Server; Linux / Windows 10 VDI girmez) ama adı da IP'si de
     // listede (Windows Update logu gelen makineler) olmayan makineler. Kullanıcı bilgisayarı deseni (HaricAd) burada da dışlanır. Sıra: internete açık, açık (poweredOn), ad.
     internal List<UpdLogsuz> Logsuzlar(IEnumerable<string> listeAd, IEnumerable<string> listeIp, Dictionary<string, string> dis, out string desen)

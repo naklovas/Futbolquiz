@@ -1991,3 +1991,11 @@ KAPSAM MENÜSÜ (`#kapF`, kullanıcı: "107'yi göremiyorum, dropdownlar ile dah
 envanterde olmayanları da göster) yerine tek açılır menü, seçenekler sayılarıyla: Envanterdeki sunucular (varsayılan) · MSY / ÇSY'de olmayan, yalnız ERT'de (msyyok) ·
 ERT'de olmayan, MSY / ÇSY'de var (ertyok) · Envanterde olmayan: sunucu adlı (ed-sunucu) / diğer (ed-diger) / hepsi (ed) · Tümü (hepsi). Diğer süzgeçler (durum, domain,
 internete açık, arama, kartlar) seçilen kapsamın üstüne uygulanır. Zafiyet vs Güncelleme ve Yama kontrolde aynı.
+
+## İNTERNETTEN ERİŞİLEN SERVİSLER · MSY / ÇSY (kullanıcı: "dış erişim sayfasına MSY ÇSY koy, ekrana, Excel'e, filtre olarak")
+Her servis IP'si MSY / ÇSY sanal sunucu envanterinde aranır (`UpdateService.VmIpAsync`: Update sayfasıyla aynı okuma, `_vmListe`, 30 dk önbellek).
+IP doğrudan bulunmazsa ve satır VIP ise havuz üyelerinin (VipUyeDetay) makineleri yazılır, `VmVip = true` ("MSY · VIP üyesi").
+UpdateService kurucuda DisErisimService'e bağımlı olduğu için DisErisimService onu kurucudan değil `IServiceProvider` ile çağrı anında alır (döngüsel DI olmasın).
+Alanlar (DeServis + DeGun): VmKaynak (MSY | ÇSY | "MSY + ÇSY" yalnız VIP üyelerinde | null = ikisinde de yok), VmAd, VmOs, VmGuc. Okuma hatası `DeListe.VmHata` → üst bilgi satırında.
+Ekran: "MSY / ÇSY" sütunu (sıralanır; kapalı makinede güç kırmızı, MSY Os'taki "CPU:… Mem:…" eki atılır), `#vmSuz` süzgeci (MSY'de / ÇSY'de / ikisinden birinde /
+ikisinde de yok), arama VM adı / OS'ta da arar; "Yalnız engellenen" sekmesinde de aynı. Excel: iki sayfada MSY / ÇSY, VM ADI, VM İŞLETİM SİSTEMİ, VM GÜÇ.
