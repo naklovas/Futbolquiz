@@ -122,7 +122,7 @@
       <summary><b>MSY / ÇSY'de olup listede olmayan Windows sunucular</b> <span id="lsSay" class="sub"></span></summary>
       <div class="sub" style="margin:6px 0">Sanal sunucu envanterinde (MSY / ÇSY) işletim sistemi Windows Server görünen, ama ne adı ne IP'si yukarıdaki listede olan makineler: Windows Update logu Splunk'a hiç gelmiyor (log göndermiyor) ya da Splunk'ta başka adla. Güncelleme durumları bilinemez. Kapalı (poweredOff) makineler de listede, güç sütununa bakın. Excel'de "Listede olmayan" sayfası.</div>
       <div class="tools"><input type="search" id="lsQ" placeholder="ara: makine, IP, OS…" style="min-width:260px"><label class="sub"><input type="checkbox" id="lsAcik"> yalnız açık (poweredOn)</label><label class="sub"><input type="checkbox" id="lsDis"> yalnız internete açık</label><span class="sp"></span><span class="sub" id="lsGoster"></span></div>
-      <div class="scroll"><table><thead><tr><th>Makine</th><th>IP</th><th>İşletim sistemi</th><th>Kaynak</th><th>Güç</th><th>İnternete açık</th></tr></thead><tbody id="lsBody"></tbody></table></div>
+      <div class="scroll"><table><thead><tr><th title="Windows hostname'i (MSY DnsName / ÇSY DNS_Name); DNS adı yoksa VM adı">Hostname</th><th>IP</th><th>İşletim sistemi</th><th>Kaynak</th><th>Güç</th><th>İnternete açık</th></tr></thead><tbody id="lsBody"></tbody></table></div>
     </details>
   </section>
 </main>
@@ -210,12 +210,12 @@ function lsCiz() {
   const l0 = st.veri?.logsuz; $("#lsPanel").hidden = !l0; if (!l0) return;
   const q = $("#lsQ").value.trim().toLocaleLowerCase("tr");
   const l = l0.filter(x => (!$("#lsAcik").checked || /on/i.test(x.guc ?? "")) && (!$("#lsDis").checked || x.disAcik)
-    && (!q || [x.ad, ...x.ipler, x.os, x.kaynak].some(y => String(y ?? "").toLocaleLowerCase("tr").includes(q))));
+    && (!q || [x.ad, x.vm, ...x.ipler, x.os, x.kaynak].some(y => String(y ?? "").toLocaleLowerCase("tr").includes(q))));
   const ac = l0.filter(x => /on/i.test(x.guc ?? "")).length, di = l0.filter(x => x.disAcik).length;
   $("#lsSay").textContent = `(${l0.length.toLocaleString("tr-TR")} · ${ac.toLocaleString("tr-TR")} açık${di ? ` · ${di.toLocaleString("tr-TR")} internete açık` : ""})`;
   $("#lsGoster").textContent = `${l.length.toLocaleString("tr-TR")} / ${l0.length.toLocaleString("tr-TR")}`;
-  $("#lsBody").innerHTML = l.slice(0, 3000).map(x => `<tr><td><b>${esc(x.ad)}</b></td><td class="mono">${esc(x.ipler.join(", ")) || '<span class="sub">—</span>'}</td>
-    <td>${esc(String(x.os ?? "").replace(/^Microsoft\s+/i, "").replace(/\s*\((32|64)-bit\)/i, ""))}</td><td><span class="r">${esc(x.kaynak)}</span></td>
+  $("#lsBody").innerHTML = l.slice(0, 3000).map(x => `<tr><td><b>${esc(x.ad)}</b>${x.vm ? `<div class="sub" title="vCenter'daki VM adı hostname'den farklı">VM adı: ${esc(x.vm)}</div>` : ""}</td><td class="mono">${esc(x.ipler.join(", ")) || '<span class="sub">—</span>'}</td>
+    <td title="${esc(x.os ?? "")}">${esc(String(x.os ?? "").replace(/\s*CPU:.*$/i, "").replace(/^Microsoft\s+/i, "").replace(/\s*\((32|64)-bit\)/i, ""))}</td><td><span class="r">${esc(x.kaynak)}</span></td>
     <td>${x.guc ? `<span class="r ${/on/i.test(x.guc) ? "ok" : ""}">${esc(x.guc)}</span>` : '<span class="sub">—</span>'}</td>
     <td>${x.disAcik ? `<span class="r err" title="${esc(x.disAcik)}">🌐 evet</span><div class="sub">${esc(x.disAcik)}</div>` : '<span class="sub">—</span>'}</td></tr>`).join("")
     || `<tr><td colspan="6" class="sub">Gösterilecek makine yok.</td></tr>`;

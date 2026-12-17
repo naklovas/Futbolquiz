@@ -31,7 +31,8 @@ record UpdRapor(DateTime Tarih, int Gun, List<string> Cveler, List<UpdCveOzet> O
     List<UpdSunucu>? EnvanterDisi = null, List<UpdLogsuz>? Logsuz = null);
 // LİSTEDE OLMAYAN (EnvanterDisi'nin tersi; kullanıcı: "çsy ve msy de olup listede olmayanları da görmemiz lazım"): MSY / ÇSY'de Windows Server olarak duran ama
 // Windows Update logunda (DF_UPDATE_HOST / kurulum tablosu) hiç görünmeyen makine — Splunk'a log göndermiyor ya da başka adla gönderiyor (IP eşleşmesi de aranır)
-record UpdLogsuz(string Ad, string? Os, string Kaynak, List<string> Ipler, string? Guc, string? DisAcik);
+// Ad = Windows hostname (DnsName / DNS_Name kısa adı; yoksa VM adı), Vm = vCenter'daki VM adı (hostname'den farklıysa)
+record UpdLogsuz(string Ad, string? Os, string Kaynak, List<string> Ipler, string? Guc, string? DisAcik, string? Vm = null);
 record UpdCveSecenek(string Cve, string? Onem, string? Etki, string? Tarih, int Kb, int Urun, string? Ad = null, bool KodAdi = false);
 
 sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter, IHttpClientFactory factory, DisErisimService disErisim, ILogger<UpdateService> log, UcmdbService ucmdb, NessusService nessus)
@@ -78,7 +79,7 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
     {
         await OsHaritaAsync(ct);
         var d = new Dictionary<string, (string Ad, string Kaynak, string? Os, string? Guc)>();
-        foreach (var v in _vmListe) foreach (var ip in v.Ip) d.TryAdd(ip, (v.Gorunen, v.Kaynak, v.Os, v.Guc));
+        foreach (var v in _vmListe) foreach (var ip in v.Ip) d.TryAdd(ip, (AyniAd(v.Host, v.Vm) ? v.Host : $"{v.Host} (VM adı: {v.Vm})", v.Kaynak, v.Os, v.Guc));
         return d;
     }
 
@@ -92,7 +93,7 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
         catch (ArgumentException ex) { log.LogWarning("Update:LogsuzOsDeseni geçersiz: {M}", ex.Message); desen = @"windows.*server|server.*windows"; rx = new Regex(desen, RegexOptions.IgnoreCase); }
         var ad = listeAd.ToHashSet(StringComparer.OrdinalIgnoreCase); var ip = listeIp.ToHashSet(); var h = HaricAd;
         return _vmListe.Where(v => v.Os != null && rx.IsMatch(v.Os) && !v.Adlar.Any(a => ad.Contains(a) || h?.IsMatch(a) == true) && !v.Ip.Any(ip.Contains))
-            .Select(v => new UpdLogsuz(v.Gorunen, v.Os, v.Kaynak, v.Ip, v.Guc, v.Ip.Select(i => dis.GetValueOrDefault(i)).FirstOrDefault(x => x != null)))
+            .Select(v => new UpdLogsuz(v.Host, v.Os, v.Kaynak, v.Ip, v.Guc, v.Ip.Select(i => dis.GetValueOrDefault(i)).FirstOrDefault(x => x != null), AyniAd(v.Host, v.Vm) ? null : v.Vm))
             .OrderBy(x => x.DisAcik == null ? 1 : 0).ThenBy(x => x.Guc?.Contains("on", StringComparison.OrdinalIgnoreCase) == true ? 0 : 1).ThenBy(x => x.Ad, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
@@ -253,14 +254,14 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
     Dictionary<string, string> _gucAd = new(StringComparer.OrdinalIgnoreCase), _gucIp = new();
     Dictionary<string, (List<string> Ip, string Kaynak)> _vmIp = new();
     // MSY / ÇSY'deki her makine (ilk görülen kaynak): listede olmayanlar için (UpdLogsuz)
-    List<(string Gorunen, List<string> Adlar, string? Os, string Kaynak, List<string> Ip, string? Guc)> _vmListe = [];
+    List<(string Host, string Vm, List<string> Adlar, string? Os, string Kaynak, List<string> Ip, string? Guc)> _vmListe = [];
     async Task<(Dictionary<string, (string Os, string Kaynak)> Ad, Dictionary<string, (string Os, string Kaynak)> Ip, string? Uyari)> OsHaritaAsync(CancellationToken ct)
     {
         if (_os is { } o && DateTime.UtcNow - _osZaman < TimeSpan.FromMinutes(30)) return o;
         var ad = new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase); var ip = new Dictionary<string, (string, string)>(); var uy = new List<string>();
         var gAd = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); var gIp = new Dictionary<string, string>();
         var vIp = new Dictionary<string, (List<string> Ip, string Kaynak)>();
-        var vL = new List<(string Gorunen, List<string> Adlar, string? Os, string Kaynak, List<string> Ip, string? Guc)>(); var vLAd = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var vL = new List<(string Host, string Vm, List<string> Adlar, string? Os, string Kaynak, List<string> Ip, string? Guc)>(); var vLAd = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string T(string k, string d) => cfg[$"Islev:Tablolar:{k}"] is { } t && Regex.IsMatch(t, @"^[\w\.\[\]\-]+$") ? t : d;
         try
         {
@@ -296,11 +297,17 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
                         var os = osK.Select(S).FirstOrDefault(x => x != null && OsGibi(x));
                         var guc = gucK.Select(S).FirstOrDefault(x => x != null) is { } g0 ? $"{g0} ({kaynak})" : null;
                         {
-                            var adlar = adK.Select(S).OfType<string>().Select(KisaAd).Where(a => a.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                            // ekip uyarısı: "hostname yerine VM name geliyor" — gösterilen ad Windows hostname'i (DnsName / DNS_Name kısa adı), VM adı ayrı tutulur.
+                            // DNS alanında IP yazıyorsa ad sayılmaz ("10.1.2.3" → "10" olmasın).
+                            string? vmHam = S(adK[0]), dnsHam = adK.Length > 1 ? S(adK[1]) : null;
+                            if (dnsHam != null && LookupQuery.TryParseIpv4(dnsHam, out _)) dnsHam = null;
+                            var adlar = new[] { vmHam, dnsHam }.OfType<string>().Where(x => !LookupQuery.TryParseIpv4(x, out _)).Select(KisaAd).Where(a => a.Length > 0)
+                                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                             if (adlar.Count > 0 && !adlar.Any(vLAd.Contains))
                             {
                                 foreach (var a in adlar) vLAd.Add(a);
-                                vL.Add(((adK.Select(S).OfType<string>().FirstOrDefault() ?? adlar[0]).Split('.')[0].Trim(), adlar, os, kaynak, vmIpler, guc));
+                                var host = (dnsHam ?? vmHam ?? adlar[0]).Split('.')[0].Trim();
+                                vL.Add((host, vmHam ?? host, adlar, os, kaynak, vmIpler, guc));
                             }
                         }
                         if (os == null && guc == null) continue;
@@ -732,10 +739,11 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
         return rapor;
     }
 
+    static bool AyniAd(string host, string vm) => string.Equals(host, vm.Split('.')[0].Trim(), StringComparison.OrdinalIgnoreCase);
     internal static List<object?[]> LogsuzSayfa(List<UpdLogsuz>? l)
     {
-        var s = new List<object?[]> { new object?[] { "MAKİNE (MSY / ÇSY)", "IP", "İŞLETİM SİSTEMİ", "KAYNAK", "GÜÇ", "İNTERNETE AÇIK", "AÇIKLAMA" } };
-        s.AddRange((l ?? []).Select(x => new object?[] { x.Ad, string.Join(", ", x.Ipler), x.Os, x.Kaynak, x.Guc, x.DisAcik,
+        var s = new List<object?[]> { new object?[] { "HOSTNAME (DNS ADI)", "VM ADI (FARKLIYSA)", "IP", "İŞLETİM SİSTEMİ", "KAYNAK", "GÜÇ", "İNTERNETE AÇIK", "AÇIKLAMA" } };
+        s.AddRange((l ?? []).Select(x => new object?[] { x.Ad, x.Vm, string.Join(", ", x.Ipler), x.Os, x.Kaynak, x.Guc, x.DisAcik,
             "Envanterde Windows Server, Windows Update logu (Splunk) hiç gelmiyor — log göndermiyor ya da Splunk'ta başka adla" }));
         return s;
     }

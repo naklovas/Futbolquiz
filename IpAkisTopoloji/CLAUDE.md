@@ -1999,3 +1999,8 @@ UpdateService kurucuda DisErisimService'e bağımlı olduğu için DisErisimServ
 Alanlar (DeServis + DeGun): VmKaynak (MSY | ÇSY | "MSY + ÇSY" yalnız VIP üyelerinde | null = ikisinde de yok), VmAd, VmOs, VmGuc. Okuma hatası `DeListe.VmHata` → üst bilgi satırında.
 Ekran: "MSY / ÇSY" sütunu (sıralanır; kapalı makinede güç kırmızı, MSY Os'taki "CPU:… Mem:…" eki atılır), `#vmSuz` süzgeci (MSY'de / ÇSY'de / ikisinden birinde /
 ikisinde de yok), arama VM adı / OS'ta da arar; "Yalnız engellenen" sekmesinde de aynı. Excel: iki sayfada MSY / ÇSY, VM ADI, VM İŞLETİM SİSTEMİ, VM GÜÇ.
+
+HOSTNAME, VM ADI DEĞİL (ekip uyarısı: "listede olmayan raporunda hostname yerine VM name geliyor"): MSY / ÇSY satırında gösterilen ad Windows hostname'i =
+DnsName / DNS_Name'in kısa adı (yoksa VM adı). VM adı (vCenter'daki ad, "ZB1PW… - Web eski" gibi) hostname'den farklıysa ayrıca tutulur: `UpdLogsuz.Vm`, sayfada
+"VM adı: …" alt satırı, Excel "VM ADI (FARKLIYSA)" sütunu; Dış erişim sayfasında "HOST (VM adı: …)". DNS alanında IP yazıyorsa ad sayılmaz. Eşleştirme (listede mi)
+eskisi gibi iki adla da yapılır. `_vmListe` = (Host, Vm, Adlar, Os, Kaynak, Ip, Guc).
