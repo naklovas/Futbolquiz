@@ -2038,3 +2038,7 @@ ortak `KokAdlariAsync` — HotfixOkuAsync da bunu kullanır). Satır Linux mu: y
 php-pecl… girmez), sürüm `LinuxSurum` (epoch / release / mimari atılır: "1:1.24.0-1.el9.x86_64" → 1.24.0, Java "1.8.0.392.b08" → 8u392, "17.0.9.0.9" → 17.0.9); değilse Windows
 ad kuralı (Tani, A_VERSION). Kaynak "UCMDB" (aynı sürüm başka kaynakta → "Splunk + UCMDB"). `Surum:Ucmdb`=true; `Surum:Urunler` öğelerinde `LinuxKelime` / `LinuxDesen`.
 Canlıda Oracle denenmedi; LinuxSurum / LinuxMi derlenmiş DLL'den, paket kuralları örnek adlarla denendi.
+TANI (kullanıcı: "PHP 0 geldi hep"): GET `/api/surumkontrol/tani?urun=` düz metin (`SurumService.TaniAsync`; sayfada ürün seçiliyken `#nDurum`'da "X tanısı ↗"): (1) Splunk InstalledApps'te
+adında ürün kelimesi geçen ilk 60 ad (sunucu sayısı, sürümler) ve her biri için "ALINDI → sürüm" / "ad kuralına uymuyor" / "hariç kuralı"; (2) Nessus plugin özetinde adında kelime
+geçenler (tespit değil / zafiyet / ad kuralına uymuyor / ALINIR) + alınacak ilk 3 plugin'in 2 kaydı (okunan sürüm ya da "SÜRÜM OKUNAMADI", çıktının ilk 400 karakteri); (3) UCMDB'de
+adında kelime geçen ilk 60 ad (sunucu, örnek sürüm / yol, Linux mu, karar). Yalnız okur.

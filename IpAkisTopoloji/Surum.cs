@@ -345,6 +345,99 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
         return sonuc;
     }
 
+    // TANI (kullanıcı: "PHP 0 geldi hep"): seçilen ürün için üç kaynakta adında ürünün kelimesi geçen her şey ve neden alındığı / alınmadığı — düz metin, yalnız okur
+    public async Task<string> TaniAsync(string urun, CancellationToken ct)
+    {
+        var sb = new System.Text.StringBuilder();
+        void S(string x = "") => sb.AppendLine(x);
+        var kr = Kurallar().Where(k => k.Urun == urun).ToList();
+        if (kr.Count == 0) return $"Ürün bulunamadı: {urun}. Ürünler: {string.Join(", ", Kurallar().Select(k => k.Urun))}";
+        var r = kr[0];
+        var kel = r.Kelime.Concat(r.LinuxKelime).Select(k => Regex.Replace(k, @"[^\w.+ \-]", "")).Where(k => k.Length >= 2).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        S($"SÜRÜM KONTROL TANISI · {urun} · {DateTime.Now:dd.MM.yyyy HH:mm}");
+        S($"Kurallar: ad {r.Desen}{(r.Haric != null ? $" · hariç {r.Haric}" : "")}{(r.SurumAd != null ? $" · sürüm addan {r.SurumAd}" : "")}");
+        S($"          Nessus plugin adı {r.NessusDesen?.ToString() ?? "(yok)"} · Linux paket {r.LinuxDesen?.ToString() ?? "(yok)"} · aranan kelimeler: {string.Join(", ", kel)}");
+        string Neden(string ad, string? surum, string? yol)
+        {
+            if (LinuxMi(surum, yol)) return r.LinuxDesen == null ? "Linux paketi, ürünün Linux kuralı yok" : r.LinuxDesen.IsMatch(ad) ? (r.Haric?.IsMatch(ad) == true ? "hariç kuralı" : $"ALINDI (Linux) → {LinuxSurum(urun, surum)}") : "Linux paket adı kurala uymuyor";
+            if (r.Desen?.IsMatch(ad) != true) return "ad kuralına uymuyor";
+            if (r.Haric?.IsMatch(ad) == true) return "hariç kuralı";
+            return $"ALINDI → {Tani([r], ad, surum)?.Surum}";
+        }
+
+        // 1) Splunk kurulu programlar
+        S(); S("===== 1) SPLUNK KURULU PROGRAMLAR (Windows) =====");
+        try
+        {
+            string idx = C["Index"] is { } i0 && Regex.IsMatch(i0, @"^[\w\-\*]+$") ? i0 : "windows";
+            string st = C["Sourcetype"] is { } s0 && Regex.IsMatch(s0, @"^[\w:\-\.]+$") ? s0 : "Script:InstalledApps";
+            int saat = Math.Clamp(C.GetValue("Saat", 48), 1, 24 * 14);
+            var simdi = DateTimeOffset.Now;
+            var rs = await SplunkService.ExportAsync($"""
+                search index={idx} sourcetype="{st}" ({string.Join(" OR ", kel.Select(k => $"DisplayName=\"*{k}*\""))})
+                | stats dc(host) as sunucu values(DisplayVersion) as surum by DisplayName | sort - sunucu | head 60
+                """, new LookupQuery("0.0.0.0", simdi.AddHours(-saat), simdi), cfg, factory.CreateClient("splunk"), ct, "Sürüm tanı", TimeSpan.FromSeconds(Math.Clamp(C.GetValue("SureSaniye", 600), 30, 3600)));
+            foreach (var m in rs.Messages.Where(m => m.StartsWith("WARN") || m.StartsWith("ERROR"))) S("  " + m);
+            if (rs.Rows.Count == 0) S($"  Son {saat} saatte adında {string.Join(" / ", kel)} geçen kurulu program YOK (zip ile kurulan yazılım programlar listesine girmez).");
+            foreach (var x in rs.Rows)
+            {
+                var ad = x.GetValueOrDefault("DisplayName") ?? ""; var sv = x.GetValueOrDefault("surum");
+                S($"  {ad,-60} {x.GetValueOrDefault("sunucu"),6} sunucu · sürüm {Kisalt(sv, 60)} → {Neden(ad.Trim(), Ilk(sv), null)}");
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { S("  Splunk sorgusu hata verdi: " + ex.Message); }
+
+        // 2) Nessus plugin özeti
+        S(); S("===== 2) NESSUS PLUGIN'LERİ (adında kelime geçen, bulgusu olan) =====");
+        if (!NessusAcik) S("  Nessus tanımlı değil ya da kapalı (Surum:Nessus).");
+        else
+            try
+            {
+                var oz = await nessus.PluginOzetiAsync(ct);
+                var l = oz.Where(p => kel.Any(k => p.Ad.Contains(k, StringComparison.OrdinalIgnoreCase))).OrderByDescending(p => p.Host).Take(80).ToList();
+                S($"  Plugin özetinde {oz.Count:N0} plugin; adında kelime geçen {l.Count}.");
+                foreach (var p in l)
+                {
+                    string neden = !NessusTespit.IsMatch(p.Ad) ? "tespit plugin'i değil (Detection / Installed yok)" : NessusZafiyet.IsMatch(p.Ad) ? "zafiyet plugin'i" :
+                        r.NessusDesen?.IsMatch(p.Ad) != true ? "ad kuralına uymuyor" : "ALINIR";
+                    S($"  {p.Id,7}  {p.Host,6} sunucu  {p.Ad}  → {neden}");
+                }
+                var sec = l.Where(p => NessusTespit.IsMatch(p.Ad) && !NessusZafiyet.IsMatch(p.Ad) && r.NessusDesen?.IsMatch(p.Ad) == true && int.TryParse(p.Id, out _)).Take(3).ToList();
+                foreach (var p in sec)
+                {
+                    var (kay, _) = await nessus.PluginKayitlariAsync([int.Parse(p.Id)], null, null, Math.Clamp(C.GetValue("NessusGun", 30), 1, 365), 1, null, ct);
+                    S($"  -- {p.Id} ilk kayıtlar (son {C.GetValue("NessusGun", 30)} gün): {kay.Count} kayıt");
+                    foreach (var k in kay.Take(2))
+                    {
+                        var ks = NessusService.KurulumOku(k.Metin);
+                        S($"     {k.Ip} {k.Dns} · okunan: {(ks.Count == 0 ? "SÜRÜM OKUNAMADI" : string.Join(" | ", ks.Select(x => $"{x.Surum} {x.Yol}")))}");
+                        S("     çıktı: " + Kisalt(Regex.Replace(k.Metin, @"\s+", " "), 400));
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { S("  Nessus hata verdi: " + ex.Message); }
+
+        // 3) UCMDB
+        S(); S("===== 3) UCMDB KURULU YAZILIM (adında kelime geçen) =====");
+        if (!UcmdbAcik) S("  UCMDB tanımlı değil ya da kapalı (Surum:Ucmdb).");
+        else
+            try
+            {
+                var (l, not) = await ucmdb.YazilimAsync(kel, ct);
+                S("  " + not);
+                foreach (var g in l.GroupBy(x => x.Ad.Trim(), StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Select(x => x.Host).Distinct().Count()).Take(60))
+                {
+                    var o = g.First();
+                    S($"  {g.Key,-50} {g.Select(x => x.Host).Distinct().Count(),6} sunucu · örnek sürüm {o.Surum} · yol {o.Yol} → {Neden(g.Key, o.Surum, o.Yol)}");
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { S("  UCMDB hata verdi: " + ex.Message); }
+        S(); S("Not: yalnız okur. Kurallar Surum:Urunler ile değiştirilebilir.");
+        return sb.ToString();
+    }
+    static string Kisalt(string? s, int n) => s == null ? "" : s.Length <= n ? s : s[..n] + "…";
+    static string? Ilk(string? s) => s?.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim();
+
     public static byte[] Excel(SrmRapor r)
     {
         static string T(DateTime? d) => d?.ToString("dd.MM.yyyy HH:mm") ?? "";

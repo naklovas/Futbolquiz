@@ -149,7 +149,8 @@ function nessusDurum() {
   const v = st.veri, u = $("#urunF").value;
   $("#nDurum").innerHTML = !v || !v.nessusAcik ? "" : st.nYukleniyor ? `<span class="spinner"></span> Nessus + UCMDB: <b>${esc(st.nYukleniyor)}</b> kurulumları getiriliyor (UCMDB tablosu büyük, bir dakika sürebilir)…`
     : !u ? `Nessus + UCMDB: ürün seçince o ürün için sorgulanır (Linux sunucular, zip ile kurulan PHP / nginx ve Splunk'a log göndermeyen sunucular buradan gelir)`
-    : (v.nessusUrunler ?? []).includes(u) ? `Nessus + UCMDB: <b>${esc(u)}</b> kurulumları eklendi` : "";
+    : (v.nessusUrunler ?? []).includes(u) ? `Nessus + UCMDB: <b>${esc(u)}</b> kurulumları eklendi` : ""
+  if (u && !st.nYukleniyor) $("#nDurum").insertAdjacentHTML("beforeend", ` · <a href="api/surumkontrol/tani?urun=${encodeURIComponent(u)}" target="_blank" rel="noopener" title="Bu ürün için Splunk, Nessus ve UCMDB'de adında ürün geçen her şey ve neden alındığı / alınmadığı">${esc(u)} tanısı ↗</a>`);
 }
 function yukle(j) {
     st.veri = j;

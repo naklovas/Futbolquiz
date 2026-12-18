@@ -1449,6 +1449,7 @@ app.MapGet("/api/surumkontrol", async (bool? yenile, string? urun, SurumService 
     try { return Results.Ok(await s.RaporAsync(yenile == true, ct, urun)); }
     catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException or HttpRequestException) { return Results.BadRequest(new { error = ex.Message }); }
 });
+app.MapGet("/api/surumkontrol/tani", async (string urun, SurumService s, CancellationToken ct) => Results.Text(await s.TaniAsync(urun, ct), "text/plain; charset=utf-8"));
 app.MapGet("/api/surumkontrol/excel", async (HttpContext ctx, IConfiguration cfg, SurumService s, CancellationToken ct) =>
 {
     if (!Yetki.Var(cfg, ctx, Yetki.Disari)) return Yetki.Red(ctx, "Dışa aktarma");
