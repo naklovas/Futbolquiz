@@ -52,7 +52,7 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
             @"Targeting|Module", @"(?<s>\d+\.\d+\.\d+)", @"^(Microsoft )?ASP\.NET Core\b", "aspnetcore-runtime", @"^aspnetcore-runtime-\d"),
         (".NET Framework", ".NET Framework", @"^Microsoft \.NET Framework \d[\d.]*( \(\w+\))?$", null, @"Framework (?<s>\d[\d.]*)", @"^Microsoft \.NET Framework\b", null, null),
         ("Node.js", "Node.js", @"^Node\.js\b", null, null, @"^Node\.js\b", "nodejs", @"^nodejs$"),
-        ("PHP", "PHP", @"^PHP\b", @"phpMyAdmin|Manager|Tools|^php-pecl|^php-pear", null, @"^PHP\b", "php", @"^php(\d+)?(-cli|-fpm|-common)?$"),
+        ("PHP", "PHP", @"^PHP\b", @"phpMyAdmin|Manager|Tools|^php-pecl|^php-pear", null, @"^PHP (\d|<|Version|Unsupported|Installed|Detection)", "php", @"^php(\d+)?(-cli|-fpm|-common)?$"),
         ("nginx", "nginx", @"^nginx\b", null, null, @"^nginx\b", "nginx", @"^nginx$"),
         ("Apache Tomcat", "Tomcat", @"^Apache Tomcat\b", null, null, @"^Apache Tomcat\b", "tomcat", @"^tomcat\d*$"),
         ("Apache HTTP Server", "Apache HTTP", @"^Apache HTTP Server\b", null, null, @"^Apache HTTP Server\b", "httpd", @"^httpd$"),
@@ -356,7 +356,7 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
                 .GroupBy(x => x.Surum).Select(g => new SrmSurumSay(g.Key, g.Count())).OrderByDescending(x => SurumSira(x.Surum)).ToList());
         }).ToList();
         string kaynak = sv.Kaynak
-            + (ek.N != null ? $" · Nessus tespit plugin'leri (son {C.GetValue("NessusGun", 30)} gün): {n:N0} kurulum" : " · Nessus kapalı / tanımlı değil")
+            + (ek.N != null ? $" · Nessus tespit plugin'leri (son {C.GetValue("NessusGun", nessus.AcikGun)} gün): {n:N0} kurulum" : " · Nessus kapalı / tanımlı değil")
             + (ek.U != null ? $" · UCMDB kurulu yazılım: {m:N0} kurulum" : " · UCMDB kapalı / tanımlı değil")
             + (ek.Cb != null ? $" · Carbon Black (son {C.GetValue("CbSaat", 24)} saat çalışan): {c:N0} süreç yolu" : CbAcik ? " · Carbon Black okunamadı" : " · Carbon Black kapalı")
             + (ek.UNot != null ? " · " + ek.UNot : "")
@@ -434,22 +434,26 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
         try
         {
             var ozet = await nessus.PluginOzetiAsync(ct);
-            var sec = new Dictionary<int, string>();   // plugin id → ürün
+            // plugin id → (ürün, tespit plugin'i mi). Kullanıcı: "sayı çok az, zafiyette yaptığımız çalışmada baya gelmişti" — ürünün ZAFİYET plugin'leri de
+            // ("PHP 7.4.x < 7.4.33 Multiple Vulnerabilities", "Oracle Java SE … CPU", "nginx 1.x < …") kurulu sürüm kanıtıdır (çıktıda "Installed version : …");
+            // yalnız sürümü okunabilen satırları alınır. Ad kuralı ürünün kendisiyle başlamalı (phpMyAdmin / PHPMailer / PHP-Fusion girmez).
+            var sec = new Dictionary<int, (string Urun, bool Tespit)>();
             foreach (var (id, ad, _) in ozet)
             {
-                if (!int.TryParse(id, out int n) || !NessusTespit.IsMatch(ad) || NessusZafiyet.IsMatch(ad)) continue;
-                if (kural.FirstOrDefault(k => k.NessusDesen?.IsMatch(ad) == true) is { } k) sec.TryAdd(n, k.Urun);
+                if (!int.TryParse(id, out int n)) continue;
+                if (kural.FirstOrDefault(k => k.NessusDesen?.IsMatch(ad) == true) is { } k) sec.TryAdd(n, (k.Urun, NessusTespit.IsMatch(ad) && !NessusZafiyet.IsMatch(ad)));
             }
-            if (sec.Count == 0) { uyari.Add($"Nessus ({urunler}): kurala uyan tespit plugin'i bulunamadı (plugin özeti)."); return sonuc; }
-            var (l, kesik) = await nessus.PluginKayitlariAsync(sec.Keys.ToList(), null, null, Math.Clamp(C.GetValue("NessusGun", 30), 1, 365),
+            if (sec.Count == 0) { uyari.Add($"Nessus ({urunler}): kurala uyan plugin bulunamadı (plugin özeti)."); return sonuc; }
+            var (l, kesik) = await nessus.PluginKayitlariAsync(sec.Keys.ToList(), null, null, Math.Clamp(C.GetValue("NessusGun", nessus.AcikGun), 1, 365),
                 Math.Clamp(C.GetValue("NessusMaxSayfa", 60), 1, 500), null, ct);
             if (kesik) uyari.Add($"Nessus ({urunler}): sayfa sınırına takıldı (Surum:NessusMaxSayfa), bazı kurulumlar eksik olabilir.");
             foreach (var x in l)
             {
-                if (!int.TryParse(x.PluginId, out int n) || !sec.TryGetValue(n, out var urun)) continue;
+                if (!int.TryParse(x.PluginId, out int n) || !sec.TryGetValue(n, out var pl)) continue;
+                var urun = pl.Urun;
                 DateTime? son = x.Son > 0 ? DateTimeOffset.FromUnixTimeSeconds(x.Son).LocalDateTime : null;
                 var ks = NessusService.KurulumOku(x.Metin);
-                if (ks.Count == 0) { sonuc.Add((x.Ip, x.Dns, x.Netbios, new SrmKurulum(urun, "?", x.PluginAd, null, "Nessus", son, null))); continue; }
+                if (ks.Count == 0) { if (pl.Tespit) sonuc.Add((x.Ip, x.Dns, x.Netbios, new SrmKurulum(urun, "?", x.PluginAd, null, "Nessus", son, null))); continue; }
                 foreach (var k in ks)
                     sonuc.Add((x.Ip, x.Dns, x.Netbios, new SrmKurulum(urun, urun.StartsWith("Java") ? JavaSurum(k.Surum.Trim()) : k.Surum.Trim(), x.PluginAd, k.Yol, "Nessus", son, null)));
             }
@@ -511,15 +515,15 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
                 S($"  Plugin özetinde {oz.Count:N0} plugin; adında kelime geçen {l.Count}.");
                 foreach (var p in l)
                 {
-                    string neden = !NessusTespit.IsMatch(p.Ad) ? "tespit plugin'i değil (Detection / Installed yok)" : NessusZafiyet.IsMatch(p.Ad) ? "zafiyet plugin'i" :
-                        r.NessusDesen?.IsMatch(p.Ad) != true ? "ad kuralına uymuyor" : "ALINIR";
+                    string neden = r.NessusDesen?.IsMatch(p.Ad) != true ? "ad kuralına uymuyor (ürünün kendisi değil)"
+                        : NessusTespit.IsMatch(p.Ad) && !NessusZafiyet.IsMatch(p.Ad) ? "ALINIR (tespit plugin'i)" : "ALINIR (zafiyet plugin'i — yalnız 'Installed version' okunabilen satırlar)";
                     S($"  {p.Id,7}  {p.Host,6} sunucu  {p.Ad}  → {neden}");
                 }
-                var sec = l.Where(p => NessusTespit.IsMatch(p.Ad) && !NessusZafiyet.IsMatch(p.Ad) && r.NessusDesen?.IsMatch(p.Ad) == true && int.TryParse(p.Id, out _)).Take(3).ToList();
+                var sec = l.Where(p => r.NessusDesen?.IsMatch(p.Ad) == true && int.TryParse(p.Id, out _)).Take(3).ToList();
                 foreach (var p in sec)
                 {
-                    var (kay, _) = await nessus.PluginKayitlariAsync([int.Parse(p.Id)], null, null, Math.Clamp(C.GetValue("NessusGun", 30), 1, 365), 1, null, ct);
-                    S($"  -- {p.Id} ilk kayıtlar (son {C.GetValue("NessusGun", 30)} gün): {kay.Count} kayıt");
+                    var (kay, _) = await nessus.PluginKayitlariAsync([int.Parse(p.Id)], null, null, Math.Clamp(C.GetValue("NessusGun", nessus.AcikGun), 1, 365), 1, null, ct);
+                    S($"  -- {p.Id} ilk kayıtlar (son {C.GetValue("NessusGun", nessus.AcikGun)} gün): {kay.Count} kayıt");
                     foreach (var k in kay.Take(2))
                     {
                         var ks = NessusService.KurulumOku(k.Metin);

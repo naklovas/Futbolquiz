@@ -2058,3 +2058,8 @@ arka plan işi (`IsAsync`, `Surum:IsDakika`=30 sınır) Splunk + Nessus (tüm ü
 tek sorgu) PARALEL, sonra `BirlestirAsync(sv, EkVeri)`; sonuç `OnbellekDakika`=60 (`_rapor`). GET `/api/surumkontrol?yenile=` → `SrmDurum {hazir, rapor, hata, asama[] ("⏳ Nessus …: 40 sn
 sürüyor" / "✓ … · N kurulum" / "✗ … hata"), gecen}`; iş hata verirse 2 dk yoklamayla yeniden başlamaz (yenile başlatır). IIS ~2 dk zaman aşımı yüzünden sayfa 3 sn'de bir yoklar.
 Sayfa AÇILIŞTA getir(false) (taze sonuç varsa hemen); ürün kartı / seçici yalnız süzer + "X tanısı ↗" bağlantısı (`taniBag`). Excel son sonuçtan (`SonRapor`; yoksa "önce Getir").
+NESSUS ZAFİYET PLUGIN'LERİ DE SÜRÜM KANITI (kullanıcı: "PHP sayı çok az, zafiyette yaptığımız çalışmada baya gelmişti" — Zafiyet sayfası adında php geçen TÜM plugin'leri,
+son Zafiyet:NessusGun=90 günü alıyordu; burada yalnız tespit plugin'leri ve 30 gün vardı): `NessusAsync` ad kuralına (NessusDesen, ürünün kendi adıyla başlar) uyan HER plugin'i alır —
+tespit plugin'inde sürüm okunamazsa "?", zafiyet plugin'inde ("PHP 7.4.x < 7.4.33 Multiple Vulnerabilities", "Oracle Java SE … CPU", "nginx 1.x < …") yalnız "Installed version"
+okunabilen satırlar. PHP NessusDesen `^PHP (\d|<|Version|Unsupported|Installed|Detection)` (phpMyAdmin / PHPMailer / PHP-Fusion / PHP Laravel girmez). `Surum:NessusGun`
+varsayılanı `Zafiyet:NessusGun` (90). Tanıda "ALINIR (tespit plugin'i)" / "ALINIR (zafiyet plugin'i — yalnız 'Installed version' okunabilen satırlar)".
