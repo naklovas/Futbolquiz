@@ -2063,3 +2063,6 @@ son Zafiyet:NessusGun=90 günü alıyordu; burada yalnız tespit plugin'leri ve 
 tespit plugin'inde sürüm okunamazsa "?", zafiyet plugin'inde ("PHP 7.4.x < 7.4.33 Multiple Vulnerabilities", "Oracle Java SE … CPU", "nginx 1.x < …") yalnız "Installed version"
 okunabilen satırlar. PHP NessusDesen `^PHP (\d|<|Version|Unsupported|Installed|Detection)` (phpMyAdmin / PHPMailer / PHP-Fusion / PHP Laravel girmez). `Surum:NessusGun`
 varsayılanı `Zafiyet:NessusGun` (90). Tanıda "ALINIR (tespit plugin'i)" / "ALINIR (zafiyet plugin'i — yalnız 'Installed version' okunabilen satırlar)".
+IP BİÇİMLİ AD (kullanıcı: "bir satırda hostname 172, altında bir sürü IP"): `UpdateService.KisaAd` ilk noktaya kadar kestiği için adı bulunamayan (Nessus'ta envanter / DNS adı yok)
+ya da host alanı IP olan (Splunk / CB) kayıtlar "172" / "10" gibi tek sahte sunucuda birleşiyordu → KisaAd IP biçimini OLDUĞU GİBİ döndürür (Update / Yama kontrol / Sürüm kontrol ortak);
+Sürüm kontrol'de böyle satırın adı IP, IP kolonunda da o IP.

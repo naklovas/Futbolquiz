@@ -291,7 +291,8 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
         {
             string key = UpdateService.KisaAd(ad);
             if (key.Length == 0) return;
-            if (!kur.TryGetValue(key, out var e)) kur[key] = e = (ad.Split('.')[0], [], []);
+            if (!kur.TryGetValue(key, out var e)) kur[key] = e = (LookupQuery.TryParseIpv4(ad.Trim(), out _) ? ad.Trim() : ad.Split('.')[0], [], []);
+            if (LookupQuery.TryParseIpv4(ad.Trim(), out _)) e.Ip.Add(ad.Trim());   // adı bulunamayan sunucu: IP'si de IP kolonunda
             if (ip != null) e.Ip.Add(ip);
             // Carbon Black (çalışan süreç): aynı klasörde başka kaynaktan kurulum varsa ona "+ Carbon Black" (sürüm oradan); yolda sürüm yoksa bu bilgi kalır
             if (k.Kaynak == "Carbon Black" && k.Yol is { } cy)

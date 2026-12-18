@@ -418,7 +418,13 @@ sealed partial class UpdateService(IConfiguration cfg, EnvanterService envanter,
 
     static readonly Regex _cveRx = new(@"CVE-\d{4}-\d{4,7}", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     internal static string? KbAd(string? s) => s != null && Regex.Match(s, @"(\d{6,8})") is { Success: true } m ? "KB" + m.Groups[1].Value : null;
-    internal static string KisaAd(string? h) => (h ?? "").Trim().Split('.')[0].ToLowerInvariant();
+    // sunucu kısa adı (domain'siz, küçük harf). IP biçimindeyse olduğu gibi (kullanıcı: Sürüm kontrol'de "hostname 172, altında bir sürü IP" — adı bulunamayan /
+    // host alanı IP olan kayıtlar ilk noktaya kadar kesilip "172" / "10" gibi tek bir sahte sunucuda birleşiyordu; Update / Yama kontrol de aynı fonksiyonu kullanır)
+    internal static string KisaAd(string? h)
+    {
+        var t = (h ?? "").Trim();
+        return LookupQuery.TryParseIpv4(t, out _) ? t : t.Split('.')[0].ToLowerInvariant();
+    }
 
     // ---- KB ↔ CVE kataloğu (10 dk önbellek) ----
     List<UpdKb>? _katalog; DateTime _katalogZaman;
