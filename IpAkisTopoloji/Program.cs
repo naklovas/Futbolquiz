@@ -2045,13 +2045,18 @@ static class SplunkService
         CancellationToken ct, string label, TimeSpan? sure = null)
     {
         try { return await ExportOnceAsync(spl, q, cfg, http, ct, label, sure); }
-        catch (Exception ex) when (!ct.IsCancellationRequested && IsTransportError(ex) && sure == null)
+        // bağlantı hiç kurulamadıysa (connect zaman aşımı / reddedildi: Splunk'a hiçbir şey gitmedi) süre sınırlı sorgularda da bir kez yeniden denenir
+        // (kullanıcı: Sürüm kontrol'de "A connection attempt failed … (…:8089)" — anlık kesinti doğrudan hata oluyordu)
+        catch (Exception ex) when (!ct.IsCancellationRequested && ((IsTransportError(ex) && sure == null) || BaglantiKurulamadi(ex)))
         {
-            var r = await ExportOnceAsync(spl, q, cfg, http, ct, label);
+            var r = await ExportOnceAsync(spl, q, cfg, http, ct, label, sure);
             r.Messages.Insert(0, $"WARN: {label} bağlantısı ilk denemede koptu ({ex.Message}), tekrar denendi.");
             return r;
         }
     }
+
+    static bool BaglantiKurulamadi(Exception ex) =>
+        ex is HttpRequestException { StatusCode: null } h && h.InnerException is System.Net.Sockets.SocketException;
 
     static bool IsTransportError(Exception ex) =>
         ex is IOException || (ex is HttpRequestException h && h.StatusCode == null && h.InnerException is IOException or System.Net.Sockets.SocketException);
