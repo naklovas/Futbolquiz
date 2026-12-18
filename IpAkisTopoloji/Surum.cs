@@ -172,6 +172,9 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
     }
     // Nessus zafiyet plugin'i değil, tespit / kurulum plugin'i
     static readonly Regex NessusTespit = new(@"\b(Detection|Detected|Installed|Installation)\b", RegexOptions.IgnoreCase);
+    // ürünün kendisini değil, altındaki paketleri listeleyen plugin'ler (kullanıcı: Node.js 0.0.1 · 40 sunucu — "Node.js Modules Installed (Windows)", bir kullanıcının
+    // AppData\npm\node_modules\@angular\cli\…\package.json'u; npm paketinin sürümü Node.js sürümü sanılıyordu) — sürüm kaynağı sayılmaz
+    static readonly Regex NessusAlt = new(@"\b(Modules?|Packages?|Librar(y|ies)|Extensions?|Plugins?|Add-?ons?|Components?)\b", RegexOptions.IgnoreCase);
     static readonly Regex NessusZafiyet = new(@"<|Unsupported|Vulnerab|Multiple|Denial|Remote Code|Disclosure|Bypass|XSS|Injection|Overflow|Security Update|\bCVE-", RegexOptions.IgnoreCase);
 
     // TEK SEFERDE (kullanıcı: "çok karışık oldu, hepsini getirsin, baştan kutulara yüklensin"; önce ürün seçilince Nessus / UCMDB / CB soruluyordu): "Getir" arka planda
@@ -441,7 +444,7 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
             var sec = new Dictionary<int, (string Urun, bool Tespit)>();
             foreach (var (id, ad, _) in ozet)
             {
-                if (!int.TryParse(id, out int n)) continue;
+                if (!int.TryParse(id, out int n) || NessusAlt.IsMatch(ad)) continue;
                 if (kural.FirstOrDefault(k => k.NessusDesen?.IsMatch(ad) == true) is { } k) sec.TryAdd(n, (k.Urun, NessusTespit.IsMatch(ad) && !NessusZafiyet.IsMatch(ad)));
             }
             if (sec.Count == 0) { uyari.Add($"Nessus ({urunler}): kurala uyan plugin bulunamadı (plugin özeti)."); return sonuc; }
@@ -516,11 +519,11 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
                 S($"  Plugin özetinde {oz.Count:N0} plugin; adında kelime geçen {l.Count}.");
                 foreach (var p in l)
                 {
-                    string neden = r.NessusDesen?.IsMatch(p.Ad) != true ? "ad kuralına uymuyor (ürünün kendisi değil)"
+                    string neden = NessusAlt.IsMatch(p.Ad) ? "paket / modül listesi (ürünün sürümü değil)" : r.NessusDesen?.IsMatch(p.Ad) != true ? "ad kuralına uymuyor (ürünün kendisi değil)"
                         : NessusTespit.IsMatch(p.Ad) && !NessusZafiyet.IsMatch(p.Ad) ? "ALINIR (tespit plugin'i)" : "ALINIR (zafiyet plugin'i — yalnız 'Installed version' okunabilen satırlar)";
                     S($"  {p.Id,7}  {p.Host,6} sunucu  {p.Ad}  → {neden}");
                 }
-                var sec = l.Where(p => r.NessusDesen?.IsMatch(p.Ad) == true && int.TryParse(p.Id, out _)).Take(3).ToList();
+                var sec = l.Where(p => !NessusAlt.IsMatch(p.Ad) && r.NessusDesen?.IsMatch(p.Ad) == true && int.TryParse(p.Id, out _)).Take(3).ToList();
                 foreach (var p in sec)
                 {
                     var (kay, _) = await nessus.PluginKayitlariAsync([int.Parse(p.Id)], null, null, Math.Clamp(C.GetValue("NessusGun", nessus.AcikGun), 1, 365), 1, null, ct);

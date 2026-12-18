@@ -2066,3 +2066,6 @@ varsayılanı `Zafiyet:NessusGun` (90). Tanıda "ALINIR (tespit plugin'i)" / "AL
 IP BİÇİMLİ AD (kullanıcı: "bir satırda hostname 172, altında bir sürü IP"): `UpdateService.KisaAd` ilk noktaya kadar kestiği için adı bulunamayan (Nessus'ta envanter / DNS adı yok)
 ya da host alanı IP olan (Splunk / CB) kayıtlar "172" / "10" gibi tek sahte sunucuda birleşiyordu → KisaAd IP biçimini OLDUĞU GİBİ döndürür (Update / Yama kontrol / Sürüm kontrol ortak);
 Sürüm kontrol'de böyle satırın adı IP, IP kolonunda da o IP.
+PAKET / MODÜL PLUGIN'LERİ (kullanıcı: "node js versiyon 0.0.1, 40 sunucuda" — kaynak Nessus "Node.js Modules Installed (Windows)", yol bir kullanıcının AppData\npm\node_modules\
+@angular\cli\…\package.json'u; npm paketinin sürümü Node.js sürümü sanılıyordu): `NessusAlt` — adında Module(s) / Package(s) / Library / Extension(s) / Plugin(s) / Add-on(s) /
+Component(s) geçen Nessus plugin'leri hiçbir ürün için sürüm kaynağı değil (Python Packages, PHP Extensions… da); tanıda "paket / modül listesi (ürünün sürümü değil)".
