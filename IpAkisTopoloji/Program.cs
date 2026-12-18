@@ -49,6 +49,7 @@ builder.Services.AddSingleton<DisErisimService>();
 builder.Services.AddSingleton<KriptoService>();
 builder.Services.AddSingleton<WafService>();
 builder.Services.AddSingleton<UpdateService>();
+builder.Services.AddSingleton<SurumService>();
 builder.Services.AddSingleton<DmzService>();
 builder.Services.AddHostedService<DisErisimRiskZamanlayici>();   // yeni gece taraması → AI risk taraması (DisErisim:RiskOtomatik)
 builder.Services.AddSingleton<FizikselService>();
@@ -1440,6 +1441,19 @@ app.MapGet("/api/update/excel", async (string? cve, int? gun, bool? canli, HttpC
     if (!Yetki.Var(cfg, ctx, Yetki.Disari)) return Yetki.Red(ctx, "Dışa aktarma");
     try { return Results.File(UpdateService.Excel(await u.RaporAsync(UpdCve(cve), gun, false, ct, canli == true)), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"update_raporu_{DateTime.Now:yyyyMMdd_HHmm}.xlsx"); }
     catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException) { return Results.BadRequest(new { error = ex.Message }); }
+});
+// Sürüm kontrol (Surum.cs, wwwroot/surum.html): Java / PHP / Node.js / nginx / .NET … sürümleri sunucu sunucu — Splunk kurulu programlar + Nessus tespit plugin'leri;
+// yetki /api/surumkontrol → Update | Zafiyet (Yetki.SayfaYetkisi)
+app.MapGet("/api/surumkontrol", async (bool? yenile, SurumService s, CancellationToken ct) =>
+{
+    try { return Results.Ok(await s.RaporAsync(yenile == true, ct)); }
+    catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException or HttpRequestException) { return Results.BadRequest(new { error = ex.Message }); }
+});
+app.MapGet("/api/surumkontrol/excel", async (HttpContext ctx, IConfiguration cfg, SurumService s, CancellationToken ct) =>
+{
+    if (!Yetki.Var(cfg, ctx, Yetki.Disari)) return Yetki.Red(ctx, "Dışa aktarma");
+    try { return Results.File(SurumService.Excel(await s.RaporAsync(false, ct)), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"surum_kontrol_{DateTime.Now:yyyyMMdd_HHmm}.xlsx"); }
+    catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException or HttpRequestException) { return Results.BadRequest(new { error = ex.Message }); }
 });
 // DMZ sayfası (Dmz.cs): firewall zonuna göre tek DMZ tanımı + Nessus / ad kuralı karşılaştırması; yetki /api/dmz → Dmz
 app.MapGet("/api/dmz", async (DmzService d, CancellationToken ct) =>

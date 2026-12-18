@@ -94,6 +94,7 @@ static class Yetki
         if (B("/api/waf")) return ([Waf, DisErisim], "WAF raporu");
         if (B("/api/update")) return ([Update, Zafiyet], "Zafiyet vs Güncelleme");
         if (B("/api/yama")) return ([Update, Zafiyet], "Yama kontrol");
+        if (B("/api/surumkontrol")) return ([Update, Zafiyet], "Sürüm kontrol");
         if (B("/api/dmz")) return ([Dmz], "DMZ");
         if (B("/api/ucmdb/tara") || B("/api/ucmdb/segmentler") || B("/api/ucmdb/kurallar") || B("/api/ucmdb/dosyaturleri")) return ([WebConfig], "config taraması");
         if (B("/api/ucmdb/belge") && !B("/api/ucmdb/belgeler")) return ([Tls, WebConfig], "UCMDB web.config");

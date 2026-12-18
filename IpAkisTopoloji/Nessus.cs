@@ -445,7 +445,7 @@ sealed class NessusService(IConfiguration cfg, IHttpClientFactory factory, ILogg
     static readonly Regex YolSatir = new(@"^\s*(?:path|binary location|install(?:ation)? path|location|java home)\s*:\s*(.+?)\s*$", RegexOptions.IgnoreCase);
     static readonly Regex SurumSatir = new(@"^\s*(?:installed version|version|product version|java version)\s*:\s*(.+?)\s*$", RegexOptions.IgnoreCase);
     static readonly Regex DuzSatir = new(@"^\s*fixed version\s*:\s*(.+?)\s*$", RegexOptions.IgnoreCase);
-    static List<NessusKurulum> KurulumOku(string metin)
+    internal static List<NessusKurulum> KurulumOku(string metin)
     {
         var l = new List<NessusKurulum>();
         string? yol = null, surum = null, fix = null;

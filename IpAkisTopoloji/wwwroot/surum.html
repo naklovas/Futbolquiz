@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeltaFlow · Sürüm kontrol</title>
+<link rel="icon" href="deltaflow.svg">
+<!--
+  Sürüm kontrol (Surum.cs): Java / PHP / Node.js / nginx / .NET / Tomcat / Apache / Python / OpenSSL sürümleri sunucu sunucu.
+  Kaynak: Splunk Windows kurulu program listesi (Script:InstalledApps) ürün başına kesin ad kuralıyla + Nessus tespit plugin'leri; sunucu bilgisi MSY / ÇSY + ERT.
+-->
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --text: #1d2330; --muted: #677084; --line: #dde1e8;
+    --in: #2f6fd6; --in-soft: #e5eefc; --ok: #2e8b57; --err: #c8353a; --warn: #b7791f; --pq: #6b3fa0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14171d; --panel: #1c2028; --text: #e4e7ec; --muted: #9098a8; --line: #2d333e;
+      --in: #6ea0f0; --in-soft: #1f2d45; --ok: #5cc28a; --err: #ef6b6f; --warn: #e0b050; --pq: #b48ce6;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14171d; --panel: #1c2028; --text: #e4e7ec; --muted: #9098a8; --line: #2d333e;
+    --in: #6ea0f0; --in-soft: #1f2d45; --ok: #5cc28a; --err: #ef6b6f; --warn: #e0b050; --pq: #b48ce6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { padding: 14px 20px; background: var(--panel); border-bottom: 1px solid var(--line); display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  header img { width: 30px; height: 30px; }
+  header h1 { margin: 0; font-size: 19px; }
+  header a { color: var(--muted); text-decoration: none; font-size: 13px; }
+  header a:hover { color: var(--in); }
+  header .sp { flex: 1; }
+  #me { font-size: 12.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; }
+  main { padding: 18px 20px 40px; max-width: 1900px; margin: 0 auto; display: grid; gap: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .sub { color: var(--muted); font-size: 12.5px; }
+  input, select, button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  button { cursor: pointer; } button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--in); border-color: var(--in); color: #fff; font-weight: 600; }
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; } .tools .sp { flex: 1; }
+  .run { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; background: var(--bg); display: grid; gap: 6px; font-size: 13px; }
+  .run.hata { border-color: var(--err); }
+  .err { color: var(--err); } .uyari { font-size: 12.5px; color: var(--warn); }
+  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--in); border-radius: 50%; animation: sp .8s linear infinite; vertical-align: -2px; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .stats { display: flex; gap: 8px; flex-wrap: wrap; }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; min-width: 130px; background: var(--bg); cursor: pointer; }
+  .stat b { display: block; font-size: 20px; } .stat span { font-size: 12px; color: var(--muted); }
+  .stat.on { border-color: var(--in); background: var(--in-soft); }
+  .stat.bos { opacity: .55; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .03em; position: sticky; top: 0; background: var(--panel); }
+  .mono { font-family: Consolas, ui-monospace, monospace; font-size: 12.5px; }
+  .r { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 6px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .r.ok { color: var(--ok); border-color: var(--ok); } .r.warn { color: var(--warn); border-color: var(--warn); } .r.err { color: var(--err); border-color: var(--err); } .r.pq { color: var(--pq); border-color: var(--pq); }
+  .scroll { overflow: auto; max-height: calc(100vh - 230px); }
+  a { color: var(--in); }
+  .dag { display: grid; gap: 3px; max-height: 260px; overflow: auto; }
+  .dag .s { display: grid; grid-template-columns: 170px 1fr 70px; gap: 8px; align-items: center; font-size: 12.5px; cursor: pointer; border-radius: 4px; padding: 1px 4px; }
+  .dag .s:hover { background: var(--bg); } .dag .s.on { background: var(--in-soft); }
+  .dag .bar { height: 10px; background: var(--in); border-radius: 3px; min-width: 2px; }
+  .yol { font-size: 11.5px; color: var(--muted); word-break: break-all; }
+  details summary { cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <img src="deltaflow.svg" alt="">
+  <div><h1>Sürüm kontrol</h1>
+    <div class="sub">Java · PHP · Node.js · nginx · .NET · Tomcat · Apache · Python · OpenSSL sürümleri sunucu sunucu · Splunk kurulu programlar (Windows) + Nessus · MSY / ÇSY + ERT</div></div>
+  <span class="sp"></span>
+  <a href="update.html" target="_blank" rel="noopener">Zafiyet vs Güncelleme ↗</a>
+  <a href="yama.html" target="_blank" rel="noopener">Yama kontrol ↗</a>
+  <a href="./">← DeltaFlow</a>
+  <span id="me">…</span>
+</header>
+<main>
+  <section class="panel" style="display:grid;gap:12px">
+    <div class="tools">
+      <button type="button" id="getir" class="primary">Getir</button>
+      <button type="button" id="yenile" title="Splunk ve Nessus şimdi yeniden sorgulanır (birkaç dakika sürebilir); Getir son sonucu (en çok 1 saatlik) açar">↻ Yeniden sorgula</button>
+      <span class="sub" id="zaman"></span>
+      <span class="sp"></span>
+      <button type="button" id="excel">📊 Excel</button>
+    </div>
+    <div class="run" id="run"><span class="sub">"Getir" ile son sonuç açılır; yoksa Splunk ve Nessus sorgulanır.</span></div>
+    <div id="uyari"></div>
+    <div class="stats" id="stats"></div>
+    <div id="dag"></div>
+  </section>
+  <section class="panel" style="display:grid;gap:10px">
+    <div class="tools">
+      <input type="search" id="q" placeholder="ara: sunucu, IP, sürüm, kurulum adı, klasör, uygulama…" style="min-width:300px">
+      <select id="urunF"><option value="">Ürün: hepsi</option></select>
+      <select id="surumF"><option value="">Sürüm: hepsi</option></select>
+      <select id="kaynakF" title="Sürümün hangi kaynakta görüldüğü"><option value="">Kaynak: hepsi</option><option value="Splunk">Splunk (kurulu programlar)</option><option value="Nessus">Nessus</option><option value="iki">ikisinde de</option></select>
+      <select id="vmF" title="Sunucunun işletim sistemi bilgisi hangi sanal sunucu envanterinden geldi"><option value="">MSY / ÇSY: hepsi</option><option value="MSY">MSY'de</option><option value="ÇSY">ÇSY'de</option><option value="yok">ikisinde de yok</option></select>
+      <label class="sub"><input type="checkbox" id="disF"> yalnız internete açık</label>
+      <label class="sub" title="Aynı sunucuda aynı ürünün birden çok sürümü kurulu (ör. iki Java)"><input type="checkbox" id="cokF"> yalnız birden çok sürümlü</label>
+      <span class="sp"></span><span class="sub" id="say"></span>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th>Sunucu</th><th>IP</th><th>İşletim sistemi</th><th>Ürün</th><th>Sürüm</th><th>Kurulum adı · klasör</th><th>Kaynak</th><th>Son görülme</th><th>Uygulama (ERT)</th><th>İnternete açık</th></tr></thead>
+      <tbody id="body"></tbody>
+    </table></div>
+    <div id="daha"></div>
+  </section>
+  <section class="panel">
+    <details><summary class="sub">Ürün tanıma kuralları ve kaynak bilgisi</summary><div id="kurallar" class="sub" style="margin-top:8px"></div></details>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = n => n == null ? "" : Number(n).toLocaleString("tr-TR");
+const tarih = d => d ? new Date(d).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) : "—";
+// sürüm sıralaması: sayı parçaları ("8u251" → 8, 251)
+const sira = s => (String(s).match(/\d+/g) || []).map(n => n.padStart(6, "0")).join(".");
+const osKisa = o => String(o ?? "").replace(/\s*CPU:.*$/i, "").replace(/^Microsoft\s+/i, "").replace(/\s*\((32|64)-bit\)/i, "").replace(/^Windows Server/i, "Server");
+const st = { veri: null, satir: [], limit: 1000 };
+
+async function getir(yenile) {
+  $("#getir").disabled = $("#yenile").disabled = true;
+  $("#run").className = "run"; $("#run").innerHTML = `<span><span class="spinner"></span> ${yenile ? "Splunk ve Nessus sorgulanıyor (birkaç dakika sürebilir)…" : "Yükleniyor…"}</span>`;
+  try {
+    const r = await fetch("api/surumkontrol" + (yenile ? "?yenile=true" : "")); const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    st.veri = j;
+    // satırlar: sunucu × kurulum
+    st.satir = j.sunucular.flatMap(s => s.kurulumlar.map(k => ({ s, k, coklu: s.kurulumlar.filter(x => x.urun === k.urun).length > 1 })));
+    $("#run").innerHTML = `<span class="sub">${esc(j.kaynak)}</span>`;
+    $("#zaman").textContent = "Sonuç: " + tarih(j.tarih);
+    $("#uyari").innerHTML = j.uyarilar.map(u => `<div class="uyari">⚠ ${esc(u)}</div>`).join("");
+    $("#kurallar").innerHTML = `<div>${esc(j.kaynak)}</div><ul>${j.kurallar.map(k => `<li class="mono">${esc(k)}</li>`).join("")}</ul>
+      <div>Kurulum adı kuralına uymayan kayıtlar (Targeting Pack, SDK, Auto Updater, "…JavaScript" gibi) listeye girmez. Kurallar appsettings'te <span class="mono">Surum:Urunler</span> ile değiştirilebilir.</div>`;
+    const uv = $("#urunF").value;
+    $("#urunF").innerHTML = `<option value="">Ürün: hepsi</option>` + j.urunler.map(u => `<option value="${esc(u.urun)}"${u.urun === uv ? " selected" : ""}>${esc(u.urun)} (${fmt(u.sunucu)})</option>`).join("");
+    surumSecenek(); ciz();
+  } catch (e) { $("#run").className = "run hata"; $("#run").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  finally { $("#getir").disabled = $("#yenile").disabled = false; }
+}
+function surumSecenek() {
+  const u = st.veri?.urunler.find(x => x.urun === $("#urunF").value), sv = $("#surumF").value;
+  $("#surumF").disabled = !u;
+  $("#surumF").innerHTML = `<option value="">Sürüm: hepsi</option>` + (u ? u.surumler.map(v => `<option value="${esc(v.surum)}"${v.surum === sv ? " selected" : ""}>${esc(v.surum)} (${fmt(v.sunucu)})</option>`).join("") : "");
+}
+function suz() {
+  const q = $("#q").value.trim().toLocaleLowerCase("tr"), u = $("#urunF").value, v = $("#surumF").value, ka = $("#kaynakF").value, vm = $("#vmF").value;
+  return st.satir.filter(({ s, k, coklu }) => (!u || k.urun === u) && (!v || k.surum === v)
+    && (!ka || (ka === "iki" ? k.kaynak.includes("+") : k.kaynak.includes(ka)))
+    && (!vm || (vm === "yok" ? !s.osKaynak : s.osKaynak === vm))
+    && (!$("#disF").checked || s.disAcik) && (!$("#cokF").checked || coklu)
+    && (!q || [s.host, ...s.ipler, s.os, k.urun, k.surum, k.ad, k.yol, k.uretici, s.domain, s.segment, ...s.uygulamalar].some(x => String(x ?? "").toLocaleLowerCase("tr").includes(q))));
+}
+function ciz() {
+  const v = st.veri; if (!v) return;
+  const u = $("#urunF").value;
+  // ürün kartları: tıkla → ürün seç
+  $("#stats").innerHTML = `<div class="stat ${!u ? "on" : ""}" data-u=""><b>${fmt(v.sunucular.length)}</b><span>sunucu (en az bir ürün)</span></div>`
+    + v.urunler.map(x => `<div class="stat ${x.urun === u ? "on" : ""} ${x.sunucu ? "" : "bos"}" data-u="${esc(x.urun)}"><b>${fmt(x.sunucu)}</b><span>${esc(x.urun)}</span><div class="sub">${fmt(x.surumler.length)} sürüm</div></div>`).join("");
+  // seçili ürünün sürüm dağılımı (tıkla → sürüm seç)
+  const ux = v.urunler.find(x => x.urun === u);
+  if (ux && ux.surumler.length) {
+    const max = Math.max(...ux.surumler.map(s => s.sunucu)), sv = $("#surumF").value;
+    $("#dag").innerHTML = `<div class="sub" style="margin-bottom:4px"><b>${esc(u)}</b> sürüm dağılımı (yeniden eskiye; tıkla → o sürümdeki sunucular)</div><div class="dag">`
+      + ux.surumler.map(s => `<div class="s ${s.surum === sv ? "on" : ""}" data-v="${esc(s.surum)}"><span class="mono">${esc(s.surum)}</span><div><div class="bar" style="width:${(s.sunucu / max * 100).toFixed(1)}%"></div></div><span>${fmt(s.sunucu)} sunucu</span></div>`).join("") + `</div>`;
+  } else $("#dag").innerHTML = "";
+  const l = suz();
+  $("#say").textContent = `${fmt(l.length)} kurulum · ${fmt(new Set(l.map(x => x.s.host)).size)} sunucu`;
+  $("#body").innerHTML = l.slice(0, st.limit).map(({ s, k, coklu }) => `<tr>
+      <td><b>${esc(s.host)}</b>${s.ertteYok ? ` <span class="r" title="Sunucu adı ERT'de yok">ERT'de yok</span>` : ""}</td>
+      <td class="mono">${esc(s.ipler.join(", ")) || '<span class="sub">—</span>'}${s.ipler.length && s.ipKaynak ? ` <span class="r" title="IP'nin kaynağı">${esc(s.ipKaynak)}</span>` : ""}</td>
+      <td>${s.os ? `<span title="${esc(s.os)}">${esc(osKisa(s.os))}</span> <span class="r">${esc(s.osKaynak ?? "")}</span>` : '<span class="sub" title="MSY / ÇSY envanterinde bulunamadı">—</span>'}</td>
+      <td>${esc(k.urun)}${coklu ? ` <span class="r warn" title="Bu sunucuda aynı ürünün birden çok sürümü var">çoklu</span>` : ""}</td>
+      <td class="mono"><b>${esc(k.surum)}</b></td>
+      <td>${esc(k.ad)}${k.uretici ? ` <span class="sub">· ${esc(k.uretici)}</span>` : ""}${k.yol ? `<div class="yol">${esc(k.yol)}</div>` : ""}</td>
+      <td><span class="r ${k.kaynak.includes("+") ? "ok" : k.kaynak === "Nessus" ? "pq" : ""}" title="${k.kaynak === "Splunk" ? "Windows kurulu programlar listesi (Splunk)" : k.kaynak === "Nessus" ? "Nessus tespit plugin'i" : "Splunk ve Nessus'ta aynı sürüm"}">${esc(k.kaynak)}</span></td>
+      <td class="sub">${tarih(k.son)}</td>
+      <td class="sub">${esc(s.uygulamalar.join(" | "))}</td>
+      <td>${s.disAcik ? `<span class="r err" title="${esc(s.disAcik)}">🌐 evet</span>` : '<span class="sub">—</span>'}</td></tr>`).join("")
+    || `<tr><td colspan="10" class="sub">Gösterilecek kurulum yok.</td></tr>`;
+  $("#daha").innerHTML = l.length > st.limit ? `<button type="button" id="dahaB">Daha fazla göster (${fmt(l.length - st.limit)} kaldı)</button>` : "";
+}
+$("#stats").addEventListener("click", e => { const s = e.target.closest(".stat"); if (!s) return; $("#urunF").value = s.dataset.u; $("#surumF").value = ""; surumSecenek(); st.limit = 1000; ciz(); });
+$("#dag").addEventListener("click", e => { const s = e.target.closest(".s"); if (!s) return; $("#surumF").value = $("#surumF").value === s.dataset.v ? "" : s.dataset.v; st.limit = 1000; ciz(); });
+$("#daha").addEventListener("click", e => { if (e.target.id === "dahaB") { st.limit += 2000; ciz(); } });
+$("#urunF").addEventListener("change", () => { $("#surumF").value = ""; surumSecenek(); st.limit = 1000; ciz(); });
+["#q", "#surumF", "#kaynakF", "#vmF", "#disF", "#cokF"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", () => { st.limit = 1000; ciz(); }));
+$("#getir").addEventListener("click", () => getir(false));
+$("#yenile").addEventListener("click", () => { if (confirm("Splunk ve Nessus şimdi yeniden sorgulanır, birkaç dakika sürebilir. Devam edilsin mi?")) getir(true); });
+$("#excel").addEventListener("click", () => { location.href = "api/surumkontrol/excel"; });
+(async () => {
+  const me = await fetch("api/me").then(r => r.ok ? r.json() : null).catch(() => null);
+  $("#me").textContent = me?.name || "—";
+  if (me?.yetki && !me.yetki.update && !me.yetki.zafiyet) {
+    $("#run").className = "run hata"; $("#run").innerHTML = `<span class="err">🔒 Sürüm kontrol yetkiniz yok. Yetki DokuPanel'den verilir (Yetki:Update ya da açıklık taraması yetkisi).</span>`;
+    $("#getir").disabled = $("#yenile").disabled = true; return;
+  }
+  if (me?.yetki && !me.yetki.disari) $("#excel").disabled = true;
+})();
+</script>
+</body>
+</html>

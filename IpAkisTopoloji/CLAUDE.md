@@ -63,6 +63,7 @@ topoloji çizer ve şirket içi AI'a etki analizi yaptırır. Canlıda IIS'te, W
 | `Waf.cs` | WAF raporu (`wwwroot/waf.html`): kullanıcının WAF VIP tablosu (Waf:Tablo) → havuz (Entropi IP:port / IP; F5 dökümü yalnız tanımlıysa) → üyeler (F5 sağlık logu, DF_F5_HAVUZ_UYE) + Entropi karşılaştırması |
 | `Update.cs` | Zafiyet vs Güncelleme (eski adı Update raporu; `wwwroot/update.html`): seçilen CVE'ler için sunucularda KB kurulmuş mu — KB ↔ CVE doku tablosu (Update:KbTablosu, MS Security Update Guide dışa aktarımı) + Splunk Windows olay logu EventCode 19 + UCMDB kurulu yazılım + Nessus CVE bulgusu (kimlikli tarama) + ERT / segment / internete açık |
 | `Yama.cs` | Yama kontrol (`wwwroot/yama.html`, `partial UpdateService`): seçilen ayın aylık Windows / .NET güncellemesini alan / almayan sunucular — saatlik kurulum tablosunun MESAJ'ından ay |
+| `Surum.cs` | Sürüm kontrol (`wwwroot/surum.html`): Java / PHP / Node.js / nginx / .NET / Tomcat / Apache / Python / OpenSSL sürümleri sunucu sunucu — Splunk kurulu programlar (Script:InstalledApps) + Nessus tespit plugin'leri + MSY / ÇSY / ERT |
 | `Dmz.cs` | DMZ sayfası (`wwwroot/dmz.html`): TEK DMZ tanımı segmentin KAPISINDAN (kendi ağ adresli zonun görüldüğü Palo Alto cihazı; HOSTING → DMZ), segment sınıfı, adında DMZ / Nessus DMZ listesi / dış erişim ad kuralı karşılaştırması |
 | `Yetki.cs` | İşlem + sayfa yetkileri (yazma, topoloji, dışa aktarma, toplu tahmin, TLS, fiziksel, açıklık taraması, erişim, işlev, etiket, eksik, imza, segment, dış erişim, kripto, dış erişim inceleme / dışlamalar / karar, config taraması) — DokuPanel site kayıtları |
 | `AuthHelper.cs` | Kullanıcının verdiği DokuPanel yetki helper'ı (namespace `AppRel`), anahtar config'den |
@@ -2004,3 +2005,23 @@ HOSTNAME, VM ADI DEĞİL (ekip uyarısı: "listede olmayan raporunda hostname ye
 DnsName / DNS_Name'in kısa adı (yoksa VM adı). VM adı (vCenter'daki ad, "ZB1PW… - Web eski" gibi) hostname'den farklıysa ayrıca tutulur: `UpdLogsuz.Vm`, sayfada
 "VM adı: …" alt satırı, Excel "VM ADI (FARKLIYSA)" sütunu; Dış erişim sayfasında "HOST (VM adı: …)". DNS alanında IP yazıyorsa ad sayılmaz. Eşleştirme (listede mi)
 eskisi gibi iki adla da yapılır. `_vmListe` = (Host, Vm, Adlar, Os, Kaynak, Ip, Guc).
+
+## SÜRÜM KONTROL (`Surum.cs`, `wwwroot/surum.html`, sekme çubuğunda "Sürüm kontrol ↗")
+Kullanıcı: "java, php, node.js, nginx, .net versiyonlarını ve sunucuları getirecek bir sayfa; zafiyet sayfasında php yazınca karmaşık sonuçlar geliyor" (orada adında
+php geçen HER Nessus plugin'i geliyor). Kaynak araştırması (kullanıcının Splunk ekranları, 18.12.2026): Carbon Black yalnız ağ olayı (süreç envanteri değil, 24 saatte 2 satır)
+→ kullanılmadı; MsiInstaller 1033 / 11707 yalnız son 30 günün kurulumu; **`index=windows sourcetype=Script:InstalledApps`** = Splunk Windows eklentisinin kayıt defteri Uninstall
+girdileri, günde ~800 bin satır, 7.812 sunucu, Splunk alanları ayırıyor (DisplayName, DisplayVersion, Publisher, InstallLocation; bazı kayıtlarda DisplayName yok) → ANA KAYNAK.
+Düz ad araması gürültülü (canlı, 3.350 farklı ad: "Java Auto Updater", "Visual Studio Extensions for Windows Library for JavaScript", .NET Targeting Pack / SDK / Templates /
+Multi-Targeting Pack / AppHost Pack, "Microsoft ASP.NET Core Module V2") → ÜRÜN BAŞINA KESİN AD KURALI (`Varsayilan`; `Surum:Urunler` [{Urun, Kelime (| ile Splunk ön süzgeci),
+Desen, Haric, SurumAd, NessusDesen}] verilirse yerine geçer): Java (JRE) "Java 8 Update 251" → "8u251", Java (JDK), Java (OpenJDK: Temurin / Corretto / Zulu…), .NET (Core / 5+)
+runtime ("Microsoft .NET Runtime - 6.0.13" — sürüm ADDAN, DisplayVersion 48.55.x yanıltıcı), ASP.NET Core runtime (Shared Framework / Hosting Bundle), .NET Framework (yalnız
+"Microsoft .NET Framework 4.8[ (x64)]"; Server 2016+ sürümü listelemeyebilir), Node.js, PHP, nginx, Apache Tomcat, Apache HTTP Server, Python ("Python 3.11.4 (64-bit)", alt
+bileşenler değil), OpenSSL. SPL `search index sourcetype (DisplayName="*kelime*" OR …) | fillnull DisplayVersion Publisher InstallLocation | stats max(_time) by h DisplayName …`
+(`Surum:Index`, `Sourcetype`, `Saat`=48, `SureSaniye`=600). NESSUS (`Surum:Nessus`=true, `NessusGun`=30, `NessusMaxSayfa`=30): plugin özetinden (sumid) adı ürünün NessusDesen'ine
+uyan, Detection / Installed geçen, zafiyet olmayan ("<", Unsupported, Vulnerab…) plugin'ler → `PluginKayitlariAsync` → `NessusService.KurulumOku` (artık internal) Path / Version;
+Java "1.8.0_251" → "8u251" (`JavaSurum`). Zip ile kurulan PHP / nginx ve Linux buradan. Birleştirme host kısa adına (Nessus IP → MSY / ÇSY hostname'i (`VmIpAsync`) → ERT adı →
+Nessus DNS / NetBIOS); aynı ürün + sürüm iki kaynakta → "Splunk + Nessus". Kullanıcı bilgisayarları (Update:HaricAdDeseni) atılır. Sunucu bilgisi `UpdateService.OrtakAsync`
+(IP MSY / ÇSY önce, OS + kaynağı, ERT uygulaması, segment / domain, internete açık). Sonuç `OnbellekDakika`=60. Uçlar (yetki Update | Zafiyet, `/api/surum` DLL sürümü için
+dolu olduğundan): GET `/api/surumkontrol?yenile=`, `/api/surumkontrol/excel` (Disari; sayfalar Kurulumlar, Sürüm dağılımı, Bilgi). Sayfa: ürün kartları (tıkla → ürün), seçili ürünün
+sürüm dağılımı (yeniden eskiye, tıkla → sürüm), süzgeçler ürün / sürüm / kaynak (Splunk / Nessus / ikisinde) / MSY-ÇSY / internete açık / "birden çok sürümlü" (aynı sunucuda iki Java),
+satır = sunucu × kurulum (kurulum adı, üretici, klasör). EOL işaretleme YOK (sorulacak). Sahte Splunk + Nessus ile gürültü elemesi, birleştirme ve sayfa denendi.
