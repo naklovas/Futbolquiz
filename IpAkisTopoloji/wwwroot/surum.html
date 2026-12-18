@@ -70,7 +70,7 @@
 <header>
   <img src="deltaflow.svg" alt="">
   <div><h1>Sürüm kontrol</h1>
-    <div class="sub">Java · PHP · Node.js · nginx · .NET · Tomcat · Apache · Python · OpenSSL sürümleri sunucu sunucu · Splunk kurulu programlar (Windows) + Nessus · MSY / ÇSY + ERT</div></div>
+    <div class="sub">Java · PHP · Node.js · nginx · .NET · Tomcat · Apache · Python · OpenSSL sürümleri sunucu sunucu · Splunk kurulu programlar (Windows) + Nessus + UCMDB (Windows ve Linux) · MSY / ÇSY + ERT</div></div>
   <span class="sp"></span>
   <a href="update.html" target="_blank" rel="noopener">Zafiyet vs Güncelleme ↗</a>
   <a href="yama.html" target="_blank" rel="noopener">Yama kontrol ↗</a>
@@ -86,7 +86,7 @@
       <span class="sp"></span>
       <button type="button" id="excel">📊 Excel</button>
     </div>
-    <div class="run" id="run"><span class="sub">"Getir" ile son sonuç açılır; yoksa Splunk sorgulanır. Nessus, ürün seçilince yalnız o ürün için sorgulanır.</span></div>
+    <div class="run" id="run"><span class="sub">"Getir" ile son sonuç açılır; yoksa Splunk sorgulanır. Nessus ve UCMDB, ürün seçilince yalnız o ürün için sorgulanır.</span></div>
     <div id="uyari"></div>
     <div class="sub" id="nDurum"></div>
     <div class="stats" id="stats"></div>
@@ -97,7 +97,7 @@
       <input type="search" id="q" placeholder="ara: sunucu, IP, sürüm, kurulum adı, klasör, uygulama…" style="min-width:300px">
       <select id="urunF"><option value="">Ürün: hepsi</option></select>
       <select id="surumF"><option value="">Sürüm: hepsi</option></select>
-      <select id="kaynakF" title="Sürümün hangi kaynakta görüldüğü"><option value="">Kaynak: hepsi</option><option value="Splunk">Splunk (kurulu programlar)</option><option value="Nessus">Nessus</option><option value="iki">ikisinde de</option></select>
+      <select id="kaynakF" title="Sürümün hangi kaynakta görüldüğü"><option value="">Kaynak: hepsi</option><option value="Splunk">Splunk (kurulu programlar)</option><option value="Nessus">Nessus</option><option value="UCMDB">UCMDB</option><option value="iki">birden çok kaynakta</option></select>
       <select id="vmF" title="Sunucunun işletim sistemi bilgisi hangi sanal sunucu envanterinden geldi"><option value="">MSY / ÇSY: hepsi</option><option value="MSY">MSY'de</option><option value="ÇSY">ÇSY'de</option><option value="yok">ikisinde de yok</option></select>
       <label class="sub"><input type="checkbox" id="disF"> yalnız internete açık</label>
       <label class="sub" title="Aynı sunucuda aynı ürünün birden çok sürümü kurulu (ör. iki Java)"><input type="checkbox" id="cokF"> yalnız birden çok sürümlü</label>
@@ -143,13 +143,13 @@ async function nessusGetir(u) {
     if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
     if (st.nYukleniyor === u) st.nYukleniyor = null;
     yukle(j);
-  } catch (e) { st.nYukleniyor = null; $("#nDurum").innerHTML = `<span class="err">Nessus (${esc(u)}) alınamadı: ${esc(e.message)}</span>`; }
+  } catch (e) { st.nYukleniyor = null; $("#nDurum").innerHTML = `<span class="err">Nessus / UCMDB (${esc(u)}) alınamadı: ${esc(e.message)}</span>`; }
 }
 function nessusDurum() {
   const v = st.veri, u = $("#urunF").value;
-  $("#nDurum").innerHTML = !v || !v.nessusAcik ? "" : st.nYukleniyor ? `<span class="spinner"></span> Nessus: <b>${esc(st.nYukleniyor)}</b> kurulumları getiriliyor…`
-    : !u ? `Nessus: ürün seçince o ürün için sorgulanır (zip ile kurulan PHP / nginx ve Linux sunucular buradan gelir)`
-    : (v.nessusUrunler ?? []).includes(u) ? `Nessus: <b>${esc(u)}</b> kurulumları eklendi` : "";
+  $("#nDurum").innerHTML = !v || !v.nessusAcik ? "" : st.nYukleniyor ? `<span class="spinner"></span> Nessus + UCMDB: <b>${esc(st.nYukleniyor)}</b> kurulumları getiriliyor (UCMDB tablosu büyük, bir dakika sürebilir)…`
+    : !u ? `Nessus + UCMDB: ürün seçince o ürün için sorgulanır (Linux sunucular, zip ile kurulan PHP / nginx ve Splunk'a log göndermeyen sunucular buradan gelir)`
+    : (v.nessusUrunler ?? []).includes(u) ? `Nessus + UCMDB: <b>${esc(u)}</b> kurulumları eklendi` : "";
 }
 function yukle(j) {
     st.veri = j;
@@ -199,7 +199,7 @@ function ciz() {
       <td>${esc(k.urun)}${coklu ? ` <span class="r warn" title="Bu sunucuda aynı ürünün birden çok sürümü var">çoklu</span>` : ""}</td>
       <td class="mono"><b>${esc(k.surum)}</b></td>
       <td>${esc(k.ad)}${k.uretici ? ` <span class="sub">· ${esc(k.uretici)}</span>` : ""}${k.yol ? `<div class="yol">${esc(k.yol)}</div>` : ""}</td>
-      <td><span class="r ${k.kaynak.includes("+") ? "ok" : k.kaynak === "Nessus" ? "pq" : ""}" title="${k.kaynak === "Splunk" ? "Windows kurulu programlar listesi (Splunk)" : k.kaynak === "Nessus" ? "Nessus tespit plugin'i" : "Splunk ve Nessus'ta aynı sürüm"}">${esc(k.kaynak)}</span></td>
+      <td><span class="r ${k.kaynak.includes("+") ? "ok" : k.kaynak === "Nessus" ? "pq" : k.kaynak === "UCMDB" ? "warn" : ""}" title="${k.kaynak === "Splunk" ? "Windows kurulu programlar listesi (Splunk)" : k.kaynak === "Nessus" ? "Nessus tespit plugin'i" : k.kaynak === "UCMDB" ? "UCMDB kurulu yazılım (Windows programı ya da Linux paketi)" : "Aynı sürüm birden çok kaynakta"}">${esc(k.kaynak)}</span></td>
       <td class="sub">${tarih(k.son)}</td>
       <td class="sub">${esc(s.uygulamalar.join(" | "))}</td>
       <td>${s.disAcik ? `<span class="r err" title="${esc(s.disAcik)}">🌐 evet</span>` : '<span class="sub">—</span>'}</td></tr>`).join("")

@@ -1,3 +1,4 @@
+using Oracle.ManagedDataAccess.Client;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -165,13 +166,26 @@ sealed partial class UcmdbService
         }
 
         // 2) kök kimlik → sunucu kısa adı (düğüm tabloları)
+        var notlar = new List<string>();
+        var ad = await KokAdlariAsync(c, s, kayit.Keys, notlar, ct);
+        var sonuc = new Dictionary<string, List<(string Kb, DateTime? Tarih)>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (id, l) in kayit)
+            if (ad.TryGetValue(id, out var h)) { if (!sonuc.TryGetValue(h, out var x)) sonuc[h] = x = []; x.AddRange(l); }
+        log.LogInformation("UCMDB hotfix: {Satir} KB satırı, {Kok} kök, {Sunucu} sunucu adı", satir, kayit.Count, sonuc.Count);
+        return new UcmdbHotfix(sonuc, DateTime.Now, satir, sonuc.Count,
+            $"{satir:N0} KB kaydı · {kayit.Count:N0} sunucu kimliği · adı bulunan {sonuc.Count:N0} ({string.Join(", ", notlar)})");
+    }
+
+    // kök kimlik (A_ROOT_CONTAINER, büyük harf onaltılık) → sunucu kısa adı (küçük harf): düğüm tabloları (Ucmdb:DugumTablolari; A_NAME / A_PRIMARY_DNS_NAME, IP biçimli ad atılır)
+    async Task<Dictionary<string, string>> KokAdlariAsync(OracleConnection c, Sema0 s, ICollection<string> kokler, List<string> notlar, CancellationToken ct)
+    {
+        var aranan = kokler as ISet<string> ?? new HashSet<string>(kokler, StringComparer.OrdinalIgnoreCase);
         var dugumAd = C.GetSection("DugumTablolari").Get<string[]>() is { Length: > 0 } dt ? dt.Select(Ad).ToList() :
             ["CDM_NT_1", "CDM_NODE_1", "CDM_HOST_NODE_1", "CDM_COMPUTER_1", "CDM_HOST_1", "CDM_UNIX_1"];
         var ad = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var notlar = new List<string>();
         foreach (var t in dugumAd.Where(s.Kolon.ContainsKey))
         {
-            if (ad.Count >= kayit.Count && kayit.Keys.All(ad.ContainsKey)) break;
+            if (ad.Count >= aranan.Count && aranan.All(ad.ContainsKey)) break;
             var kol = s.Kolon[t];
             var adKol = new[] { "A_NAME", "A_PRIMARY_DNS_NAME" }.Where(kol.ContainsKey).ToList();
             if (adKol.Count == 0 || !kol.ContainsKey(s.Id)) continue;
@@ -187,7 +201,7 @@ sealed partial class UcmdbService
                 {
                     if (r.IsDBNull(0)) continue;
                     var id = Deger(r.GetValue(0)).ToUpperInvariant();
-                    if (!kayit.ContainsKey(id) || ad.ContainsKey(id)) continue;
+                    if (!aranan.Contains(id) || ad.ContainsKey(id)) continue;
                     for (int i = 1; i <= adKol.Count; i++)
                         if (!r.IsDBNull(i) && Deger(r.GetValue(i)).Trim() is { Length: > 0 } v && !_ipRx.IsMatch(v))
                         { ad[id] = v.Split('.')[0].ToLowerInvariant(); n++; break; }
@@ -196,11 +210,46 @@ sealed partial class UcmdbService
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { notlar.Add($"{t}: okunamadı ({ex.Message})"); }
         }
-        var sonuc = new Dictionary<string, List<(string Kb, DateTime? Tarih)>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (id, l) in kayit)
-            if (ad.TryGetValue(id, out var h)) { if (!sonuc.TryGetValue(h, out var x)) sonuc[h] = x = []; x.AddRange(l); }
-        log.LogInformation("UCMDB hotfix: {Satir} KB satırı, {Kok} kök, {Sunucu} sunucu adı", satir, kayit.Count, sonuc.Count);
-        return new UcmdbHotfix(sonuc, DateTime.Now, satir, sonuc.Count,
-            $"{satir:N0} KB kaydı · {kayit.Count:N0} sunucu kimliği · adı bulunan {sonuc.Count:N0} ({string.Join(", ", notlar)})");
+        return ad;
+    }
+
+    // SÜRÜM KONTROL (Surum.cs; kullanıcı: "ucmdb kaynak olmaz mı"): CDM_INSTALLED_SOFTWARE_1'de adında kelimelerden biri geçen kurulumlar — Windows programlar listesi ve
+    // Linux rpm / deb paketleri (canlı dökümde A_VERSION "12.5.6.25941300" / "1.59-5.el9.noarch", A_FILE_SYSTEM_PATH, A_DISCOVERED_VENDOR, A_INSTALLATION_DATE epoch ms).
+    // LIKE baştaki joker yüzünden tam tarama (~3,25 milyon satır) — ürün başına çağrılır, Ucmdb:YazilimSorguSaniye=300. YALNIZ OKUR.
+    public record UcmdbYazilim(string Host, string Ad, string? Surum, string? Yol, string? Uretici, DateTime? Tarih);
+    public async Task<(List<UcmdbYazilim> L, string Not)> YazilimAsync(IReadOnlyCollection<string> kelimeler, CancellationToken ct)
+    {
+        if (!Acik) throw new InvalidOperationException("UCMDB tanımlı değil (Ucmdb:Baglanti).");
+        var kel = kelimeler.Select(k => Regex.Replace(k.ToLowerInvariant(), @"[^a-z0-9.+ \-]", "").Trim()).Where(k => k.Length >= 2).Distinct().ToList();
+        if (kel.Count == 0) return ([], "aranacak kelime yok");
+        using var c = await AcAsync(ct);
+        var s = await SemaAsync(c, ct);
+        string yt = Ad(C["YazilimTablosu"] ?? "CDM_INSTALLED_SOFTWARE_1");
+        if (!s.Kolon.TryGetValue(yt, out var yk)) throw new InvalidOperationException($"{Sema}.{yt} bulunamadı.");
+        string? ust = new[] { "A_ROOT_CONTAINER", "INLINE_COMPOSITION_END1" }.FirstOrDefault(yk.ContainsKey);
+        if (ust == null || !yk.ContainsKey(s.AdK)) throw new InvalidOperationException($"{yt}: A_ROOT_CONTAINER / A_NAME kolonu yok.");
+        string ustSec = yk[ust] == "RAW" ? $"RAWTOHEX({ust})" : $"UPPER({ust})";
+        string K(string a) => yk.ContainsKey(a) ? a : "NULL";
+        var kayit = new List<(string Kok, string Ad, string? Surum, string? Yol, string? Uretici, DateTime? Tarih)>();
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.CommandText = $"SELECT {ustSec}, {s.AdK}, {K("A_VERSION")}, {K("A_FILE_SYSTEM_PATH")}, {K("A_DISCOVERED_VENDOR")}, {K("A_INSTALLATION_DATE")} FROM {Sema}.{yt} WHERE "
+                + string.Join(" OR ", kel.Select(k => $"LOWER({s.AdK}) LIKE '%{k}%'"));
+            cmd.CommandTimeout = Math.Max(SorguSn, C.GetValue("YazilimSorguSaniye", 300));
+            cmd.FetchSize = 4 * 1024 * 1024;
+            using var r = await cmd.ExecuteReaderAsync(ct);
+            string? D(int i) => r.IsDBNull(i) ? null : Deger(r.GetValue(i)).Trim() is { Length: > 0 } v ? v : null;
+            while (await r.ReadAsync(ct))
+            {
+                if (D(0) is not { } kok || D(1) is not { } adv) continue;
+                DateTime? t = double.TryParse(D(5), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ms) && ms > 0
+                    ? DateTimeOffset.FromUnixTimeMilliseconds((long)ms).LocalDateTime : null;
+                kayit.Add((kok.ToUpperInvariant(), adv, D(2), D(3), D(4), t));
+            }
+        }
+        var notlar = new List<string>();
+        var ad = await KokAdlariAsync(c, s, kayit.Select(x => x.Kok).ToHashSet(StringComparer.OrdinalIgnoreCase), notlar, ct);
+        var l = kayit.Where(x => ad.ContainsKey(x.Kok)).Select(x => new UcmdbYazilim(ad[x.Kok], x.Ad, x.Surum, x.Yol, x.Uretici, x.Tarih)).ToList();
+        return (l, $"{kayit.Count:N0} kayıt · adı bulunan sunucu kaydı {l.Count:N0} ({string.Join(", ", notlar)})");
     }
 }

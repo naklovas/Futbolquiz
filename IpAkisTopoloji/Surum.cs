@@ -23,38 +23,40 @@ record SrmUrunOzet(string Urun, int Sunucu, List<SrmSurumSay> Surumler);
 record SrmRapor(DateTime Tarih, List<SrmUrunOzet> Urunler, List<SrmSunucu> Sunucular, List<string> Uyarilar, string Kaynak, List<string> Kurallar,
     List<string>? NessusUrunler = null, bool NessusAcik = false, DateTime? SplunkZamani = null);
 
-sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, NessusService nessus, UpdateService update, ILogger<SurumService> log)
+sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, NessusService nessus, UpdateService update, UcmdbService ucmdb, ILogger<SurumService> log)
 {
     IConfigurationSection C => cfg.GetSection("Surum");
 
     // Ürün kuralı: Kelime = Splunk ön süzgeci (DisplayName="*kelime*"), Desen = DisplayName'in tamamına uyması gereken kesin kural, Haric = atılacaklar,
     // SurumAd = sürümü addan alan desen (s grubu; Java için j + u grupları → "8u251"), yoksa DisplayVersion. NessusDesen = Nessus plugin adı.
-    sealed record Kural(string Urun, string[] Kelime, Regex? Desen, Regex? Haric, Regex? SurumAd, Regex? NessusDesen);
+    // LinuxDesen / LinuxKelime: UCMDB'deki Linux paket adı (rpm / deb: java-17-openjdk, nodejs, httpd…; kullanıcı: "ucmdb kaynak olmaz mı")
+    sealed record Kural(string Urun, string[] Kelime, Regex? Desen, Regex? Haric, Regex? SurumAd, Regex? NessusDesen, string[] LinuxKelime, Regex? LinuxDesen);
 
     static Regex? R(string? d) => string.IsNullOrWhiteSpace(d) ? null : new Regex(d, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200));
 
     // Varsayılan kurallar: canlıdaki gerçek adlara göre (Splunk InstalledApps, 18.12.2026): "Java 8 Update 251 (64-bit)", "Java(TM) SE Development Kit 17.0.3.1 (64-bit)",
     // "Java SE Development Kit 8 Update 331 (64-bit)", "Microsoft .NET Runtime - 6.0.13 (x64)", "Microsoft ASP.NET Core 6.0.13 Shared Framework (x64)",
     // "Microsoft .NET Host - 8.0.8 (x86)" (runtime'ın parçası, ayrı sayılmaz). Surum:Urunler verilirse bunların yerine geçer.
-    static readonly (string Urun, string Kelime, string Desen, string? Haric, string? SurumAd, string? Nessus)[] Varsayilan =
+    static readonly (string Urun, string Kelime, string Desen, string? Haric, string? SurumAd, string? Nessus, string? LKelime, string? LDesen)[] Varsayilan =
     [
         ("Java (JRE)", "Java", @"^Java(\(TM\))?\s*\d+\s+Update\s+\d+", @"Development Kit|Auto Updater|JavaScript|Console",
-            @"^Java(?:\(TM\))?\s*(?<j>\d+)\s+Update\s+(?<u>\d+)", @"^(Oracle )?Java (Runtime Environment|JRE|SE)\b"),
+            @"^Java(?:\(TM\))?\s*(?<j>\d+)\s+Update\s+(?<u>\d+)", @"^(Oracle )?Java (Runtime Environment|JRE|SE)\b", "jre", @"^jre-?\d"),
         ("Java (JDK)", "Java", @"^Java(\(TM\))?\s*SE\s+Development\s+Kit\b", null,
-            @"Development Kit\s+(?:(?<j>\d+)\s+Update\s+(?<u>\d+)|(?<s>\d[\d.]*))", @"^(Oracle )?Java (SE )?(Development Kit|JDK)\b"),
+            @"Development Kit\s+(?:(?<j>\d+)\s+Update\s+(?<u>\d+)|(?<s>\d[\d.]*))", @"^(Oracle )?Java (SE )?(Development Kit|JDK)\b", "jdk", @"^jdk-?\d"),
         ("Java (OpenJDK)", "Temurin|Corretto|Zulu|OpenJDK|Semeru|Liberica", @"^(Eclipse Temurin|Amazon Corretto|Azul Zulu|Zulu|Microsoft Build of OpenJDK|OpenJDK|AdoptOpenJDK|IBM Semeru|Liberica)\b",
-            null, null, @"^(OpenJDK|Eclipse Temurin|Amazon Corretto|Azul Zulu)\b"),
-        (".NET (Core / 5+) runtime", ".NET", @"^Microsoft (\.NET( Core)? Runtime|Windows Desktop Runtime) - \d", null, @" - (?<s>\d+\.\d+\.\d+)", @"^Microsoft \.NET (Core|\d)"),
+            null, null, @"^(OpenJDK|Eclipse Temurin|Amazon Corretto|Azul Zulu)\b", "openjdk", @"^java-\d[\d.]*-openjdk(-headless)?$"),
+        (".NET (Core / 5+) runtime", ".NET", @"^Microsoft (\.NET( Core)? Runtime|Windows Desktop Runtime) - \d", null, @" - (?<s>\d+\.\d+\.\d+)", @"^Microsoft \.NET (Core|\d)",
+            "dotnet-runtime", @"^dotnet-runtime-\d"),
         ("ASP.NET Core runtime", "ASP.NET Core|Windows Server Hosting", @"^Microsoft (ASP\.NET Core \d[\d.]* (Shared Framework|Runtime)|\.NET( Core)? \d[\d.]* - Windows Server Hosting)",
-            @"Targeting|Module", @"(?<s>\d+\.\d+\.\d+)", @"^(Microsoft )?ASP\.NET Core\b"),
-        (".NET Framework", ".NET Framework", @"^Microsoft \.NET Framework \d[\d.]*( \(\w+\))?$", null, @"Framework (?<s>\d[\d.]*)", @"^Microsoft \.NET Framework\b"),
-        ("Node.js", "Node.js", @"^Node\.js\b", null, null, @"^Node\.js\b"),
-        ("PHP", "PHP", @"^PHP\b", @"phpMyAdmin|Manager|Tools", null, @"^PHP\b"),
-        ("nginx", "nginx", @"^nginx\b", null, null, @"^nginx\b"),
-        ("Apache Tomcat", "Tomcat", @"^Apache Tomcat\b", null, null, @"^Apache Tomcat\b"),
-        ("Apache HTTP Server", "Apache HTTP", @"^Apache HTTP Server\b", null, null, @"^Apache HTTP Server\b"),
-        ("Python", "Python", @"^Python \d+\.\d+\.\d+ \((64|32)-bit\)$", null, @"^Python (?<s>\d+\.\d+\.\d+)", @"^Python\b"),
-        ("OpenSSL", "OpenSSL", @"^OpenSSL\b", null, null, @"^OpenSSL\b"),
+            @"Targeting|Module", @"(?<s>\d+\.\d+\.\d+)", @"^(Microsoft )?ASP\.NET Core\b", "aspnetcore-runtime", @"^aspnetcore-runtime-\d"),
+        (".NET Framework", ".NET Framework", @"^Microsoft \.NET Framework \d[\d.]*( \(\w+\))?$", null, @"Framework (?<s>\d[\d.]*)", @"^Microsoft \.NET Framework\b", null, null),
+        ("Node.js", "Node.js", @"^Node\.js\b", null, null, @"^Node\.js\b", "nodejs", @"^nodejs$"),
+        ("PHP", "PHP", @"^PHP\b", @"phpMyAdmin|Manager|Tools|^php-pecl|^php-pear", null, @"^PHP\b", "php", @"^php(\d+)?(-cli|-fpm|-common)?$"),
+        ("nginx", "nginx", @"^nginx\b", null, null, @"^nginx\b", "nginx", @"^nginx$"),
+        ("Apache Tomcat", "Tomcat", @"^Apache Tomcat\b", null, null, @"^Apache Tomcat\b", "tomcat", @"^tomcat\d*$"),
+        ("Apache HTTP Server", "Apache HTTP", @"^Apache HTTP Server\b", null, null, @"^Apache HTTP Server\b", "httpd", @"^httpd$"),
+        ("Python", "Python", @"^Python \d+\.\d+\.\d+ \((64|32)-bit\)$", null, @"^Python (?<s>\d+\.\d+\.\d+)", @"^Python\b", "python", @"^python3(\.\d+)?$"),
+        ("OpenSSL", "OpenSSL", @"^OpenSSL\b", null, null, @"^OpenSSL\b", "openssl", @"^openssl$"),
     ];
 
     List<Kural>? _kural; string? _kuralHata;
@@ -69,12 +71,13 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
                 foreach (var x in ozel)
                 {
                     if (x["Urun"] is not { Length: > 0 } u || x["Desen"] is not { Length: > 0 } d) continue;
-                    l.Add(new Kural(u, (x["Kelime"] ?? u).Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), R(d), R(x["Haric"]), R(x["SurumAd"]), R(x["NessusDesen"])));
+                    l.Add(new Kural(u, (x["Kelime"] ?? u).Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), R(d), R(x["Haric"]), R(x["SurumAd"]), R(x["NessusDesen"]),
+                        (x["LinuxKelime"] ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), R(x["LinuxDesen"])));
                 }
             else
-                foreach (var v in Varsayilan) l.Add(new Kural(v.Urun, v.Kelime.Split('|'), R(v.Desen), R(v.Haric), R(v.SurumAd), R(v.Nessus)));
+                foreach (var v in Varsayilan) l.Add(new Kural(v.Urun, v.Kelime.Split('|'), R(v.Desen), R(v.Haric), R(v.SurumAd), R(v.Nessus), v.LKelime?.Split('|') ?? [], R(v.LDesen)));
         }
-        catch (ArgumentException ex) { _kuralHata = "Surum:Urunler'de geçersiz desen: " + ex.Message; log.LogWarning("{H}", _kuralHata); l = Varsayilan.Select(v => new Kural(v.Urun, v.Kelime.Split('|'), R(v.Desen), R(v.Haric), R(v.SurumAd), R(v.Nessus))).ToList(); }
+        catch (ArgumentException ex) { _kuralHata = "Surum:Urunler'de geçersiz desen: " + ex.Message; log.LogWarning("{H}", _kuralHata); l = Varsayilan.Select(v => new Kural(v.Urun, v.Kelime.Split('|'), R(v.Desen), R(v.Haric), R(v.SurumAd), R(v.Nessus), v.LKelime?.Split('|') ?? [], R(v.LDesen))).ToList(); }
         return _kural = l;
     }
 
@@ -94,6 +97,30 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
     }
     // Nessus Java sürümü "1.8.0_251" → "8u251" (Splunk adıyla aynı yazım)
     internal static string JavaSurum(string s) => Regex.Match(s, @"^1\.(\d+)\.0_(\d+)") is { Success: true } m ? $"{m.Groups[1].Value}u{m.Groups[2].Value}" : s;
+    // UCMDB satırı Linux paketi mi: yol "/" ile başlar ya da sürüm rpm / deb biçiminde ("1.59-5.el9.noarch", "1.24.0-1ubuntu1")
+    static readonly Regex Rpm = new(@"-\S*(el\d|fc\d|amzn|sles|suse|ubuntu|deb\d)|\.(noarch|x86_64|aarch64|i686|ppc64le|s390x)$", RegexOptions.IgnoreCase);
+    internal static bool LinuxMi(string? surum, string? yol) => (yol?.StartsWith('/') ?? false) || (surum != null && Rpm.IsMatch(surum));
+    // "1:1.24.0-1.el9.x86_64" → "1.24.0"; Java "1.8.0.392.b08-4.el9" → "8u392", "17.0.9.0.9-2.el9" → "17.0.9"
+    internal static string LinuxSurum(string urun, string? v)
+    {
+        if (string.IsNullOrWhiteSpace(v)) return "?";
+        v = Regex.Replace(v.Trim(), @"\.(noarch|x86_64|aarch64|i686|ppc64le|s390x)$", "", RegexOptions.IgnoreCase);
+        v = Regex.Replace(v, @"^\d+:", "");
+        if (v.IndexOf('-') is int i and > 0) v = v[..i];
+        if (urun.StartsWith("Java"))
+        {
+            if (Regex.Match(v, @"^1\.(\d+)\.0[._](\d+)") is { Success: true } m) return $"{m.Groups[1].Value}u{m.Groups[2].Value}";
+            if (Regex.Match(v, @"^(\d{2,})\.(\d+)\.(\d+)") is { Success: true } m2) return $"{m2.Groups[1].Value}.{m2.Groups[2].Value}.{m2.Groups[3].Value}";
+        }
+        return v;
+    }
+    // UCMDB kaydı bu ürünün mü: Linux paketinde LinuxDesen, Windows programında aynı ad kuralı (Tani)
+    static (string Urun, string Surum)? TaniUcmdb(Kural r, string ad, string? surum, string? yol)
+    {
+        if (LinuxMi(surum, yol))
+            return r.LinuxDesen?.IsMatch(ad) == true && !(r.Haric?.IsMatch(ad) ?? false) ? (r.Urun, LinuxSurum(r.Urun, surum)) : null;
+        return Tani([r], ad, surum);
+    }
     // Nessus zafiyet plugin'i değil, tespit / kurulum plugin'i
     static readonly Regex NessusTespit = new(@"\b(Detection|Detected|Installed|Installation)\b", RegexOptions.IgnoreCase);
     static readonly Regex NessusZafiyet = new(@"<|Unsupported|Vulnerab|Multiple|Denial|Remote Code|Disclosure|Bypass|XSS|Injection|Overflow|Security Update|\bCVE-", RegexOptions.IgnoreCase);
@@ -101,19 +128,20 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
     // ÖNBELLEK: Splunk (tüm ürünler tek sorgu — "*kelime*" süzgeci indeksten süzülemediği için ürün başına sorgu süre kazandırmaz) ve Nessus ÜRÜN BAŞINA
     // (kullanıcı: "ürün seçelim" — Nessus yalnız seçilen ürünün tespit plugin'leri; .NET Framework Detection gibi plugin'ler binlerce sunucuda, hepsini birden çekmek ilk açılışı uzatıyordu)
     sealed record SplunkVeri(List<(string Host, SrmKurulum K)> L, List<string> Uyari, string Kaynak, DateTime T);
-    sealed record NessusVeri(List<(string Ip, string? Dns, string? Netbios, SrmKurulum K)> L, List<string> Uyari, DateTime T);
+    sealed record NessusVeri(List<(string Ip, string? Dns, string? Netbios, SrmKurulum K)> L, List<string> Uyari, DateTime T, List<(string Host, SrmKurulum K)>? U = null, string? UNot = null);
     SplunkVeri? _splunk;
     readonly Dictionary<string, NessusVeri> _nessusUrun = new();
     readonly SemaphoreSlim _kilit = new(1, 1), _nKilit = new(1, 1);
     TimeSpan Onbellek => TimeSpan.FromMinutes(Math.Max(1, C.GetValue("OnbellekDakika", 60)));
     bool NessusAcik => C.GetValue("Nessus", true) && nessus.Acik;
+    bool UcmdbAcik => C.GetValue("Ucmdb", true) && ucmdb.Acik;
 
     // urun verilirse o ürünün Nessus kurulumları da (önbellekte yoksa) getirilir; rapor Splunk + o ana kadar getirilmiş ürünlerin Nessus kurulumlarıdır
     public async Task<SrmRapor> RaporAsync(bool yenile, CancellationToken ct, string? urun = null)
     {
         if (yenile) lock (_nessusUrun) _nessusUrun.Clear();
         var sv = await SplunkAsync(yenile, ct);
-        if (!string.IsNullOrWhiteSpace(urun) && NessusAcik && Kurallar().Any(k => k.Urun == urun && k.NessusDesen != null)) await NessusUrunAsync(urun, ct);
+        if (!string.IsNullOrWhiteSpace(urun) && Kurallar().FirstOrDefault(k => k.Urun == urun) is { } kr && ((NessusAcik && kr.NessusDesen != null) || UcmdbAcik)) await NessusUrunAsync(urun, ct);
         return await BirlestirAsync(sv, ct);
     }
 
@@ -169,9 +197,12 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
         {
             if (Taze()) return;
             var uyari = new List<string>();
-            var l = await NessusAsync(Kurallar().Where(k => k.Urun == urun).ToList(), uyari, ct);
-            lock (_nessusUrun) _nessusUrun[urun] = new NessusVeri(l, uyari, DateTime.UtcNow);
-            log.LogInformation("Sürüm (Nessus · {U}): {N} kurulum", urun, l.Count);
+            var kr = Kurallar().Where(k => k.Urun == urun).ToList();
+            var tN = NessusAcik && kr.Any(k => k.NessusDesen != null) ? NessusAsync(kr, uyari, ct) : Task.FromResult(new List<(string Ip, string? Dns, string? Netbios, SrmKurulum K)>());
+            var tU = UcmdbAcik ? UcmdbAsync(kr, uyari, ct) : Task.FromResult<(List<(string Host, SrmKurulum K)>, string?)>(([], null));
+            var l = await tN; var (u, uNot) = await tU;
+            lock (_nessusUrun) _nessusUrun[urun] = new NessusVeri(l, uyari, DateTime.UtcNow, UcmdbAcik ? u : null, uNot);
+            log.LogInformation("Sürüm (Nessus + UCMDB · {U}): Nessus {N}, UCMDB {M} kurulum", urun, l.Count, u.Count);
         }
         finally { _nKilit.Release(); }
     }
@@ -184,7 +215,7 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
         uyari.AddRange(sv.Uyari);
         List<(string Urun, NessusVeri V)> nv;
         lock (_nessusUrun) nv = _nessusUrun.Where(x => DateTime.UtcNow - x.Value.T < Onbellek).Select(x => (x.Key, x.Value)).OrderBy(x => x.Key).ToList();
-        foreach (var (u, v) in nv) uyari.AddRange(v.Uyari);
+        foreach (var (u, v) in nv) { uyari.AddRange(v.Uyari); }
         var o = await update.OrtakAsync(uyari, ct);
         var vm = await update.VmIpAsync(ct);
 
@@ -219,7 +250,14 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
                 n++;
                 Ekle(ad, k, ip);
             }
-            nSay.Add($"{u} {n:N0}");
+            int m = 0;
+            foreach (var (h, k) in v.U ?? [])
+            {
+                if (haric?.IsMatch(UpdateService.KisaAd(h)) == true) continue;
+                m++;
+                Ekle(h, k, null);
+            }
+            nSay.Add($"{u} (Nessus {n:N0}{(v.U != null ? $", UCMDB {m:N0}" : "")})");
         }
 
         var env = o.Env;
@@ -243,18 +281,38 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
             return new SrmUrunOzet(u, su.Count, su.SelectMany(s => s.Kurulumlar.Where(x => x.Urun == u).Select(x => (s.Host, x.Surum))).Distinct()
                 .GroupBy(x => x.Surum).Select(g => new SrmSurumSay(g.Key, g.Count())).OrderByDescending(x => SurumSira(x.Surum)).ToList());
         }).ToList();
+        string ekAd = string.Join(" + ", new[] { NessusAcik ? "Nessus" : null, UcmdbAcik ? "UCMDB" : null }.OfType<string>());
         string kaynak = sv.Kaynak
-            + (!C.GetValue("Nessus", true) ? " · Nessus kapalı (Surum:Nessus)" : !nessus.Acik ? " · Nessus tanımlı değil"
-               : nv.Count == 0 ? $" · Nessus: ürün seçilince o ürün için sorgulanır (son {C.GetValue("NessusGun", 30)} gün)"
-               : $" · Nessus tespit plugin'leri (son {C.GetValue("NessusGun", 30)} gün), getirilen ürünler: {string.Join(", ", nSay)} kurulum")
+            + (ekAd.Length == 0 ? " · Nessus / UCMDB tanımlı değil ya da kapalı (Surum:Nessus / Surum:Ucmdb)"
+               : nv.Count == 0 ? $" · {ekAd}: ürün seçilince o ürün için sorgulanır"
+               : $" · {ekAd} (Nessus son {C.GetValue("NessusGun", 30)} gün), getirilen ürünler: {string.Join(", ", nSay)} kurulum")
+            + string.Concat(nv.Select(x => x.V.UNot).OfType<string>().Select(n => " · " + n))
             + $" · sunucu bilgisi: MSY / ÇSY + ERT · {sunucular.Count:N0} sunucu";
         return new SrmRapor(DateTime.Now, ozet, sunucular, uyari, kaynak,
             kural.Select(k => $"{k.Urun}: ad {k.Desen}{(k.Haric != null ? $" (hariç {k.Haric})" : "")}{(k.NessusDesen != null ? $" · Nessus {k.NessusDesen}" : "")}").ToList(),
-            nv.Select(x => x.Urun).ToList(), NessusAcik, sv.T.ToLocalTime());
+            nv.Select(x => x.Urun).ToList(), NessusAcik || UcmdbAcik, sv.T.ToLocalTime());
     }
 
     // Sürüm sıralaması: sayı parçaları 6 haneye doldurulur ("8u251" → 8 / 251)
     internal static string SurumSira(string s) => string.Join(".", Regex.Matches(s, @"\d+").Select(m => m.Value.PadLeft(6, '0')));
+
+    // UCMDB kurulu yazılım: ürünün Windows + Linux kelimeleriyle CDM_INSTALLED_SOFTWARE_1, sonra ad kuralı (Windows) / Linux paket kuralı
+    async Task<(List<(string Host, SrmKurulum K)>, string?)> UcmdbAsync(List<Kural> kural, List<string> uyari, CancellationToken ct)
+    {
+        string urunler = string.Join(", ", kural.Select(k => k.Urun));
+        try
+        {
+            var kel = kural.SelectMany(k => k.Kelime.Concat(k.LinuxKelime)).Where(k => k.Length >= 2).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var (l, not) = await ucmdb.YazilimAsync(kel, ct);
+            var sonuc = new List<(string, SrmKurulum)>();
+            foreach (var y in l)
+                foreach (var r in kural)
+                    if (TaniUcmdb(r, y.Ad.Trim(), y.Surum, y.Yol) is { } t)
+                    { sonuc.Add((y.Host, new SrmKurulum(t.Urun, t.Surum, y.Ad.Trim(), y.Yol, "UCMDB", y.Tarih, y.Uretici))); break; }
+            return (sonuc, $"UCMDB ({urunler}): {not}");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { uyari.Add($"UCMDB ({urunler}) okunamadı: " + ex.Message); return ([], null); }
+    }
 
     async Task<List<(string Ip, string? Dns, string? Netbios, SrmKurulum K)>> NessusAsync(List<Kural> kural, List<string> uyari, CancellationToken ct)
     {

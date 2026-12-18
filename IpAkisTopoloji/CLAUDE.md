@@ -2030,3 +2030,11 @@ tek ürün de tüm InstalledApps'i okur, ürün başına sorgu kazandırmaz); Ne
 sonuç ürün başına önbellekte (`_nessusUrun`, OnbellekDakika); rapor = Splunk (`_splunk`) + getirilmiş ürünlerin Nessus kurulumları (`BirlestirAsync`); `yenile` Nessus
 önbelleğini de siler. `SrmRapor.NessusUrunler`, `NessusAcik`, `SplunkZamani`. Sayfa: kart / ürün seçicide `nessusGetir` ("Nessus: X kurulumları getiriliyor…" `#nDurum`).
 Splunk bağlantı hatası: `SplunkService.ExportAsync` bağlantı hiç kurulamadıysa (SocketException, `BaglantiKurulamadi`) süre sınırlı sorguda da bir kez yeniden dener.
+UCMDB KAYNAĞI (kullanıcı: "ucmdb kaynak olmaz mı"; canlı döküm `/api/ucmdb/dokum?tablo=CDM_INSTALLED_SOFTWARE_1`: 109 kolon, A_VERSION, A_FILE_SYSTEM_PATH,
+A_DISCOVERED_VENDOR, A_INSTALLATION_DATE epoch ms, A_RELEASE; Linux rpm satırları da var — "perl-Text-Template" "1.59-5.el9.noarch", yol /usr/share/doc/): ürün seçilince
+Nessus'la PARALEL `UcmdbService.YazilimAsync(kelimeler)` (UcmdbYama.cs; `LOWER(A_NAME) LIKE '%k%'` OR'lu tam tarama, `Ucmdb:YazilimSorguSaniye`=300; kök kimlik → sunucu adı
+ortak `KokAdlariAsync` — HotfixOkuAsync da bunu kullanır). Satır Linux mu: yol "/" ile başlar ya da sürüm rpm / deb biçimi (`LinuxMi`) → ürünün `LinuxDesen`'i (java-N-openjdk[-headless]
+→ Java (OpenJDK), jre / jdk, dotnet-runtime-N, aspnetcore-runtime-N, nodejs, php[-cli|-fpm|-common], nginx, tomcatN, httpd, python3[.N], openssl; -devel / -libs / -tools /
+php-pecl… girmez), sürüm `LinuxSurum` (epoch / release / mimari atılır: "1:1.24.0-1.el9.x86_64" → 1.24.0, Java "1.8.0.392.b08" → 8u392, "17.0.9.0.9" → 17.0.9); değilse Windows
+ad kuralı (Tani, A_VERSION). Kaynak "UCMDB" (aynı sürüm başka kaynakta → "Splunk + UCMDB"). `Surum:Ucmdb`=true; `Surum:Urunler` öğelerinde `LinuxKelime` / `LinuxDesen`.
+Canlıda Oracle denenmedi; LinuxSurum / LinuxMi derlenmiş DLL'den, paket kuralları örnek adlarla denendi.
