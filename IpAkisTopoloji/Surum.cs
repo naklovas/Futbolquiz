@@ -356,7 +356,7 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
                 .GroupBy(x => x.Surum).Select(g => new SrmSurumSay(g.Key, g.Count())).OrderByDescending(x => SurumSira(x.Surum)).ToList());
         }).ToList();
         string kaynak = sv.Kaynak
-            + (ek.N != null ? $" · Nessus tespit plugin'leri (son {C.GetValue("NessusGun", nessus.AcikGun)} gün): {n:N0} kurulum" : " · Nessus kapalı / tanımlı değil")
+            + (ek.N != null ? $" · Nessus tespit + zafiyet plugin'leri (son {C.GetValue("NessusGun", nessus.AcikGun)} gün): {n:N0} kurulum" : " · Nessus kapalı / tanımlı değil")
             + (ek.U != null ? $" · UCMDB kurulu yazılım: {m:N0} kurulum" : " · UCMDB kapalı / tanımlı değil")
             + (ek.Cb != null ? $" · Carbon Black (son {C.GetValue("CbSaat", 24)} saat çalışan): {c:N0} süreç yolu" : CbAcik ? " · Carbon Black okunamadı" : " · Carbon Black kapalı")
             + (ek.UNot != null ? " · " + ek.UNot : "")
