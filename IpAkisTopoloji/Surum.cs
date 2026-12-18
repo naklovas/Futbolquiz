@@ -455,7 +455,8 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
             if (kesik) uyari.Add($"Nessus ({urunler}): sayfa sınırına takıldı (Surum:NessusMaxSayfa), bazı kurulumlar eksik olabilir.");
             foreach (var x in l)
             {
-                if (!int.TryParse(x.PluginId, out int n) || !sec.TryGetValue(n, out var pl)) continue;
+                // kaydın kendi plugin adıyla da (özetteki ad farklı gelse bile paket / modül listesi sızmasın — kullanıcı: "hâlâ Node.js Modules Installed kayıtları var")
+                if (!int.TryParse(x.PluginId, out int n) || !sec.TryGetValue(n, out var pl) || NessusAlt.IsMatch(x.PluginAd)) continue;
                 var urun = pl.Urun;
                 DateTime? son = x.Son > 0 ? DateTimeOffset.FromUnixTimeSeconds(x.Son).LocalDateTime : null;
                 var ks = NessusService.KurulumOku(x.Metin);

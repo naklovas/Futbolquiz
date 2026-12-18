@@ -2071,3 +2071,5 @@ PAKET / MODÜL PLUGIN'LERİ (kullanıcı: "node js versiyon 0.0.1, 40 sunucuda" 
 Component(s) geçen Nessus plugin'leri hiçbir ürün için sürüm kaynağı değil (Python Packages, PHP Extensions… da); tanıda "paket / modül listesi (ürünün sürümü değil)".
 VARLIK MUHAFIZI / VARLIK SAHİBİ (kullanıcı: "varlık muhafızı ve varlık sahibi bilgilerini de ekler misin"): `SrmSunucu.Muhafiz` / `VarlikSahibi` — sunucunun IP'lerindeki ERT
 kayıtlarının VARLIKMUHAFIZI / UYGULAMAVARLIKSAHIBI değerleri (farklıysa " | ", en çok 4; `Birlesik`); sayfada iki kolon + aramada, Excel'de VARLIK MUHAFIZI / UYGULAMA VARLIK SAHİBİ.
+(devam) Kullanıcı: "hâlâ Node.js Modules Installed kayıtları var" → `NessusAlt` artık her KAYDIN kendi plugin adına da uygulanır (özetteki ad farklı gelse de sızmaz);
+sahte Nessus'ta özet adı "Node.js Installed" olup kaydı "Modules Installed" olan satır atıldı.
