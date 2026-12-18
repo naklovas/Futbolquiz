@@ -1444,9 +1444,9 @@ app.MapGet("/api/update/excel", async (string? cve, int? gun, bool? canli, HttpC
 });
 // Sürüm kontrol (Surum.cs, wwwroot/surum.html): Java / PHP / Node.js / nginx / .NET … sürümleri sunucu sunucu — Splunk kurulu programlar + Nessus tespit plugin'leri;
 // yetki /api/surumkontrol → Update | Zafiyet (Yetki.SayfaYetkisi)
-app.MapGet("/api/surumkontrol", async (bool? yenile, SurumService s, CancellationToken ct) =>
+app.MapGet("/api/surumkontrol", async (bool? yenile, string? urun, SurumService s, CancellationToken ct) =>
 {
-    try { return Results.Ok(await s.RaporAsync(yenile == true, ct)); }
+    try { return Results.Ok(await s.RaporAsync(yenile == true, ct, urun)); }
     catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException or HttpRequestException) { return Results.BadRequest(new { error = ex.Message }); }
 });
 app.MapGet("/api/surumkontrol/excel", async (HttpContext ctx, IConfiguration cfg, SurumService s, CancellationToken ct) =>

@@ -2025,3 +2025,8 @@ Nessus DNS / NetBIOS); aynı ürün + sürüm iki kaynakta → "Splunk + Nessus"
 dolu olduğundan): GET `/api/surumkontrol?yenile=`, `/api/surumkontrol/excel` (Disari; sayfalar Kurulumlar, Sürüm dağılımı, Bilgi). Sayfa: ürün kartları (tıkla → ürün), seçili ürünün
 sürüm dağılımı (yeniden eskiye, tıkla → sürüm), süzgeçler ürün / sürüm / kaynak (Splunk / Nessus / ikisinde) / MSY-ÇSY / internete açık / "birden çok sürümlü" (aynı sunucuda iki Java),
 satır = sunucu × kurulum (kurulum adı, üretici, klasör). EOL işaretleme YOK (sorulacak). Sahte Splunk + Nessus ile gürültü elemesi, birleştirme ve sayfa denendi.
+NESSUS ÜRÜN SEÇİLİNCE (kullanıcı: "neden her şeyi tarıyoruz, ürün seçelim"): Splunk tek sorgu kalır (`DisplayName="*kelime*"` baştaki joker yüzünden indeksten süzülemez —
+tek ürün de tüm InstalledApps'i okur, ürün başına sorgu kazandırmaz); Nessus ilk açılışta ÇAĞRILMAZ, `/api/surumkontrol?urun=X` yalnız o ürünün tespit plugin'lerini sorar,
+sonuç ürün başına önbellekte (`_nessusUrun`, OnbellekDakika); rapor = Splunk (`_splunk`) + getirilmiş ürünlerin Nessus kurulumları (`BirlestirAsync`); `yenile` Nessus
+önbelleğini de siler. `SrmRapor.NessusUrunler`, `NessusAcik`, `SplunkZamani`. Sayfa: kart / ürün seçicide `nessusGetir` ("Nessus: X kurulumları getiriliyor…" `#nDurum`).
+Splunk bağlantı hatası: `SplunkService.ExportAsync` bağlantı hiç kurulamadıysa (SocketException, `BaglantiKurulamadi`) süre sınırlı sorguda da bir kez yeniden dener.
