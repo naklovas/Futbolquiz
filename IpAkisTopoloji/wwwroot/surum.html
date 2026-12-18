@@ -81,12 +81,12 @@
   <section class="panel" style="display:grid;gap:12px">
     <div class="tools">
       <button type="button" id="getir" class="primary">Getir</button>
-      <button type="button" id="yenile" title="Splunk şimdi yeniden sorgulanır (birkaç dakika sürebilir), Nessus sonuçları da tazelenir; Getir son sonucu (en çok 1 saatlik) açar">↻ Yeniden sorgula</button>
+      <button type="button" id="yenile" title="Dört kaynak şimdi yeniden sorgulanır (birkaç dakika sürebilir); Getir son sonucu (en çok 1 saatlik) açar, yoksa sorgular">↻ Yeniden sorgula</button>
       <span class="sub" id="zaman"></span>
       <span class="sp"></span>
       <button type="button" id="excel">📊 Excel</button>
     </div>
-    <div class="run" id="run"><span class="sub">"Getir" ile son sonuç açılır; yoksa Splunk sorgulanır. Nessus, UCMDB ve Carbon Black, ürün seçilince yalnız o ürün için sorgulanır.</span></div>
+    <div class="run" id="run"><span class="sub">"Getir" Splunk, Nessus, UCMDB ve Carbon Black'i tüm ürünler için birlikte sorgular (birkaç dakika sürebilir); son 1 saatte alınmış sonuç varsa hemen açılır.</span></div>
     <div id="uyari"></div>
     <div class="sub" id="nDurum"></div>
     <div class="stats" id="stats"></div>
@@ -122,49 +122,43 @@ const tarih = d => d ? new Date(d).toLocaleString("tr-TR", { dateStyle: "short",
 // sürüm sıralaması: sayı parçaları ("8u251" → 8, 251)
 const sira = s => (String(s).match(/\d+/g) || []).map(n => n.padStart(6, "0")).join(".");
 const osKisa = o => String(o ?? "").replace(/\s*CPU:.*$/i, "").replace(/^Microsoft\s+/i, "").replace(/\s*\((32|64)-bit\)/i, "").replace(/^Windows Server/i, "Server");
-const st = { veri: null, satir: [], limit: 1000, nYukleniyor: null };
+const st = { veri: null, satir: [], limit: 1000 };
 
-// Splunk tüm ürünler için tek sorguda; Nessus yalnız seçilen ürün için (ürün seçilince ?urun=, sonuç sunucuda ürün başına saklanır)
+// TEK SEFERDE: Getir sunucuda arka plan işini başlatır (Splunk + Nessus + UCMDB + Carbon Black, tüm ürünler); hazır olana kadar 3 sn'de bir yoklanır, kaynak başına aşama gösterilir
 async function getir(yenile) {
   $("#getir").disabled = $("#yenile").disabled = true;
-  const u = $("#urunF").value;
-  $("#run").className = "run"; $("#run").innerHTML = `<span><span class="spinner"></span> ${yenile ? "Splunk yeniden sorgulanıyor (birkaç dakika sürebilir)…" : "Yükleniyor…"}</span>`;
+  $("#run").className = "run"; $("#run").innerHTML = `<span><span class="spinner"></span> Başlatılıyor…</span>`;
   try {
-    const r = await fetch("api/surumkontrol?" + new URLSearchParams({ ...(yenile ? { yenile: "true" } : {}), ...(u ? { urun: u } : {}) })); const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-    yukle(j);
+    for (let ilk = true; ; ilk = false) {
+      const r = await fetch("api/surumkontrol" + (ilk && yenile ? "?yenile=true" : "")); const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+      if (j.hata) throw new Error(j.hata);
+      if (j.hazir) { yukle(j.rapor); break; }
+      const dk = Math.floor(j.gecen / 60), sn = j.gecen % 60;
+      $("#run").innerHTML = `<span><span class="spinner"></span> Splunk, Nessus, UCMDB ve Carbon Black tüm ürünler için sorgulanıyor — ${dk ? dk + " dk " : ""}${sn} sn geçti (birkaç dakika sürebilir; sayfayı kapatsanız da iş sürer)</span>`
+        + (j.asama.length ? `<div class="sub" style="display:grid;gap:2px;margin-top:4px">${j.asama.map(a => `<span>${esc(a)}</span>`).join("")}</div>` : "");
+      await new Promise(res => setTimeout(res, 3000));
+    }
   } catch (e) { $("#run").className = "run hata"; $("#run").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
   finally { $("#getir").disabled = $("#yenile").disabled = false; }
 }
-async function nessusGetir(u) {
-  const v = st.veri; if (!v || !u || !v.nessusAcik || (v.nessusUrunler ?? []).includes(u)) { nessusDurum(); return; }
-  st.nYukleniyor = u; nessusDurum();
-  try {
-    const r = await fetch("api/surumkontrol?" + new URLSearchParams({ urun: u })); const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-    if (st.nYukleniyor === u) st.nYukleniyor = null;
-    yukle(j);
-  } catch (e) { st.nYukleniyor = null; $("#nDurum").innerHTML = `<span class="err">Nessus / UCMDB / Carbon Black (${esc(u)}) alınamadı: ${esc(e.message)}</span>`; }
-}
-function nessusDurum() {
-  const v = st.veri, u = $("#urunF").value;
-  $("#nDurum").innerHTML = !v || !v.nessusAcik ? "" : st.nYukleniyor ? `<span class="spinner"></span> Nessus + UCMDB + Carbon Black: <b>${esc(st.nYukleniyor)}</b> kurulumları getiriliyor (UCMDB tablosu büyük, bir dakika sürebilir)…`
-    : !u ? `Nessus + UCMDB + Carbon Black: ürün seçince o ürün için sorgulanır (Linux sunucular, zip ile kurulan PHP / nginx ve Splunk'a log göndermeyen sunucular buradan gelir)`
-    : (v.nessusUrunler ?? []).includes(u) ? `Nessus + UCMDB + Carbon Black: <b>${esc(u)}</b> kurulumları eklendi` : ""
-  if (u && !st.nYukleniyor) $("#nDurum").insertAdjacentHTML("beforeend", ` · <a href="api/surumkontrol/tani?urun=${encodeURIComponent(u)}" target="_blank" rel="noopener" title="Bu ürün için Splunk, Nessus ve UCMDB'de adında ürün geçen her şey ve neden alındığı / alınmadığı">${esc(u)} tanısı ↗</a>`);
+// seçili ürünün tanı bağlantısı (Splunk / Nessus / UCMDB'de adında ürün geçenler ve neden alınmadığı)
+function taniBag() {
+  const u = $("#urunF").value;
+  $("#nDurum").innerHTML = u ? `<a href="api/surumkontrol/tani?urun=${encodeURIComponent(u)}" target="_blank" rel="noopener" title="Bu ürün için Splunk, Nessus ve UCMDB'de adında ürün geçen her şey ve neden alındığı / alınmadığı">${esc(u)} tanısı ↗</a> <span class="sub">(beklenen kurulum görünmüyorsa)</span>` : "";
 }
 function yukle(j) {
     st.veri = j;
     // satırlar: sunucu × kurulum
     st.satir = j.sunucular.flatMap(s => s.kurulumlar.map(k => ({ s, k, coklu: s.kurulumlar.filter(x => x.urun === k.urun).length > 1 })));
     $("#run").innerHTML = `<span class="sub">${esc(j.kaynak)}</span>`;
-    $("#zaman").textContent = "Splunk sonucu: " + tarih(j.splunkZamani ?? j.tarih);
+    $("#zaman").textContent = "Sonuç: " + tarih(j.tarih);
     $("#uyari").innerHTML = j.uyarilar.map(u => `<div class="uyari">⚠ ${esc(u)}</div>`).join("");
     $("#kurallar").innerHTML = `<div>${esc(j.kaynak)}</div><ul>${j.kurallar.map(k => `<li class="mono">${esc(k)}</li>`).join("")}</ul>
       <div>Kurulum adı kuralına uymayan kayıtlar (Targeting Pack, SDK, Auto Updater, "…JavaScript" gibi) listeye girmez. Kurallar appsettings'te <span class="mono">Surum:Urunler</span> ile değiştirilebilir.</div>`;
     const uv = $("#urunF").value;
     $("#urunF").innerHTML = `<option value="">Ürün: hepsi</option>` + j.urunler.map(u => `<option value="${esc(u.urun)}"${u.urun === uv ? " selected" : ""}>${esc(u.urun)} (${fmt(u.sunucu)})</option>`).join("");
-    surumSecenek(); ciz(); nessusDurum();
+    surumSecenek(); ciz(); taniBag();
 }
 function surumSecenek() {
   const u = st.veri?.urunler.find(x => x.urun === $("#urunF").value), sv = $("#surumF").value;
@@ -208,13 +202,13 @@ function ciz() {
     || `<tr><td colspan="10" class="sub">Gösterilecek kurulum yok.</td></tr>`;
   $("#daha").innerHTML = l.length > st.limit ? `<button type="button" id="dahaB">Daha fazla göster (${fmt(l.length - st.limit)} kaldı)</button>` : "";
 }
-$("#stats").addEventListener("click", e => { const s = e.target.closest(".stat"); if (!s) return; $("#urunF").value = s.dataset.u; $("#surumF").value = ""; surumSecenek(); st.limit = 1000; ciz(); nessusGetir(s.dataset.u); });
+$("#stats").addEventListener("click", e => { const s = e.target.closest(".stat"); if (!s) return; $("#urunF").value = s.dataset.u; $("#surumF").value = ""; surumSecenek(); st.limit = 1000; ciz(); taniBag(); });
 $("#dag").addEventListener("click", e => { const s = e.target.closest(".s"); if (!s) return; $("#surumF").value = $("#surumF").value === s.dataset.v ? "" : s.dataset.v; st.limit = 1000; ciz(); });
 $("#daha").addEventListener("click", e => { if (e.target.id === "dahaB") { st.limit += 2000; ciz(); } });
-$("#urunF").addEventListener("change", () => { $("#surumF").value = ""; surumSecenek(); st.limit = 1000; ciz(); nessusGetir($("#urunF").value); });
+$("#urunF").addEventListener("change", () => { $("#surumF").value = ""; surumSecenek(); st.limit = 1000; ciz(); taniBag(); });
 ["#q", "#surumF", "#kaynakF", "#vmF", "#disF", "#cokF", "#gomF"].forEach(s => $(s).addEventListener(s === "#q" ? "input" : "change", () => { st.limit = 1000; ciz(); }));
 $("#getir").addEventListener("click", () => getir(false));
-$("#yenile").addEventListener("click", () => { if (confirm("Splunk şimdi yeniden sorgulanır (seçili ürün varsa Nessus da), birkaç dakika sürebilir. Devam edilsin mi?")) getir(true); });
+$("#yenile").addEventListener("click", () => { if (confirm("Splunk, Nessus, UCMDB ve Carbon Black şimdi yeniden sorgulanır, birkaç dakika sürebilir. Devam edilsin mi?")) getir(true); });
 $("#excel").addEventListener("click", () => { location.href = "api/surumkontrol/excel"; });
 (async () => {
   const me = await fetch("api/me").then(r => r.ok ? r.json() : null).catch(() => null);
@@ -224,6 +218,7 @@ $("#excel").addEventListener("click", () => { location.href = "api/surumkontrol/
     $("#getir").disabled = $("#yenile").disabled = true; return;
   }
   if (me?.yetki && !me.yetki.disari) $("#excel").disabled = true;
+  getir(false);   // açılışta: son 1 saatlik sonuç varsa hemen, yoksa dört kaynak sorgulanır
 })();
 </script>
 </body>

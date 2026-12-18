@@ -174,100 +174,114 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
     static readonly Regex NessusTespit = new(@"\b(Detection|Detected|Installed|Installation)\b", RegexOptions.IgnoreCase);
     static readonly Regex NessusZafiyet = new(@"<|Unsupported|Vulnerab|Multiple|Denial|Remote Code|Disclosure|Bypass|XSS|Injection|Overflow|Security Update|\bCVE-", RegexOptions.IgnoreCase);
 
-    // ÖNBELLEK: Splunk (tüm ürünler tek sorgu — "*kelime*" süzgeci indeksten süzülemediği için ürün başına sorgu süre kazandırmaz) ve Nessus ÜRÜN BAŞINA
-    // (kullanıcı: "ürün seçelim" — Nessus yalnız seçilen ürünün tespit plugin'leri; .NET Framework Detection gibi plugin'ler binlerce sunucuda, hepsini birden çekmek ilk açılışı uzatıyordu)
+    // TEK SEFERDE (kullanıcı: "çok karışık oldu, hepsini getirsin, baştan kutulara yüklensin"; önce ürün seçilince Nessus / UCMDB / CB soruluyordu): "Getir" arka planda
+    // Splunk + Nessus + UCMDB + Carbon Black'i TÜM ürünler için PARALEL sorgular (her kaynak tek sorgu); IIS uzun isteği ~2 dk'da kestiği için sayfa /api/surumkontrol'ü yoklar
+    // (hazir=false iken kaynak başına aşama). Sonuç Surum:OnbellekDakika (60) saklanır; "Yeniden sorgula" yenile=true.
     sealed record SplunkVeri(List<(string Host, SrmKurulum K)> L, List<string> Uyari, string Kaynak, DateTime T);
-    sealed record NessusVeri(List<(string Ip, string? Dns, string? Netbios, SrmKurulum K)> L, List<string> Uyari, DateTime T, List<(string Host, SrmKurulum K)>? U = null, string? UNot = null,
-        List<(string Host, SrmKurulum K)>? Cb = null);
-    SplunkVeri? _splunk;
-    readonly Dictionary<string, NessusVeri> _nessusUrun = new();
-    readonly SemaphoreSlim _kilit = new(1, 1), _nKilit = new(1, 1);
+    sealed record EkVeri(List<(string Ip, string? Dns, string? Netbios, SrmKurulum K)>? N, List<(string Host, SrmKurulum K)>? U, string? UNot, List<(string Host, SrmKurulum K)>? Cb, List<string> Uyari);
+    public sealed record SrmDurum(bool Hazir, SrmRapor? Rapor, string? Hata, List<string> Asama, int Gecen);
+    SrmRapor? _rapor; DateTime _raporT; Task? _is; DateTime _isBas; string? _hata; DateTime _hataT;
+    readonly object _isKilit = new();
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Bas, DateTime? Bit, string? Not)> _asama = new();
     TimeSpan Onbellek => TimeSpan.FromMinutes(Math.Max(1, C.GetValue("OnbellekDakika", 60)));
     bool NessusAcik => C.GetValue("Nessus", true) && nessus.Acik;
     bool UcmdbAcik => C.GetValue("Ucmdb", true) && ucmdb.Acik;
     bool CbAcik => C.GetValue("CarbonBlack", true);
+    public SrmRapor? SonRapor => _rapor;
 
-    // urun verilirse o ürünün Nessus kurulumları da (önbellekte yoksa) getirilir; rapor Splunk + o ana kadar getirilmiş ürünlerin Nessus kurulumlarıdır
-    public async Task<SrmRapor> RaporAsync(bool yenile, CancellationToken ct, string? urun = null)
+    public SrmDurum Durum(bool yenile)
     {
-        if (yenile) lock (_nessusUrun) _nessusUrun.Clear();
-        var sv = await SplunkAsync(yenile, ct);
-        if (!string.IsNullOrWhiteSpace(urun) && Kurallar().FirstOrDefault(k => k.Urun == urun) is { } kr && ((NessusAcik && kr.NessusDesen != null) || UcmdbAcik || (CbAcik && kr.Exe.Length > 0))) await NessusUrunAsync(urun, ct);
-        return await BirlestirAsync(sv, ct);
-    }
-
-    async Task<SplunkVeri> SplunkAsync(bool yenile, CancellationToken ct)
-    {
-        if (!yenile && _splunk is { } v0 && DateTime.UtcNow - v0.T < Onbellek) return v0;
-        await _kilit.WaitAsync(ct);
-        try
+        lock (_isKilit)
         {
-            if (!yenile && _splunk is { } v1 && DateTime.UtcNow - v1.T < Onbellek) return v1;
-            var uyari = new List<string>();
-            var kural = Kurallar();
-            string idx = C["Index"] is { } i0 && Regex.IsMatch(i0, @"^[\w\-\*]+$") ? i0 : "windows";
-            string st = C["Sourcetype"] is { } s0 && Regex.IsMatch(s0, @"^[\w:\-\.]+$") ? s0 : "Script:InstalledApps";
-            int saat = Math.Clamp(C.GetValue("Saat", 48), 1, 24 * 14);
-            var sure = TimeSpan.FromSeconds(Math.Clamp(C.GetValue("SureSaniye", 600), 30, 3600));
-            var kelimeler = kural.SelectMany(k => k.Kelime).Select(k => Regex.Replace(k, @"[^\w.+ \-]", "")).Where(k => k.Length >= 2).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            string onSuz = string.Join(" OR ", kelimeler.Select(k => $"DisplayName=\"*{k}*\""));
-            var simdi = DateTimeOffset.Now;
-            var rs = await SplunkService.ExportAsync($"""
-                search index={idx} sourcetype="{st}" ({onSuz})
-                | eval h=lower(host)
-                | fillnull value="" DisplayVersion Publisher InstallLocation
-                | stats max(_time) as son by h DisplayName DisplayVersion Publisher InstallLocation
-                """, new LookupQuery("0.0.0.0", simdi.AddHours(-saat), simdi), cfg, factory.CreateClient("splunk"), ct, "Sürüm: kurulu programlar", sure);
-            foreach (var m in rs.Messages.Where(m => m.StartsWith("WARN") || m.StartsWith("ERROR"))) uyari.Add("Splunk: " + m);
-            var haric = update.HaricAd;
-            var l = new List<(string, SrmKurulum)>();
-            var sh = new HashSet<string>();
-            foreach (var row in rs.Rows)
+            bool calisiyor = _is is { IsCompleted: false };
+            bool taze = _rapor != null && DateTime.UtcNow - _raporT < Onbellek;
+            if (!calisiyor)
             {
-                if (row.GetValueOrDefault("h") is not { Length: > 0 } h || row.GetValueOrDefault("DisplayName") is not { Length: > 0 } ad) continue;
-                if (Tani(kural, ad.Trim(), row.GetValueOrDefault("DisplayVersion")) is not { } t) continue;
-                if (haric?.IsMatch(UpdateService.KisaAd(h)) == true) continue;   // kullanıcı bilgisayarı (Update:HaricAdDeseni)
-                sh.Add(UpdateService.KisaAd(h));
-                DateTime? son = double.TryParse(row.GetValueOrDefault("son"), NumberStyles.Float, CultureInfo.InvariantCulture, out var ts) ? DateTimeOffset.FromUnixTimeMilliseconds((long)(ts * 1000)).LocalDateTime : null;
-                l.Add((h, new SrmKurulum(t.Urun, t.Surum, ad.Trim(), row.GetValueOrDefault("InstallLocation") is { Length: > 0 } y ? y : null, "Splunk", son,
-                    row.GetValueOrDefault("Publisher") is { Length: > 0 } p ? p : null)));
+                if (!yenile && taze) return new SrmDurum(true, _rapor, null, [], 0);
+                // son iş hata verdiyse yoklama onu yeniden başlatmasın (2 dk); "Yeniden sorgula" her zaman başlatır
+                if (!yenile && _hata != null && DateTime.UtcNow - _hataT < TimeSpan.FromMinutes(2)) return new SrmDurum(false, _rapor, _hata, AsamaListe(), 0);
+                _hata = null; _asama.Clear(); _isBas = DateTime.UtcNow;
+                _is = Task.Run(IsAsync);
             }
-            var v = new SplunkVeri(l, uyari, $"Splunk index={idx} sourcetype={st} son {saat} saat: {l.Count:N0} kurulum, {sh.Count:N0} sunucu", DateTime.UtcNow);
-            log.LogInformation("Sürüm (Splunk): {A} kurulum, {S} sunucu", l.Count, sh.Count);
-            return _splunk = v;
+            return new SrmDurum(false, null, null, AsamaListe(), (int)(DateTime.UtcNow - _isBas).TotalSeconds);
         }
-        finally { _kilit.Release(); }
+    }
+    List<string> AsamaListe() => [.. _asama.OrderBy(x => x.Value.Bas).Select(x => x.Value.Bit is { } b
+        ? $"{(x.Value.Not?.StartsWith("hata") == true ? "✗" : "✓")} {x.Key}: {Sure(b - x.Value.Bas)}{(x.Value.Not != null ? " · " + x.Value.Not : "")}" : $"⏳ {x.Key}: {Sure(DateTime.UtcNow - x.Value.Bas)} sürüyor")];
+    static string Sure(TimeSpan t) => t.TotalMinutes >= 1 ? $"{(int)t.TotalMinutes} dk {t.Seconds} sn" : $"{(int)t.TotalSeconds} sn";
+    async Task<T> Izle<T>(string ad, Func<Task<T>> f, Func<T, string?> not)
+    {
+        _asama[ad] = (DateTime.UtcNow, null, null);
+        try { var r = await f(); _asama[ad] = (_asama[ad].Bas, DateTime.UtcNow, not(r)); return r; }
+        catch (Exception ex) { _asama[ad] = (_asama[ad].Bas, DateTime.UtcNow, "hata: " + ex.Message); throw; }
     }
 
-    async Task NessusUrunAsync(string urun, CancellationToken ct)
+    async Task IsAsync()
     {
-        bool Taze() { lock (_nessusUrun) return _nessusUrun.TryGetValue(urun, out var n) && DateTime.UtcNow - n.T < Onbellek; }
-        if (Taze()) return;
-        await _nKilit.WaitAsync(ct);
         try
         {
-            if (Taze()) return;
-            var uyari = new List<string>();
-            var kr = Kurallar().Where(k => k.Urun == urun).ToList();
-            var tN = NessusAcik && kr.Any(k => k.NessusDesen != null) ? NessusAsync(kr, uyari, ct) : Task.FromResult(new List<(string Ip, string? Dns, string? Netbios, SrmKurulum K)>());
-            var tU = UcmdbAcik ? UcmdbAsync(kr, uyari, ct) : Task.FromResult<(List<(string Host, SrmKurulum K)>, string?)>(([], null));
-            var tC = CbAcik && kr.Any(k => k.Exe.Length > 0) ? CbAsync(kr, uyari, ct) : Task.FromResult<List<(string Host, SrmKurulum K)>?>(null);
-            var l = await tN; var (u, uNot) = await tU; var cb = await tC;
-            lock (_nessusUrun) _nessusUrun[urun] = new NessusVeri(l, uyari, DateTime.UtcNow, UcmdbAcik ? u : null, uNot, cb);
-            log.LogInformation("Sürüm (Nessus + UCMDB · {U}): Nessus {N}, UCMDB {M} kurulum", urun, l.Count, u.Count);
+            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(Math.Clamp(C.GetValue("IsDakika", 30), 5, 180)));
+            var ct = cts.Token;
+            var kural = Kurallar();
+            List<string> uN = [], uU = [], uC = [];
+            var tS = Izle("Splunk kurulu programlar", () => SplunkAsync(ct), v => $"{v.L.Count:N0} kurulum");
+            var tN = NessusAcik ? Izle("Nessus tespit plugin'leri", () => NessusAsync(kural, uN, ct), v => $"{v.Count:N0} kurulum") : Task.FromResult<List<(string Ip, string? Dns, string? Netbios, SrmKurulum K)>>([]);
+            var tU = UcmdbAcik ? Izle("UCMDB kurulu yazılım", () => UcmdbAsync(kural, uU, ct), v => $"{v.Item1.Count:N0} kurulum") : Task.FromResult<(List<(string Host, SrmKurulum K)>, string?)>(([], null));
+            var tC = CbAcik ? Izle("Carbon Black çalışan süreçler", () => CbAsync(kural, uC, ct), v => v == null ? null : $"{v.Count:N0} süreç yolu") : Task.FromResult<List<(string Host, SrmKurulum K)>?>(null);
+            var sv = await tS; var n = await tN; var (u, uNot) = await tU; var cb = await tC;
+            var ek = new EkVeri(NessusAcik ? n : null, UcmdbAcik ? u : null, uNot, cb, [.. uN, .. uU, .. uC]);
+            var r = await Izle("Birleştirme (MSY / ÇSY / ERT)", () => BirlestirAsync(sv, ek, ct), r => $"{r.Sunucular.Count:N0} sunucu");
+            lock (_isKilit) { _rapor = r; _raporT = DateTime.UtcNow; }
         }
-        finally { _nKilit.Release(); }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Sürüm kontrol işi");
+            lock (_isKilit) { _hata = ex is OperationCanceledException ? "İş süre sınırını aştı (Surum:IsDakika)." : ex.Message; _hataT = DateTime.UtcNow; }
+        }
     }
 
-    async Task<SrmRapor> BirlestirAsync(SplunkVeri sv, CancellationToken ct)
+    async Task<SplunkVeri> SplunkAsync(CancellationToken ct)
+    {
+        var uyari = new List<string>();
+        var kural = Kurallar();
+        string idx = C["Index"] is { } i0 && Regex.IsMatch(i0, @"^[\w\-\*]+$") ? i0 : "windows";
+        string st = C["Sourcetype"] is { } s0 && Regex.IsMatch(s0, @"^[\w:\-\.]+$") ? s0 : "Script:InstalledApps";
+        int saat = Math.Clamp(C.GetValue("Saat", 48), 1, 24 * 14);
+        var sure = TimeSpan.FromSeconds(Math.Clamp(C.GetValue("SureSaniye", 600), 30, 3600));
+        var kelimeler = kural.SelectMany(k => k.Kelime).Select(k => Regex.Replace(k, @"[^\w.+ \-]", "")).Where(k => k.Length >= 2).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        string onSuz = string.Join(" OR ", kelimeler.Select(k => $"DisplayName=\"*{k}*\""));
+        var simdi = DateTimeOffset.Now;
+        var rs = await SplunkService.ExportAsync($"""
+            search index={idx} sourcetype="{st}" ({onSuz})
+            | eval h=lower(host)
+            | fillnull value="" DisplayVersion Publisher InstallLocation
+            | stats max(_time) as son by h DisplayName DisplayVersion Publisher InstallLocation
+            """, new LookupQuery("0.0.0.0", simdi.AddHours(-saat), simdi), cfg, factory.CreateClient("splunk"), ct, "Sürüm: kurulu programlar", sure);
+        foreach (var m in rs.Messages.Where(m => m.StartsWith("WARN") || m.StartsWith("ERROR"))) uyari.Add("Splunk: " + m);
+        var haric = update.HaricAd;
+        var l = new List<(string, SrmKurulum)>();
+        var sh = new HashSet<string>();
+        foreach (var row in rs.Rows)
+        {
+            if (row.GetValueOrDefault("h") is not { Length: > 0 } h || row.GetValueOrDefault("DisplayName") is not { Length: > 0 } ad) continue;
+            if (Tani(kural, ad.Trim(), row.GetValueOrDefault("DisplayVersion")) is not { } t) continue;
+            if (haric?.IsMatch(UpdateService.KisaAd(h)) == true) continue;   // kullanıcı bilgisayarı (Update:HaricAdDeseni)
+            sh.Add(UpdateService.KisaAd(h));
+            DateTime? son = double.TryParse(row.GetValueOrDefault("son"), NumberStyles.Float, CultureInfo.InvariantCulture, out var ts) ? DateTimeOffset.FromUnixTimeMilliseconds((long)(ts * 1000)).LocalDateTime : null;
+            l.Add((h, new SrmKurulum(t.Urun, t.Surum, ad.Trim(), row.GetValueOrDefault("InstallLocation") is { Length: > 0 } y ? y : null, "Splunk", son,
+                row.GetValueOrDefault("Publisher") is { Length: > 0 } p ? p : null)));
+        }
+        log.LogInformation("Sürüm (Splunk): {A} kurulum, {S} sunucu", l.Count, sh.Count);
+        return new SplunkVeri(l, uyari, $"Splunk kurulu programlar (son {saat} saat): {l.Count:N0} kurulum, {sh.Count:N0} sunucu", DateTime.UtcNow);
+    }
+
+    async Task<SrmRapor> BirlestirAsync(SplunkVeri sv, EkVeri ek, CancellationToken ct)
     {
         var uyari = new List<string>();
         var kural = Kurallar();
         if (_kuralHata != null) uyari.Add(_kuralHata);
         uyari.AddRange(sv.Uyari);
-        List<(string Urun, NessusVeri V)> nv;
-        lock (_nessusUrun) nv = _nessusUrun.Where(x => DateTime.UtcNow - x.Value.T < Onbellek).Select(x => (x.Key, x.Value)).OrderBy(x => x.Key).ToList();
-        foreach (var (u, v) in nv) { uyari.AddRange(v.Uyari); }
+        uyari.AddRange(ek.Uyari);
         var o = await update.OrtakAsync(uyari, ct);
         var vm = await update.VmIpAsync(ct);
 
@@ -297,32 +311,27 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
         var ipAd = new Dictionary<string, string>();
         foreach (var (ad, ipl) in o.AdIp) foreach (var ip in ipl) ipAd.TryAdd(ip, ad);
         var haric = update.HaricAd;
-        var nSay = new List<string>();
-        foreach (var (u, v) in nv)
+        int n = 0, m = 0, c = 0;
         {
-            int n = 0;
-            foreach (var (ip, dns, nb, k) in v.L)
+            foreach (var (ip, dns, nb, k) in ek.N ?? [])
             {
                 string ad = vm.TryGetValue(ip, out var vv) ? Regex.Replace(vv.Ad, @"\s*\(VM adı:.*\)$", "") : ipAd.GetValueOrDefault(ip) ?? dns ?? nb ?? ip;
                 if (haric?.IsMatch(UpdateService.KisaAd(ad)) == true) continue;
                 n++;
                 Ekle(ad, k, ip);
             }
-            int m = 0;
-            foreach (var (h, k) in v.U ?? [])
+            foreach (var (h, k) in ek.U ?? [])
             {
                 if (haric?.IsMatch(UpdateService.KisaAd(h)) == true) continue;
                 m++;
                 Ekle(h, k, null);
             }
-            int c = 0;
-            foreach (var (h, k) in v.Cb ?? [])
+            foreach (var (h, k) in ek.Cb ?? [])
             {
                 if (haric?.IsMatch(UpdateService.KisaAd(h)) == true) continue;
                 c++;
                 Ekle(h, k, null);
             }
-            nSay.Add($"{u} (Nessus {n:N0}{(v.U != null ? $", UCMDB {m:N0}" : "")}{(v.Cb != null ? $", Carbon Black {c:N0}" : "")})");
         }
 
         var env = o.Env;
@@ -346,16 +355,15 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
             return new SrmUrunOzet(u, su.Count, su.SelectMany(s => s.Kurulumlar.Where(x => x.Urun == u).Select(x => (s.Host, x.Surum))).Distinct()
                 .GroupBy(x => x.Surum).Select(g => new SrmSurumSay(g.Key, g.Count())).OrderByDescending(x => SurumSira(x.Surum)).ToList());
         }).ToList();
-        string ekAd = string.Join(" + ", new[] { NessusAcik ? "Nessus" : null, UcmdbAcik ? "UCMDB" : null, CbAcik ? $"Carbon Black (son {C.GetValue("CbSaat", 24)} saat çalışan)" : null }.OfType<string>());
         string kaynak = sv.Kaynak
-            + (ekAd.Length == 0 ? " · Nessus / UCMDB tanımlı değil ya da kapalı (Surum:Nessus / Surum:Ucmdb)"
-               : nv.Count == 0 ? $" · {ekAd}: ürün seçilince o ürün için sorgulanır"
-               : $" · {ekAd} (Nessus son {C.GetValue("NessusGun", 30)} gün), getirilen ürünler: {string.Join(", ", nSay)} kurulum")
-            + string.Concat(nv.Select(x => x.V.UNot).OfType<string>().Select(n => " · " + n))
+            + (ek.N != null ? $" · Nessus tespit plugin'leri (son {C.GetValue("NessusGun", 30)} gün): {n:N0} kurulum" : " · Nessus kapalı / tanımlı değil")
+            + (ek.U != null ? $" · UCMDB kurulu yazılım: {m:N0} kurulum" : " · UCMDB kapalı / tanımlı değil")
+            + (ek.Cb != null ? $" · Carbon Black (son {C.GetValue("CbSaat", 24)} saat çalışan): {c:N0} süreç yolu" : CbAcik ? " · Carbon Black okunamadı" : " · Carbon Black kapalı")
+            + (ek.UNot != null ? " · " + ek.UNot : "")
             + $" · sunucu bilgisi: MSY / ÇSY + ERT · {sunucular.Count:N0} sunucu";
         return new SrmRapor(DateTime.Now, ozet, sunucular, uyari, kaynak,
             kural.Select(k => $"{k.Urun}: ad {k.Desen}{(k.Haric != null ? $" (hariç {k.Haric})" : "")}{(k.NessusDesen != null ? $" · Nessus {k.NessusDesen}" : "")}").ToList(),
-            nv.Select(x => x.Urun).ToList(), NessusAcik || UcmdbAcik || CbAcik, sv.T.ToLocalTime());
+            null, false, sv.T.ToLocalTime());
     }
 
     // Sürüm sıralaması: sayı parçaları 6 haneye doldurulur ("8u251" → 8 / 251)
@@ -434,7 +442,7 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
             }
             if (sec.Count == 0) { uyari.Add($"Nessus ({urunler}): kurala uyan tespit plugin'i bulunamadı (plugin özeti)."); return sonuc; }
             var (l, kesik) = await nessus.PluginKayitlariAsync(sec.Keys.ToList(), null, null, Math.Clamp(C.GetValue("NessusGun", 30), 1, 365),
-                Math.Clamp(C.GetValue("NessusMaxSayfa", 30), 1, 500), null, ct);
+                Math.Clamp(C.GetValue("NessusMaxSayfa", 60), 1, 500), null, ct);
             if (kesik) uyari.Add($"Nessus ({urunler}): sayfa sınırına takıldı (Surum:NessusMaxSayfa), bazı kurulumlar eksik olabilir.");
             foreach (var x in l)
             {

@@ -1444,17 +1444,13 @@ app.MapGet("/api/update/excel", async (string? cve, int? gun, bool? canli, HttpC
 });
 // Sürüm kontrol (Surum.cs, wwwroot/surum.html): Java / PHP / Node.js / nginx / .NET … sürümleri sunucu sunucu — Splunk kurulu programlar + Nessus tespit plugin'leri;
 // yetki /api/surumkontrol → Update | Zafiyet (Yetki.SayfaYetkisi)
-app.MapGet("/api/surumkontrol", async (bool? yenile, string? urun, SurumService s, CancellationToken ct) =>
-{
-    try { return Results.Ok(await s.RaporAsync(yenile == true, ct, urun)); }
-    catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException or HttpRequestException) { return Results.BadRequest(new { error = ex.Message }); }
-});
+app.MapGet("/api/surumkontrol", (bool? yenile, SurumService s) => Results.Ok(s.Durum(yenile == true)));
 app.MapGet("/api/surumkontrol/tani", async (string urun, SurumService s, CancellationToken ct) => Results.Text(await s.TaniAsync(urun, ct), "text/plain; charset=utf-8"));
-app.MapGet("/api/surumkontrol/excel", async (HttpContext ctx, IConfiguration cfg, SurumService s, CancellationToken ct) =>
+app.MapGet("/api/surumkontrol/excel", (HttpContext ctx, IConfiguration cfg, SurumService s) =>
 {
     if (!Yetki.Var(cfg, ctx, Yetki.Disari)) return Yetki.Red(ctx, "Dışa aktarma");
-    try { return Results.File(SurumService.Excel(await s.RaporAsync(false, ct)), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"surum_kontrol_{DateTime.Now:yyyyMMdd_HHmm}.xlsx"); }
-    catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException or HttpRequestException) { return Results.BadRequest(new { error = ex.Message }); }
+    return s.SonRapor is { } r ? Results.File(SurumService.Excel(r), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"surum_kontrol_{DateTime.Now:yyyyMMdd_HHmm}.xlsx")
+        : Results.BadRequest(new { error = "Önce sayfada Getir ile sonucu alın." });
 });
 // DMZ sayfası (Dmz.cs): firewall zonuna göre tek DMZ tanımı + Nessus / ad kuralı karşılaştırması; yetki /api/dmz → Dmz
 app.MapGet("/api/dmz", async (DmzService d, CancellationToken ct) =>

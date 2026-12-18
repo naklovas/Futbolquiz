@@ -2053,3 +2053,8 @@ jre1.8.0_471 / i4j_jres\1.8.0_452 → 8u…, jdk-11.0.16.1, jdk-17, jre7, php-8.
 "gömülü · <sürücü / Program Files sonrası ilk iki klasör>". Birleştirme: aynı ürünün başka kaynaktan kurulumunun klasörü exe yolunun öneki ise o satıra "+ Carbon Black"
 (sürüm o kaynaktan), değilse ayrı satır (Kaynak "Carbon Black"). Sayfa: "çalışıyor" rozeti (kaynakta Carbon Black), "gömülü" rozeti, "yolda sürüm yok", "yalnız gömülü" süzgeci,
 kaynak süzgecinde "Carbon Black (çalışıyor)". Yol / sürüm / gömülü kuralları canlıdaki 16 yolla DLL'den denendi.
+TEK SEFERDE (kullanıcı: "çok karışık oldu, hepsini getirsin, baştan kutulara yüklensin" — yukarıdaki "ürün seçilince Nessus / UCMDB / CB" GERİ ALINDI): `SurumService.Durum(yenile)`
+arka plan işi (`IsAsync`, `Surum:IsDakika`=30 sınır) Splunk + Nessus (tüm ürünlerin tespit plugin'leri, `NessusMaxSayfa`=60) + UCMDB (tüm kelimeler tek sorgu) + Carbon Black (tüm exe'ler
+tek sorgu) PARALEL, sonra `BirlestirAsync(sv, EkVeri)`; sonuç `OnbellekDakika`=60 (`_rapor`). GET `/api/surumkontrol?yenile=` → `SrmDurum {hazir, rapor, hata, asama[] ("⏳ Nessus …: 40 sn
+sürüyor" / "✓ … · N kurulum" / "✗ … hata"), gecen}`; iş hata verirse 2 dk yoklamayla yeniden başlamaz (yenile başlatır). IIS ~2 dk zaman aşımı yüzünden sayfa 3 sn'de bir yoklar.
+Sayfa AÇILIŞTA getir(false) (taze sonuç varsa hemen); ürün kartı / seçici yalnız süzer + "X tanısı ↗" bağlantısı (`taniBag`). Excel son sonuçtan (`SonRapor`; yoksa "önce Getir").
