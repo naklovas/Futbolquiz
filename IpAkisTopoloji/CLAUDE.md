@@ -2069,3 +2069,5 @@ Sürüm kontrol'de böyle satırın adı IP, IP kolonunda da o IP.
 PAKET / MODÜL PLUGIN'LERİ (kullanıcı: "node js versiyon 0.0.1, 40 sunucuda" — kaynak Nessus "Node.js Modules Installed (Windows)", yol bir kullanıcının AppData\npm\node_modules\
 @angular\cli\…\package.json'u; npm paketinin sürümü Node.js sürümü sanılıyordu): `NessusAlt` — adında Module(s) / Package(s) / Library / Extension(s) / Plugin(s) / Add-on(s) /
 Component(s) geçen Nessus plugin'leri hiçbir ürün için sürüm kaynağı değil (Python Packages, PHP Extensions… da); tanıda "paket / modül listesi (ürünün sürümü değil)".
+VARLIK MUHAFIZI / VARLIK SAHİBİ (kullanıcı: "varlık muhafızı ve varlık sahibi bilgilerini de ekler misin"): `SrmSunucu.Muhafiz` / `VarlikSahibi` — sunucunun IP'lerindeki ERT
+kayıtlarının VARLIKMUHAFIZI / UYGULAMAVARLIKSAHIBI değerleri (farklıysa " | ", en çok 4; `Birlesik`); sayfada iki kolon + aramada, Excel'de VARLIK MUHAFIZI / UYGULAMA VARLIK SAHİBİ.

@@ -16,7 +16,7 @@ using System.Text.RegularExpressions;
 // ---------------------------------------------------------------------------
 record SrmKurulum(string Urun, string Surum, string Ad, string? Yol, string Kaynak, DateTime? Son, string? Uretici);
 record SrmSunucu(string Host, List<string> Ipler, string? Os, string? OsKaynak, string? IpKaynak, List<string> Uygulamalar, string? Segment, string? Domain,
-    string? DisAcik, bool ErtteYok, List<SrmKurulum> Kurulumlar);
+    string? DisAcik, bool ErtteYok, List<SrmKurulum> Kurulumlar, string? Muhafiz = null, string? VarlikSahibi = null);
 record SrmSurumSay(string Surum, int Sunucu);
 record SrmUrunOzet(string Urun, int Sunucu, List<SrmSurumSay> Surumler);
 // NessusUrunler: Nessus'u getirilmiş ürünler (ürün seçilince); SplunkZamani: Splunk sonucunun alındığı an
@@ -350,7 +350,9 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
             sunucular.Add(new SrmSunucu(ad, ipler, osB?.Os, osB?.Kaynak, o.IpKaynak.GetValueOrDefault(key),
                 apps.Select(a => a.AppName).OfType<string>().Where(a => a.Length > 0 && !env.IsSystemApp(a)).Distinct().Take(6).ToList(), seg?.Label, seg?.Domain,
                 ipler.Select(ip => o.Dis.GetValueOrDefault(ip)).FirstOrDefault(x => x != null), !o.ErtAd.Contains(key),
-                l.OrderBy(x => x.Urun).ThenBy(x => SurumSira(x.Surum)).ToList()));
+                l.OrderBy(x => x.Urun).ThenBy(x => SurumSira(x.Surum)).ToList(),
+                // ERT: sunucudaki uygulamaların varlık muhafızı / uygulama varlık sahibi (kullanıcı: "varlık muhafızı ve varlık sahibi bilgilerini de ekler misin"); farklıysa " | "
+                Birlesik(apps.Select(a => a.VarlikMuhafizi)), Birlesik(apps.Select(a => a.UygulamaVarlikSahibi))));
         }
         sunucular = [.. sunucular.OrderBy(s => s.DisAcik == null ? 1 : 0).ThenBy(s => s.Host, StringComparer.OrdinalIgnoreCase)];
         var ozet = kural.Select(k => k.Urun).Distinct().Select(u =>
@@ -556,6 +558,7 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
         S(); S("Not: yalnız okur. Kurallar Surum:Urunler ile değiştirilebilir.");
         return sb.ToString();
     }
+    static string? Birlesik(IEnumerable<string?> l) => string.Join(" | ", l.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Take(4)) is { Length: > 0 } v ? v : null;
     static string Kisalt(string? s, int n) => s == null ? "" : s.Length <= n ? s : s[..n] + "…";
     static string? Ilk(string? s) => s?.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim();
 
@@ -563,11 +566,11 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
     {
         static string T(DateTime? d) => d?.ToString("dd.MM.yyyy HH:mm") ?? "";
         var s1 = new List<object?[]> { new object?[] { "SUNUCU (HOSTNAME)", "IP", "IP KAYNAĞI", "İŞLETİM SİSTEMİ", "OS KAYNAĞI (MSY / ÇSY)", "ÜRÜN", "SÜRÜM", "KURULUM ADI", "KLASÖR",
-            "ÜRETİCİ", "KAYNAK", "SON GÖRÜLME", "UYGULAMA (ERT)", "DOMAIN", "SEGMENT", "İNTERNETE AÇIK", "ERT'DE" } };
+            "ÜRETİCİ", "KAYNAK", "SON GÖRÜLME", "UYGULAMA (ERT)", "VARLIK MUHAFIZI", "UYGULAMA VARLIK SAHİBİ", "DOMAIN", "SEGMENT", "İNTERNETE AÇIK", "ERT'DE" } };
         foreach (var s in r.Sunucular)
             foreach (var k in s.Kurulumlar)
                 s1.Add(new object?[] { s.Host, string.Join(", ", s.Ipler), s.IpKaynak, s.Os, s.OsKaynak, k.Urun, k.Surum, k.Ad, k.Yol, k.Uretici, k.Kaynak, T(k.Son),
-                    string.Join(" | ", s.Uygulamalar), s.Domain, s.Segment, s.DisAcik, s.ErtteYok ? "yok" : "var" });
+                    string.Join(" | ", s.Uygulamalar), s.Muhafiz, s.VarlikSahibi, s.Domain, s.Segment, s.DisAcik, s.ErtteYok ? "yok" : "var" });
         var s2 = new List<object?[]> { new object?[] { "ÜRÜN", "SÜRÜM", "SUNUCU SAYISI" } };
         foreach (var u in r.Urunler) foreach (var v in u.Surumler) s2.Add(new object?[] { u.Urun, v.Surum, v.Sunucu });
         var s3 = new List<object?[]> { new object?[] { "BİLGİ" }, new object?[] { $"Rapor: {r.Tarih:dd.MM.yyyy HH:mm}" }, new object?[] { r.Kaynak } };
