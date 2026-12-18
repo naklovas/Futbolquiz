@@ -2042,3 +2042,14 @@ TANI (kullanıcı: "PHP 0 geldi hep"): GET `/api/surumkontrol/tani?urun=` düz m
 adında ürün kelimesi geçen ilk 60 ad (sunucu sayısı, sürümler) ve her biri için "ALINDI → sürüm" / "ad kuralına uymuyor" / "hariç kuralı"; (2) Nessus plugin özetinde adında kelime
 geçenler (tespit değil / zafiyet / ad kuralına uymuyor / ALINIR) + alınacak ilk 3 plugin'in 2 kaydı (okunan sürüm ya da "SÜRÜM OKUNAMADI", çıktının ilk 400 karakteri); (3) UCMDB'de
 adında kelime geçen ilk 60 ad (sunucu, örnek sürüm / yol, Linux mu, karar). Yalnız okur.
+CARBON BLACK KAYNAĞI (kullanıcı: "carbon black kaynak olamaz mı"; canlı: `process_name` alanı YALNIZ alarm olaylarında (alert.watchlist…) — süzgeç 3 satır getirdi; netconn /
+procstart / procend olaylarında exe yalnız `process_path`'te; düzeltilmiş sorguda son 24 saat java.exe 917, node.exe 732, javaw.exe 586, nginx 87, httpd 59, php-cgi 25, php 7 sunucu;
+çalışan Java / Node'ların önemli kısmı başka ürünlerin İÇİNE GÖMÜLÜ: c:\panorama\hedzup\mn\jre (107), Oracle dbhome jdk, websense jre, enterprise vault jdk, trend micro nginx,
+visual studio / adobe node): ürün seçilince Nessus / UCMDB ile paralel `CbAsync` — SPL `(exe adları) | eval exe=lower(replace(process_path,…)) | where exe IN (…) |
+eval pc=lower(replace(computer_name,"^.*\\\\","")) | stats max(_time) by pc process_path` (`Surum:CbSaat`=24, `CbSureSaniye`=300, `Surum:CarbonBlack`=true; index / sourcetype
+Splunk:Index / Sourcetype). Kuralın `Exe` listesi (`VarsayilanExe`: Java* java / javaw, node, php-cgi / php, nginx, httpd, python / pythonw; `Surum:Urunler` öğesinde `Exe`).
+Java exe'si yoldan sınıflanır (`JavaSinif`: OpenJDK dağıtımı → OpenJDK, klasör adında jdk → JDK, diğerleri → JRE); yalnız seçilen ürüne düşenler. Sürüm yoldan (`CbSurum`:
+jre1.8.0_471 / i4j_jres\1.8.0_452 → 8u…, jdk-11.0.16.1, jdk-17, jre7, php-8.1.12, nginx-1.24.0, python311 → 3.11), yoksa "?". `Gomulu`: standart kurulum klasörü değilse
+"gömülü · <sürücü / Program Files sonrası ilk iki klasör>". Birleştirme: aynı ürünün başka kaynaktan kurulumunun klasörü exe yolunun öneki ise o satıra "+ Carbon Black"
+(sürüm o kaynaktan), değilse ayrı satır (Kaynak "Carbon Black"). Sayfa: "çalışıyor" rozeti (kaynakta Carbon Black), "gömülü" rozeti, "yolda sürüm yok", "yalnız gömülü" süzgeci,
+kaynak süzgecinde "Carbon Black (çalışıyor)". Yol / sürüm / gömülü kuralları canlıdaki 16 yolla DLL'den denendi.
