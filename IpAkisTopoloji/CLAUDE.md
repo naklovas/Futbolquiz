@@ -2177,5 +2177,10 @@ yamali (KB kurulu, Nessus açık değil) | eksik | nessus-acik (KB görüldü am
 Update raporunda yok). Etkilenen sunucuda ilanın tüm CVE'leri yamalıysa ve sürüm aralığı bulgusu yoksa durum "yamali" (alarma sayılmaz; `GvOlay.Yamali`, özet / sayılar / neden).
 Alarm nedeninde "N tanesi WAF arkasında", "N sunucu yamalı". AI yorumuna WAF / yama bilgisi (WAF yamanın yerini tutmaz kuralı). Sayfada sunucu tablosunda "Dışa açıklık · WAF" ve
 "Yama" kolonları; Excel'de WAF ve YAMA DURUMU. Test DB'de (wafs + CVE-KKB + DF_UPDATE_*): zbweb31 WAF VIP 10.1.5.10:443 engelliyor; CVE-2026-145705 KB var Nessus açık, 142748 yamalı.
-TREND MICRO (bekliyor): kullanıcının ekibi "Splunk loglarında Trend Micro imza bilgisi var" dedi — index / sourcetype / olay biçimi (kural atandı mı, tetiklendi mi, CVE alanı) bilinmiyor;
-keşif SPL'leri kullanıcıya verildi. Biçim gelince sunucu × CVE "Trend imzası var / yok" kolonu eklenecek; sonra servis.
+TREND MICRO IPS İMZASI (yapıldı; kullanıcı: "Trend Micro var yok bilgisi kritik değil, önemli olan imza"): Splunk index=trendmicro, sourcetypes deepsecurity-antimalware / -firewall /
+-intrusion_prevention / -system_events; alan çıkarımı YOK, CEF ham metin: "CEF: 0|Trend Micro|Deep Security Agent|ver|<kural no>|<kural adı (CVE-…)>|önem|… dvchost=FQDN … dst=IP …
+act=IDS:Reset … cs1="CVE-…_" (DPI Note)". act "IDS:" önekli = kural İZLEME (Detect) kipinde, ENGELLEMİYOR. system_events'te yalnız "Recommendation Scan Completed" — KURAL ATAMA
+BİLGİSİ SPLUNK'TA YOK. `TrendAsync`: ilanların CVE'leri tek SPL (rex ile kural_id, kural, dvchost, dst, act; son `Guvenlik:TrendGun`=30 gün; `Guvenlik:Trend:Index` /
+`IpsSourcetype`) → sunucu (kısa ad ya da dst IP) × CVE `GvTrend`: engelliyor | izliyor | kural-var (kural başka sunucularda tetiklendi, burada görülmedi — atandığı doğrulanmalı) |
+kural-gorulmedi. "Tetiklenmedi" = "imza yok" DEMEK DEĞİL (arayüz / AI metni bunu söyler). Ajan var / yok sorgusu kullanıcı isteğiyle KALDIRILDI. Sayfada "Trend IPS imzası" kolonu,
+Excel TREND IPS İMZASI, AI yorumunda "izliyor = engellemiyor, engelleme kipine alınmalı". Kesin atama bilgisi ileride Deep Security Manager API'sinden (yalnız okuma) alınabilir.
