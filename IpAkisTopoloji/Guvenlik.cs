@@ -25,7 +25,12 @@ record GvIoc(List<string> Ip, List<string> Domain, List<string> Hash);
 record GvAi(string Seviye, string Istismar, double? Cvss, string? Neden, List<GvUrun> Urunler, List<string> Cve, GvIoc Ioc, List<GvArama> Aramalar,
     string? KodNotu = null);
 record GvIlan(string Anahtar, string Kaynak, string Baslik, string? Link, DateTime Yayin, string? Ozet, List<string> Cve, bool Kev, DateTime Toplanma,
-    string AiDurum, GvAi? Ai = null, DateTime? AiTarih = null, string? AiHata = null, string? Model = null);
+    string AiDurum, GvAi? Ai = null, DateTime? AiTarih = null, string? AiHata = null, string? Model = null)
+{
+    // TARİH = KAYNAĞIN YAYIN TARİHİ (kullanıcı: "önemli olan yayınlanma tarihi, bizim çekme tarihimiz değil"). Kaynak tarih vermediyse Yayin = Toplanma yazılır
+    // (şema değişmeden işaret) → arayüzde "yayın tarihi yok" notu.
+    public bool YayinBilinmiyor => Yayin == Toplanma;
+}
 record GvKaynakDurum(string Ad, string Url, string Tur, bool Acik, bool Varsayilan, DateTime? Son, int? Okunan, int? Yeni, string? Hata, double? Sure);
 record GvDurum(bool Calisiyor, string? Asama, DateTime? Baslangic, DateTime? Bitis, string? Hata, int AiToplam, int AiBiten, string? TabloUyari, bool AiAcik,
     string? Proxy, int Gun, List<GvKaynakDurum> Kaynaklar, int IlanSayisi, DateTime? SonToplama, int OtomatikDakika);
@@ -417,8 +422,9 @@ sealed class GuvenlikService(IConfiguration cfg, IHttpClientFactory factory, Isl
                             string an = Anahtar(k.Ad, h.Id);
                             if (d.ContainsKey(an) || yeniler.Any(y => y.Anahtar == an)) continue;
                             var cve = h.Cve ?? RxCve.Matches($"{h.Baslik} {h.Ozet}").Select(m => m.Value.ToUpperInvariant()).Distinct().Take(30).ToList();
-                            yeniler.Add(new GvIlan(an, k.Ad, Kes(h.Baslik, 500), h.Link, h.Yayin ?? DateTime.Now, h.Ozet is { } o ? Kes(o, OzetMax) : null, cve, h.Kev,
-                                DateTime.Now, "bekliyor"));
+                            var simdi = DateTime.Now;
+                            yeniler.Add(new GvIlan(an, k.Ad, Kes(h.Baslik, 500), h.Link, h.Yayin ?? simdi, h.Ozet is { } o ? Kes(o, OzetMax) : null, cve, h.Kev,
+                                simdi, "bekliyor"));
                             yeni++;
                         }
                     lock (_k) _kd[k.Ad] = new GvKaynakDurum(k.Ad, k.Url, k.Tur, k.Acik, k.Varsayilan, DateTime.Now, pencere.Count, yeni,
@@ -555,6 +561,8 @@ sealed class GuvenlikService(IConfiguration cfg, IHttpClientFactory factory, Isl
         s = s.Trim();
         if (long.TryParse(s, out long ep)) return (ep > 10_000_000_000 ? DateTimeOffset.FromUnixTimeMilliseconds(ep) : DateTimeOffset.FromUnixTimeSeconds(ep)).LocalDateTime;
         var inv = System.Globalization.CultureInfo.InvariantCulture;
+        // yalnız gün (KEV dateAdded "2026-12-20"): saat dilimi kaydırmadan o günün başı
+        if (DateTime.TryParseExact(s, "yyyy-MM-dd", inv, System.Globalization.DateTimeStyles.None, out var gun)) return gun;
         if (DateTimeOffset.TryParse(s, inv, System.Globalization.DateTimeStyles.AssumeUniversal, out var d)) return d.LocalDateTime;
         // RFC 822 bölge kısaltmaları (EST, PDT…) → saat farkı
         var m = Regex.Match(s, @"^(.*\d{2}:\d{2}(:\d{2})?)\s*([A-Z]{2,4})$");
@@ -713,7 +721,7 @@ sealed class GuvenlikService(IConfiguration cfg, IHttpClientFactory factory, Isl
         foreach (var (no, x) in l)
         {
             static string Temiz(string? s) => (s ?? "").Replace("<<<", "‹‹‹").Replace(">>>", "›››");
-            sb.Append($"\n<<<ILAN no={no}\nKaynak: {Temiz(x.Kaynak)}{(x.Kev ? " (CISA KEV — aktif istismar doğrulanmış)" : "")}\nTarih: {x.Yayin:yyyy-MM-dd}\n")
+            sb.Append($"\n<<<ILAN no={no}\nKaynak: {Temiz(x.Kaynak)}{(x.Kev ? " (CISA KEV — aktif istismar doğrulanmış)" : "")}\nYayın tarihi: {(x.YayinBilinmiyor ? "bilinmiyor" : x.Yayin.ToString("yyyy-MM-dd HH:mm"))}\n")
               .Append($"Başlık: {Temiz(x.Baslik)}\n");
             if (x.Cve.Count > 0) sb.Append($"CVE: {string.Join(", ", x.Cve.Take(15))}\n");
             sb.Append($"Metin: {Temiz(x.Ozet)}\nILAN>>>\n");

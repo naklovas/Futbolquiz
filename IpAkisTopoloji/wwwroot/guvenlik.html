@@ -102,10 +102,10 @@
   <section id="gecmis" class="panel" hidden>
     <details id="gecmisD"><summary><b>Alarm geçmişi</b> <span class="sub" id="gecmisOzet"></span></summary>
       <div class="tools" style="margin:8px 0">
-        <select id="gecmisF"><option value="">Tümü</option><option value="eski">Açık · 24 saatten eski</option><option value="kapali">Kapatılan</option><option value="cozuldu">Kendiliğinden çözülen (son taramada alarm yok)</option></select>
+        <select id="gecmisF"><option value="">Tümü</option><option value="eski">Açık · 24 saatten önce yayınlanan</option><option value="kapali">Kapatılan</option><option value="cozuldu">Kendiliğinden çözülen (son taramada alarm yok)</option></select>
         <select id="gecmisGun"><option value="30">Son 30 gün</option><option value="90" selected>Son 90 gün</option><option value="365">Son 1 yıl</option></select>
       </div>
-      <div class="scroll" style="max-height:420px"><table><thead><tr><th>Durum</th><th>İlan</th><th>İlk alarm</th><th>Son tarama</th><th>Bulgu</th><th>Kapatma</th><th></th></tr></thead><tbody id="gecmisT"></tbody></table></div>
+      <div class="scroll" style="max-height:420px"><table><thead><tr><th>Durum</th><th>İlan</th><th>Yayın tarihi</th><th>Tespit · son tarama</th><th>Bulgu</th><th>Kapatma</th><th></th></tr></thead><tbody id="gecmisT"></tbody></table></div>
     </details>
   </section>
   <dialog id="kapatD">
@@ -154,7 +154,7 @@
       <span class="sp"></span><span class="sub" id="say"></span>
     </div>
     <div class="scroll"><table>
-      <thead><tr><th>Seviye</th><th>Tarih</th><th>Kaynak</th><th>İlan · AI değerlendirmesi</th><th>İstismar</th><th>Etkilenen ürün / sürüm</th><th>Envanterde aranacaklar</th><th>Envanter</th><th></th></tr></thead>
+      <thead><tr><th>Seviye</th><th>Yayın tarihi</th><th>Kaynak</th><th>İlan · AI değerlendirmesi</th><th>İstismar</th><th>Etkilenen ürün / sürüm</th><th>Envanterde aranacaklar</th><th>Envanter</th><th></th></tr></thead>
       <tbody id="tb"></tbody>
     </table></div>
     <div class="sub">Seviyeyi AI verir, kod denetler: "kritik" yalnız aktif istismar (KEV dahil), CVSS ≥ 9 ya da somut IOC varsa ve envanterde aranacak bir şey çıktıysa kalır; değilse bir alt seviyeye iner (satırda not).
@@ -245,22 +245,23 @@ async function alarmYukle() {
   st.alarmlar = d.alarmlar; st.turler = d.turler;
   const yeni = d.alarmlar.filter(a => a.grup === "yeni"), eski = d.alarmlar.filter(a => a.grup !== "yeni");
   const ab = $("#alarm"); ab.hidden = !yeni.length;
-  if (yeni.length) ab.innerHTML = `<div class="tools"><b class="err" style="font-size:16px">🚨 ${yeni.length} alarm · son 24 saat</b><span class="sub">envanterde IOC görüldü ya da ağır istismarlı açıkta etkilenen sürüm bulundu</span></div>
+  if (yeni.length) ab.innerHTML = `<div class="tools"><b class="err" style="font-size:16px">🚨 ${yeni.length} alarm · son 24 saatte yayınlanan</b><span class="sub">envanterde IOC görüldü ya da ağır istismarlı açıkta etkilenen sürüm bulundu</span></div>
     <div style="display:grid;gap:4px;margin-top:8px">${yeni.map(a => `<div class="alrow" data-a="${a.anahtar}"><span class="sev kritik">ALARM</span> <b>${esc(a.baslik)}</b>
-      <span class="sub">· ${esc(a.neden || "")}${a.disAcik ? ` · <span class="err">${a.disAcik} internete açık / DMZ</span>` : ""} · ilk alarm ${tarih(a.alarmIlk)}</span>
+      <span class="sub">· ${esc(a.neden || "")}${a.disAcik ? ` · <span class="err">${a.disAcik} internete açık / DMZ</span>` : ""} · yayın ${yayinTxt(a)} <span title="envanterde ilk tespit">· tespit ${tarih(a.alarmIlk)}</span></span>
       ${st.yetki ? ` <button class="kapat" data-a="${a.anahtar}">✔ Kapat</button>` : ""}</div>`).join("")}</div>`;
   const say = g => eski.filter(a => a.grup === g).length;
   $("#gecmis").hidden = !eski.length;
-  $("#gecmisOzet").innerHTML = `· <span class="err">${say("eski")} açık (24 saatten eski)</span> · ${say("kapali")} kapatılan · ${say("cozuldu")} kendiliğinden çözülen`;
+  $("#gecmisOzet").innerHTML = `· <span class="err">${say("eski")} açık (24 saatten önce yayınlanan)</span> · ${say("kapali")} kapatılan · ${say("cozuldu")} kendiliğinden çözülen`;
   gecmisCiz();
 }
+const yayinTxt = a => a.yayin ? (a.yayinBilinmiyor ? `${tarih(a.yayin)} (yayın tarihi yok)` : tarih(a.yayin)) : "bilinmiyor";
 function gecmisCiz() {
   const f = $("#gecmisF").value;
   const l = st.alarmlar.filter(a => a.grup !== "yeni" && (!f || a.grup === f));
   $("#gecmisT").innerHTML = l.length ? l.map(a => { const [t, c] = GRUP[a.grup] || [a.grup, ""]; return `<tr>
     <td><span class="r ${c}">${t}</span></td>
     <td><a href="#" class="git" data-a="${a.anahtar}">${esc(a.baslik)}</a><div class="sub">${esc(a.neden || "")}</div></td>
-    <td style="white-space:nowrap">${tarih(a.alarmIlk)}</td><td style="white-space:nowrap">${tarih(a.tarih)}</td>
+    <td style="white-space:nowrap"><b>${yayinTxt(a)}</b></td><td style="white-space:nowrap" class="sub">tespit ${tarih(a.alarmIlk)}<div>tarama ${tarih(a.tarih)}</div></td>
     <td class="sub">${[a.ioc && `IOC ${a.ioc}`, a.etkilenen && `etkilenen ${a.etkilenen}`, a.disAcik && `${a.disAcik} dışa açık`].filter(Boolean).join(" · ")}</td>
     <td>${a.kapali ? `<b>${esc(a.kapatmaTur || "")}</b><div class="sub">${esc(a.kapatan || "—")} · ${tarih(a.kapatmaTarih)}</div>${a.kapatmaNot ? `<div class="sub">${esc(a.kapatmaNot)}</div>` : ""}` : ""}</td>
     <td style="white-space:nowrap">${!st.yetki ? "" : a.kapali ? `<button class="ac" data-a="${a.anahtar}">↺ Yeniden aç</button>` : a.grup === "eski" ? `<button class="kapat" data-a="${a.anahtar}">✔ Kapat</button>` : ""}</td></tr>`; }).join("")
@@ -307,7 +308,7 @@ function satir(x) {
   const ar = a?.aramalar?.length ? a.aramalar.map(r => `<span class="chip" title="${esc(r.neden || "")}"><i>${esc(TUR[r.tur] || r.tur)}</i>${esc(r.deger)}${r.surum ? ` ${esc(r.surum)}` : ""}</span>`).join("") : "";
   const taranir = (s === "kritik" || s === "yuksek") && a?.aramalar?.length;
   let h = `<tr class="ilan${x.olay?.acikAlarm ? " alarmS" : ""}" data-a="${i.anahtar}"><td><span class="sev ${s}">${SEV[s] || s}</span>${i.kev ? ` <span class="r err" title="CISA Known Exploited Vulnerabilities">KEV</span>` : ""}</td>
-    <td style="white-space:nowrap">${tarih(i.yayin)}</td><td>${esc(i.kaynak)}</td>
+    <td style="white-space:nowrap">${i.yayinBilinmiyor ? `<span class="sub" title="Kaynak yayın tarihi vermedi; gösterilen toplama anı">${tarih(i.yayin)}<br>yayın tarihi yok</span>` : tarih(i.yayin)}</td><td>${esc(i.kaynak)}</td>
     <td><div>${i.link ? `<a href="${esc(i.link)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">${esc(i.baslik)}</a>` : esc(i.baslik)}</div>
       ${a?.neden ? `<div class="sub">${esc(a.neden)}</div>` : ""}${a?.kodNotu ? `<div class="kod">⚖ ${esc(a.kodNotu)}</div>` : ""}${i.aiHata ? `<div class="err" style="font-size:12px">${esc(i.aiHata)}</div>` : ""}
       ${x.izlenen?.length ? `<div class="sub" style="font-size:11.5px">izlenen: ${esc(x.izlenen.join(", "))}</div>` : ""}</td>
@@ -343,12 +344,12 @@ function olayHtml(o) {
     <td class="sub">${esc(s.muhafiz || "")}${s.sahip ? `<div>${esc(s.sahip)}</div>` : ""}</td>
     <td>${s.disAcik ? `<span class="r err" title="${esc(s.disAcik)}">internete açık</span> ` : ""}${s.dmz ? '<span class="r err">DMZ</span>' : ""}</td>
     <td>${s.bulgular.map(bul).join("")}</td></tr>`; };
-  return `<div class="olay"><div class="tools"><b>Envanter taraması</b> <span class="r ${c}">${t}</span><span class="sub">${esc(o.neden || "")} · ${tarih(o.tarih)}</span><span class="sp"></span>
+  return `<div class="olay"><div class="tools"><b>Envanter taraması</b> <span class="r ${c}">${t}</span><span class="sub">${esc(o.neden || "")} · son tarama ${tarih(o.tarih)}</span><span class="sp"></span>
       ${st.disari ? `<a href="api/guvenlik/olay/${encodeURIComponent(o.anahtar)}/excel">📊 Excel</a>` : ""}</div>
     ${o.alarmIlk || o.durum === "alarm" ? `<div class="tools">${o.kapali
         ? `<span class="r ok">kapatıldı</span><span><b>${esc(st.turler[o.kapatmaTur] || o.kapatmaTur || "")}</b> · ${esc(o.kapatan || "—")} · ${tarih(o.kapatmaTarih)}${o.kapatmaNot ? ` · ${esc(o.kapatmaNot)}` : ""}</span>${st.yetki ? `<button class="ac" data-a="${o.anahtar}">↺ Yeniden aç</button>` : ""}`
-        : o.durum === "alarm" ? `<span class="r err">açık alarm</span><span class="sub">ilk alarm ${tarih(o.alarmIlk)}</span>${st.yetki ? `<button class="kapat" data-a="${o.anahtar}">✔ Alarmı kapat</button>` : ""}`
-        : `<span class="r ok">çözüldü</span><span class="sub">ilk alarm ${tarih(o.alarmIlk)} · son taramada alarm koşulu yok</span>`}</div>` : ""}
+        : o.durum === "alarm" ? `<span class="r err">açık alarm</span><span class="sub">ilk tespit ${tarih(o.alarmIlk)}</span>${st.yetki ? `<button class="kapat" data-a="${o.anahtar}">✔ Alarmı kapat</button>` : ""}`
+        : `<span class="r ok">çözüldü</span><span class="sub">ilk tespit ${tarih(o.alarmIlk)} · son taramada alarm koşulu yok</span>`}</div>` : ""}
     ${o.islemler?.length ? `<details><summary class="sub">İşlem geçmişi (${o.islemler.length})</summary><div style="display:grid;gap:2px;margin-top:4px">${o.islemler.map(i =>
       `<span class="islem">${tarih(i.tarih)} · ${esc(i.kim || "—")} · <b>${esc(i.islem)}</b>${i.tur ? ` · ${esc(st.turler[i.tur] || i.tur)}` : ""}${i.not ? ` · ${esc(i.not)}` : ""}</span>`).join("")}</div></details>` : ""}
     ${o.aiYorum ? `<div class="aiy"><b>AI yorumu</b><pre>${esc(o.aiYorum)}</pre></div>` : o.aiHata ? `<div class="err">${esc(o.aiHata)}</div>` : ""}

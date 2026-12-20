@@ -24,7 +24,7 @@ record GvOlay(string Anahtar, string Baslik, string Seviye, string? Link, DateTi
     // ALARM KAPATMA (kullanıcı: "alarmları kapatma olmalı, aksiyon aldığımız şeyler var"): AlarmIlk = olayın alarma ilk düştüğü an (bant son 24 saati gösterir);
     // kapatılınca o an IOC / etkilenen sunucular (KapatmaSunucular) saklanır — sonraki taramada YENİ bir sunucu çıkarsa alarm kendiliğinden yeniden açılır
     DateTime? AlarmIlk = null, bool Kapali = false, string? Kapatan = null, DateTime? KapatmaTarih = null, string? KapatmaTur = null, string? KapatmaNot = null,
-    List<string>? KapatmaSunucular = null, List<GvIslem>? Islemler = null);
+    List<string>? KapatmaSunucular = null, List<GvIslem>? Islemler = null, DateTime? Yayin = null);
 record GvIslem(DateTime Tarih, string? Kim, string Islem, string? Tur, string? Not);
 record GvOlayOzet(string Durum, string? Neden, int Etkilenen, int Olasi, int Ioc, int Degil, int DisAcik, DateTime Tarih,
     DateTime? AlarmIlk = null, bool Kapali = false, string? KapatmaTur = null, string? Kapatan = null, DateTime? KapatmaTarih = null)
@@ -32,8 +32,9 @@ record GvOlayOzet(string Durum, string? Neden, int Etkilenen, int Olasi, int Ioc
     public bool AcikAlarm => Durum == "alarm" && !Kapali;
 }
 // Alarm listesi (bant + geçmiş): Grup yeni (açık, son AlarmBantSaat) | eski (açık, daha eski) | kapali | cozuldu (son taramada artık alarm değil)
+// Yayin = ilanın KAYNAKTAKİ yayın tarihi (bant ve sıralama buna göre); AlarmIlk = envanterde alarmın ilk tespit edildiği an (ikincil bilgi)
 record GvAlarm(string Anahtar, string Baslik, string? Link, string Seviye, string Durum, string? Neden, DateTime? AlarmIlk, DateTime Tarih, int Ioc, int Etkilenen,
-    int DisAcik, bool Kapali, string? Kapatan, DateTime? KapatmaTarih, string? KapatmaTur, string? KapatmaNot, string Grup);
+    int DisAcik, bool Kapali, string? Kapatan, DateTime? KapatmaTarih, string? KapatmaTur, string? KapatmaNot, string Grup, DateTime? Yayin = null, bool YayinBilinmiyor = false);
 record GvKapatIstek(string? Tur, string? Not);
 record GvTaramaDurum(bool Calisiyor, string? Asama, List<string> Adimlar, DateTime? Baslangic, DateTime? Bitis, string? Hata, int Olay, string? Baslatan,
     string? TabloUyari, int AlarmSayisi);
@@ -137,11 +138,22 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
         var bant = DateTime.Now.AddHours(-Math.Clamp(S.GetValue("AlarmBantSaat", 24.0), 1, 24 * 30));
         var sinir = DateTime.Now.AddDays(-Math.Clamp(gun, 1, 3650));
         List<GvOlay> l;
-        lock (_k) l = d.Values.Where(o => o.AlarmIlk != null && (o.AlarmIlk >= sinir || o.Durum == "alarm" && !o.Kapali)).ToList();
-        return l.Select(o => new GvAlarm(o.Anahtar, o.Baslik, o.Link, o.Seviye, o.Durum, o.Neden, o.AlarmIlk, o.Tarih, o.Ioc, o.Etkilenen, o.DisAcik, o.Kapali, o.Kapatan,
+        lock (_k) l = d.Values.Where(o => o.AlarmIlk != null).ToList();
+        var sonuc = new List<GvAlarm>();
+        foreach (var o in l)
+        {
+            // yayın tarihi ilan kaydından (olay kaydı eskiyse Yayin boş olabilir); yoksa tespit anı
+            var ilan = await g.IlanAsync(o.Anahtar, ct);
+            DateTime? yayin = ilan?.Yayin ?? o.Yayin;
+            bool bilinmiyor = ilan?.YayinBilinmiyor ?? yayin == null;
+            DateTime ref0 = yayin ?? o.AlarmIlk!.Value;
+            bool acik = o.Durum == "alarm" && !o.Kapali;
+            if (!acik && ref0 < sinir) continue;
+            sonuc.Add(new GvAlarm(o.Anahtar, o.Baslik, o.Link, o.Seviye, o.Durum, o.Neden, o.AlarmIlk, o.Tarih, o.Ioc, o.Etkilenen, o.DisAcik, o.Kapali, o.Kapatan,
                 o.KapatmaTarih, o.KapatmaTur is { } t ? KapatmaTurleri.GetValueOrDefault(t, t) : null, o.KapatmaNot,
-                o.Kapali ? "kapali" : o.Durum != "alarm" ? "cozuldu" : o.AlarmIlk >= bant ? "yeni" : "eski"))
-            .OrderBy(a => a.Grup switch { "yeni" => 0, "eski" => 1, "cozuldu" => 2, _ => 3 }).ThenByDescending(a => a.KapatmaTarih ?? a.AlarmIlk).ToList();
+                o.Kapali ? "kapali" : o.Durum != "alarm" ? "cozuldu" : ref0 >= bant ? "yeni" : "eski", yayin, bilinmiyor));
+        }
+        return sonuc.OrderBy(a => a.Grup switch { "yeni" => 0, "eski" => 1, "cozuldu" => 2, _ => 3 }).ThenByDescending(a => a.Yayin ?? a.AlarmIlk).ToList();
     }
 
     // kapat=true: tür (KapatmaTurleri) zorunlu, "risk" / "yanlis" / "diger"de not zorunlu; kapat=false: yeniden aç
@@ -434,6 +446,7 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
             {
                 AlarmIlk = durum == "alarm" ? (eski is { Durum: "alarm", AlarmIlk: { } ilk } ? ilk : DateTime.Now) : eski?.AlarmIlk,
                 Islemler = eski?.Islemler,
+                Yayin = h.Ilan.YayinBilinmiyor ? null : h.Ilan.Yayin,
             };
             if (eski is { Kapali: true })
             {
@@ -631,7 +644,7 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
 
             """);
         var a = ilan.Ai!;
-        sb.Append($"<<<ILAN\nKaynak: {T(ilan.Kaynak)}{(ilan.Kev ? " (CISA KEV — aktif istismar)" : "")}\nBaşlık: {T(ilan.Baslik)}\nMetin: {T(ilan.Ozet)}\nILAN>>>\n\n");
+        sb.Append($"<<<ILAN\nKaynak: {T(ilan.Kaynak)}{(ilan.Kev ? " (CISA KEV — aktif istismar)" : "")}\nYayın tarihi: {(ilan.YayinBilinmiyor ? "bilinmiyor" : ilan.Yayin.ToString("yyyy-MM-dd"))}\nBaşlık: {T(ilan.Baslik)}\nMetin: {T(ilan.Ozet)}\nILAN>>>\n\n");
         sb.Append($"ÖN ELEME (AI): seviye {a.Seviye}, istismar {a.Istismar}{(a.Cvss is { } c ? $", CVSS {c}" : "")}; ürünler: {string.Join("; ", a.Urunler.Select(u => $"{u.Uretici} {u.Urun} {u.Surum}".Trim()))}\n");
         sb.Append($"ENVANTER SONUCU: {o.Neden} · IOC {o.Ioc}, etkilenen {o.Etkilenen}, sürümü doğrulanamayan {o.Olasi}, etkilenmeyen sürüm {o.Degil} sunucu\n");
         foreach (var s in o.Sunucular.Where(s => s.Durum != "degil").Take(S.GetValue("YorumMaxSunucu", 40)))
@@ -654,9 +667,10 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
                     b.Etkilenir == true ? "evet" : b.Etkilenir == false ? "hayır" : "doğrulanamadı", b.Ayrinti, b.Son?.ToString("dd.MM.yyyy HH:mm")]);
         var s2 = new List<object?[]>
         {
-            new object?[] { "İLAN", o.Baslik }, new object?[] { "BAĞLANTI", o.Link }, new object?[] { "SEVİYE", o.Seviye }, new object?[] { "OLAY DURUMU", DurumAd(o.Durum) },
+            new object?[] { "İLAN", o.Baslik }, new object?[] { "YAYIN TARİHİ", o.Yayin?.ToString("dd.MM.yyyy HH:mm") ?? "bilinmiyor" }, new object?[] { "BAĞLANTI", o.Link }, new object?[] { "SEVİYE", o.Seviye }, new object?[] { "OLAY DURUMU", DurumAd(o.Durum) },
             new object?[] { "NEDEN", o.Neden }, new object?[] { "IOC GÖRÜLEN", o.Ioc }, new object?[] { "ETKİLENEN", o.Etkilenen }, new object?[] { "SÜRÜMÜ DOĞRULANAMAYAN", o.Olasi },
-            new object?[] { "ETKİLENMEYEN SÜRÜM", o.Degil }, new object?[] { "İNTERNETE AÇIK / DMZ (etkilenen)", o.DisAcik }, new object?[] { "TARAMA", o.Tarih.ToString("dd.MM.yyyy HH:mm") },
+            new object?[] { "ETKİLENMEYEN SÜRÜM", o.Degil }, new object?[] { "İNTERNETE AÇIK / DMZ (etkilenen)", o.DisAcik }, new object?[] { "SON TARAMA", o.Tarih.ToString("dd.MM.yyyy HH:mm") },
+            new object?[] { "İLK ALARM (TESPİT)", o.AlarmIlk?.ToString("dd.MM.yyyy HH:mm") }, new object?[] { "KAPATMA", o.Kapali ? $"{KapatmaTurleri.GetValueOrDefault(o.KapatmaTur ?? "", o.KapatmaTur)} · {o.Kapatan} · {o.KapatmaTarih:dd.MM.yyyy HH:mm} · {o.KapatmaNot}" : "" },
             new object?[] { "AI YORUMU", o.AiYorum ?? o.AiHata }, new object?[] { "ARANANLAR", string.Join(" | ", o.Aramalar) }
         };
         foreach (var n in o.Notlar) s2.Add(["NOT", n]);

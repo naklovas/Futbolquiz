@@ -2154,3 +2154,8 @@ AlarmIlk son `Guvenlik:AlarmBantSaat`=24 saat | eski = açık daha eski | kapali
 kapatma nedeni + kim + tarih + not, Kapat / Yeniden aç, ilana git), kapatma penceresi (`<dialog>`), olay raporunda durum + kapat / yeniden aç + işlem geçmişi, Envanter kolonunda
 "alarm · kapatıldı". Test: nedensiz / notsuz risk reddedildi, kapatma yeniden taramada korundu, KapatmaSunucular'dan çıkarılan sunucu bulununca yeniden açıldı, 2 gün önceki
 alarm geçmişe düştü, Playwright'la kapatma penceresi.
+TARİH = YAYIN TARİHİ (kullanıcı: "önemli olan yayınlanma tarihi, bizim çekme tarihimiz değil; tarih düzenlemelerini, alarmları buna göre ayarla"): alarm bandı / geçmiş ayrımı
+ve sıralama ilanın KAYNAKTAKİ yayın tarihine göre (`GvAlarm.Yayin`, ilan kaydından; olay kaydında da `GvOlay.Yayin`): bant = açık alarm ve yayın son AlarmBantSaat (24) saatte;
+daha önce yayınlanmış ilanda bugün tespit edilen alarm geçmişte "açık · 24 saatten önce yayınlanan" olarak durur (Açık alarm kartı hepsini sayar). Tespit anı (AlarmIlk) ve son tarama
+ikincil bilgi. Yayın tarihi olmayan ilan: Yayin = Toplanma yazılır (şema değişmedi) → `GvIlan.YayinBilinmiyor`, arayüzde "yayın tarihi yok". Yalnız gün olan tarih (KEV dateAdded)
+saat dilimi kaydırılmadan o günün başı. AI prompt'larında "Yayın tarihi", Excel'de YAYIN TARİHİ / İLK ALARM (TESPİT) / SON TARAMA / KAPATMA.
