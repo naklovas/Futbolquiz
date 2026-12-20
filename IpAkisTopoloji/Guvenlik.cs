@@ -716,6 +716,8 @@ sealed class GuvenlikService(IConfiguration cfg, IHttpClientFactory factory, Isl
           hash   — md5 / sha1 / sha256
           ip     — saldırgana ait IP adresi (IOC)
           domain — saldırgana ait alan adı (IOC)
+        İŞLETİM SİSTEMİ BİLEŞENİ (RDP, SMB, Print Spooler, Netlogon, Windows çekirdeği, Linux çekirdeği, glibc, sudo, OpenSSH, systemd…): "urun" değerine bileşenin adını yaz
+        (ör. "Windows Remote Desktop Services", "Linux kernel", "glibc", "OpenSSH") — yalnız "Windows" / "Linux" yazma; ilanda CVE varsa mutlaka "cve" de ekle (yama KB / CVE ile doğrulanır).
         "ilgisiz" ilanda "aramalar" boş dizi olsun. Uydurma: ilanda / bilinen bilgide olmayan sürüm, hash, IP yazma.
 
         YALNIZ aşağıdaki biçimde bir JSON DİZİSİ döndür (her ilan için bir nesne, "no" ilan numarası), başka metin yazma:

@@ -265,7 +265,67 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
                     Not(h.Ilan.Anahtar, $"{a.Deger}: Sürüm kontrol raporundan {n} kurulum ({rapor.Tarih:dd.MM HH:mm} raporu)");
                 }
             });
-        var diger = srmUrun.Where(x => x.Srm.Length == 0 && x.a.Deger.Length >= 3).ToList();
+        // ---- İŞLETİM SİSTEMİ BİLEŞENLERİ (kullanıcı: "kernel zafiyetinde ürün yok demiş, bu Linux'un kendisi"; "sadece kernel değil, RDP gibi temel bileşenler"):
+        // RDP, SMB, Print Spooler, Netlogon, Windows çekirdeği… / Linux çekirdeği, glibc, sudo, OpenSSH, systemd, polkit… kurulu program listesinde AYRI PROGRAM DEĞİL → ad araması
+        // boş döner. `TemelBilesenler` tablosu: Windows bileşeni → CVE varsa KB ↔ CVE (Zafiyet vs Güncelleme, aşağıda) + bileşenin portu internete açık sunucular (Dış erişim);
+        // Linux bileşeni → UCMDB paket adı (rpm / deb) + Linux çekirdeğinde Nessus 11936 (ÇALIŞAN çekirdek) + port. Dağıtım paketi (el9 / uek / ubuntu / deb…) üst akış sürüm
+        // aralığıyla KARŞILAŞTIRILMAZ (yamalar geri taşınır) → "doğrulanamadı"; kesin sonuç Nessus CVE bulgusu (dağıtım yaması plugin'i) ya da KB.
+        var temel = srmUrun.Where(x => x.Srm.Length == 0 && Bilesen(x.a.Deger) != null).Select(x => (x.h, x.a, B: Bilesen(x.a.Deger)!)).ToList();
+        if (temel.Count > 0)
+            await Task.WhenAll(
+                !temel.Any(t => t.B.NessusOs) ? Task.CompletedTask : Izle("Linux çekirdeği (Nessus işletim sistemi)", async () =>
+                {
+                    if (!nessus.Acik) { Not(null, "Nessus tanımlı değil — çalışan çekirdek sürümü alınamadı"); return; }
+                    var (l, kesik) = await nessus.PluginKayitlariAsync([11936], null, null, nessus.AcikGun, S.GetValue("NessusCekirdekSayfa", 30), null, ct);
+                    var k = l.Select(r => (r, Ck: NessusCekirdek(r.Metin))).Where(x => x.Ck != null).ToList();
+                    foreach (var (h, a, _) in temel.Where(t => t.B.NessusOs))
+                    {
+                        foreach (var (r, ck) in k)
+                            Ekle(new Ham(h.Ilan.Anahtar, r.Dns ?? r.Netbios, r.Ip, new GvBulgu("urun", a.Deger, "Nessus (çalışan çekirdek)", $"Linux kernel · {ck!.Value.Os}",
+                                ck.Value.Surum, PaketNot(ck.Value.Surum, a.Surum), PaketEtkiler(ck.Value.Surum, a.Surum), DateTimeOffset.FromUnixTimeSeconds(r.Son).LocalDateTime)));
+                        Not(h.Ilan.Anahtar, $"{a.Deger}: Nessus işletim sistemi tanımında {k.Count} Linux sunucu{(kesik ? " (sonuç kesildi)" : "")}");
+                    }
+                }),
+                !temel.Any(t => t.B.Paket.Length > 0) ? Task.CompletedTask : Izle("Linux paketleri (UCMDB)", async () =>
+                {
+                    if (!ucmdb.Acik) { Not(null, "UCMDB tanımlı değil — kurulu Linux paketleri alınamadı"); return; }
+                    var paketler = temel.SelectMany(t => t.B.Paket).Distinct().ToList();
+                    var (l, _) = await ucmdb.YazilimAsync(paketler, ct);
+                    int enCok = Math.Clamp(S.GetValue("PaketSurumSayisi", 2), 1, 10);
+                    foreach (var (h, a, bl) in temel.Where(t => t.B.Paket.Length > 0))
+                    {
+                        var rx = PaketRegex(bl);
+                        var p = l.Where(r => rx.IsMatch(r.Ad.Trim())).GroupBy(r => UpdateService.KisaAd(r.Host))
+                            .SelectMany(gr => gr.OrderByDescending(r => r.Tarih ?? DateTime.MinValue).Take(enCok)).ToList();
+                        foreach (var r in p)
+                            Ekle(new Ham(h.Ilan.Anahtar, r.Host, null, new GvBulgu("urun", a.Deger, $"UCMDB ({bl.Ad} paketi)", r.Ad, r.Surum,
+                                (r.Tarih is { } t ? $"kurulum {t:dd.MM.yyyy} · " : "") + PaketNot(r.Surum, a.Surum), PaketEtkiler(r.Surum, a.Surum), r.Tarih)));
+                        Not(h.Ilan.Anahtar, $"{a.Deger}: UCMDB'de {p.Select(r => UpdateService.KisaAd(r.Host)).Distinct().Count()} sunucuda {bl.Ad} paketi ({string.Join(", ", bl.Paket)}; sunucu başına en yeni {enCok})");
+                    }
+                }),
+                !temel.Any(t => t.B.Port.Length > 0) ? Task.CompletedTask : Izle("Bileşen portu internete açık (Dış erişim)", async () =>
+                {
+                    var acik = await disErisim.DisErisilenlerAsync(ct);   // "ip:port" — internetten erişilen servisler
+                    foreach (var (h, a, bl) in temel.Where(t => t.B.Port.Length > 0))
+                    {
+                        int n = 0;
+                        foreach (var ipPort in acik)
+                        {
+                            int i = ipPort.LastIndexOf(':');
+                            if (i < 0 || !int.TryParse(ipPort[(i + 1)..], out int port) || !bl.Port.Contains(port)) continue;
+                            n++;
+                            Ekle(new Ham(h.Ilan.Anahtar, null, ipPort[..i], new GvBulgu("urun", a.Deger, "Dış erişim (internete açık port)", $"{bl.Ad} · port {port}", null,
+                                $"{bl.Ad} portu {port} internetten erişiliyor — bileşen dışa açık; yama durumu ayrıca doğrulanmalı", null, null)));
+                        }
+                        Not(h.Ilan.Anahtar, $"{a.Deger}: {bl.Ad} portu ({string.Join(", ", bl.Port)}) internetten erişilen {n} servis");
+                    }
+                }));
+        foreach (var (h, a, bl) in temel)
+            if (!h.Aramalar.Any(x => x.Tur == "cve"))
+                Not(h.Ilan.Anahtar, bl.Platform == "windows"
+                    ? $"{bl.Ad}: Windows bileşeni ve ilanda CVE yok — kurulu program listesinde aranamaz, yama KB ↔ CVE ile doğrulanamadı; ilgili CVE / KB ilan kaynağından bulunup Zafiyet vs Güncelleme'de sorgulanmalı"
+                    : $"{bl.Ad}: ilanda CVE yok — dağıtım yaması (Nessus CVE bulgusu) ile kesin eşleşme yapılamadı; paket sürümü / kurulum tarihi yamanın yayın tarihiyle karşılaştırılmalı");
+        var diger = srmUrun.Where(x => x.Srm.Length == 0 && Bilesen(x.a.Deger) == null && x.a.Deger.Length >= 3).ToList();
         if (diger.Count > 0)
         {
             var degerler = diger.Select(x => x.a.Deger).Distinct(StringComparer.OrdinalIgnoreCase).Take(S.GetValue("MaxUrun", 40)).ToList();
@@ -421,6 +481,24 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
                 foreach (var ip in u.Ipler) yamaKey.TryAdd(ip, u);
             }
         var katalogCve = yama?.Ozet.Where(o => o.Kblar.Count > 0).Select(o => o.Cve).ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
+        // WINDOWS / MICROSOFT CVE'LERİ (kullanıcı: "Windows kernelde de olabilir mi"): ilan yalnız "Windows Kernel / Windows Server" ürün adı verdiğinde kurulu program listesinde
+        // ad eşleşmez; asıl kaynak KB ↔ CVE eşlemesi. Zafiyet vs Güncelleme'de bu CVE'nin KB'si KURULU OLMAYAN (ve CVE o işletim sistemine uygulanan) sunucular etkilenen olarak eklenir —
+        // Nessus'ta bulgusu olmasa da. "Bu OS'a uygulanmaz" (Gecersiz) olanlar eklenmez.
+        if (yama != null)
+            foreach (var h in hedefler)
+            {
+                int n = 0;
+                foreach (var c in h.Aramalar.Where(a => a.Tur == "cve").Select(a => a.Deger.ToUpperInvariant()).Distinct().Where(katalogCve.Contains))
+                    foreach (var u in yama.Sunucular)
+                        if (u.Cveler.FirstOrDefault(x => x.Cve.Equals(c, StringComparison.OrdinalIgnoreCase)) is { Yamali: false, Gecersiz: false } d)
+                        {
+                            n++;
+                            Ekle(new Ham(h.Ilan.Anahtar, u.Host, u.Ipler.FirstOrDefault(), new GvBulgu("cve", c, "Zafiyet vs Güncelleme", "KB kurulu değil", null,
+                                (d.Kapsam is { } kp ? kp + " · " : "") + (d.Nessus == "açık" ? "Nessus'ta da açık" : d.Nessus == "temiz" ? "Nessus kimlikli taramada açık görmedi" : "Windows Update logu / UCMDB'de KB görülmedi"),
+                                true, u.SonLog)));
+                        }
+                if (n > 0) Not(h.Ilan.Anahtar, $"Zafiyet vs Güncelleme: {n} sunucu × CVE için KB kurulu değil");
+            }
         List<GvYama>? YamaOf(string key, List<string> ipler, List<string> cveler)
         {
             if (yama == null || cveler.Count == 0) return null;
@@ -591,6 +669,56 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
         return kel.All(k => Regex.IsMatch(ad, $@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(k)}(?![\p{{L}}\p{{N}}])", RegexOptions.IgnoreCase));
     }
     static readonly HashSet<string> Dolgu = ["the", "for", "and", "of", "server", "software", "inc", "corporation", "ltd"];
+
+    // ---------------- İşletim sistemi bileşenleri ----------------
+    // Sıra önemli: ilk eşleşen. Windows'a özgüler önce, sonra Linux, en sonda genel "Windows" (yalnız CVE / KB ile aranır). Guvenlik:TemelBilesenler ile genişletme ileride.
+    internal sealed record TemelBilesen(string Ad, Regex Rx, string Platform, string[] Paket, int[] Port, bool NessusOs = false);
+    static TemelBilesen B(string ad, string rx, string platform, string[]? paket = null, int[]? port = null, bool os = false) =>
+        new(ad, new Regex(rx, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), platform, paket ?? [], port ?? [], os);
+    internal static readonly TemelBilesen[] TemelBilesenler =
+    [
+        B("Uzak Masaüstü (RDP)", @"remote desktop|\brdp\b|terminal serv|rd gateway|\brdg\b|\bcredssp\b", "windows", port: [3389]),
+        B("SMB", @"\bsmb(v?\d)?\b|server message block|\bsrv2?\.sys", "windows", port: [445]),
+        B("Print Spooler", @"print spooler|printnightmare|\bspoolsv", "windows"),
+        B("Netlogon", @"netlogon|zerologon", "windows"),
+        B("Kerberos", @"\bkerberos\b", "windows", port: [88]),
+        B("LDAP", @"\bldap\b|lightweight directory", "windows", port: [389, 636]),
+        B("Windows DNS Server", @"windows dns|dns server", "windows", port: [53]),
+        B("Windows TCP/IP", @"windows tcp/ip|tcpip\.sys|windows ipv6", "windows"),
+        B("HTTP.sys", @"http\.sys|http protocol stack", "windows", port: [80, 443]),
+        B("MSMQ", @"\bmsmq\b|message queuing", "windows", port: [1801]),
+        B("Hyper-V", @"hyper-v", "windows"),
+        B("Windows çekirdeği", @"windows kernel|win32k|ntoskrnl|\bclfs\b|common log file|kernel-mode driver", "windows"),
+        B("Linux çekirdeği", @"\bkernel\b", "linux", ["kernel"], os: true),
+        B("glibc", @"\bglibc\b|gnu c library", "linux", ["glibc"]),
+        B("sudo", @"\bsudo\b", "linux", ["sudo"]),
+        B("OpenSSH", @"\bopenssh\b|\bsshd\b", "linux", ["openssh", "openssh-server"], [22]),
+        B("systemd", @"\bsystemd\b", "linux", ["systemd"]),
+        B("polkit", @"\bpolkit\b|pkexec", "linux", ["polkit"]),
+        B("Bash", @"\bbash\b", "linux", ["bash"]),
+        B("XZ Utils", @"\bxz\b|liblzma", "linux", ["xz", "xz-libs"]),
+        B("curl", @"\bcurl\b|libcurl", "linux", ["curl", "libcurl"]),
+        B("Samba", @"\bsamba\b", "linux", ["samba"], [445]),
+        B("CUPS", @"\bcups\b", "linux", ["cups"], [631]),
+        B("rsync", @"\brsync\b", "linux", ["rsync"], [873]),
+        B("Windows", @"\bwindows\b|microsoft windows", "windows"),
+    ];
+    internal static TemelBilesen? Bilesen(string urun) => TemelBilesenler.FirstOrDefault(b => b.Rx.IsMatch(urun));
+    // paket adı (rpm / deb): "kernel", "kernel-core-5.14…", "linux-image-…", "openssh-server", "glibc" — -devel / -headers / -doc / -tools değil
+    static Regex PaketRegex(TemelBilesen b) => b.Ad == "Linux çekirdeği" ? CekirdekPaketi
+        : new Regex($@"^({string.Join("|", b.Paket.Select(Regex.Escape))})(-\d[\w.\-:~+]*)?$", RegexOptions.IgnoreCase);
+    static readonly Regex CekirdekPaketi = new(@"^(kernel(-core|-uek|-rt|-default|-ml|-lt)?(-\d[\w.\-]*)?|linux-image-(generic|amd64|virtual|\d[\w.\-]*))$", RegexOptions.IgnoreCase);
+    static readonly Regex DagitimPaketi = new(@"\.el\d|uek|\.fc\d|ubuntu|\+deb|deb\d|amzn|\.sl\d|-generic|-azure|-aws|\.oe\d|\.ky\d", RegexOptions.IgnoreCase);
+    static bool? PaketEtkiler(string? surum, string? aralik) => surum == null || aralik == null || DagitimPaketi.IsMatch(surum) ? null : SurumAraligi.Etkiler(surum, aralik);
+    static string PaketNot(string? surum, string? aralik) =>
+        surum != null && DagitimPaketi.IsMatch(surum) ? "dağıtım paketi — üst akış sürüm aralığıyla karşılaştırılamaz (yamalar geri taşınır); Nessus CVE bulgusu / dağıtım yama tarihi esas"
+        : aralik == null ? "ilanda sürüm aralığı yok" : "sürüm aralığıyla karşılaştırıldı";
+    // Nessus 11936 çıktısı: "Remote operating system : Linux Kernel 5.14.0-362.8.1.el9_3.x86_64 on Red Hat Enterprise Linux release 9.3 (Plow)"
+    internal static (string Surum, string Os)? NessusCekirdek(string metin)
+    {
+        var m = Regex.Match(metin, @"Linux Kernel\s+(?<v>\d[\w.\-+~]*)(?:\s+on\s+(?<os>[^\r\n]+))?", RegexOptions.IgnoreCase);
+        return m.Success ? (m.Groups["v"].Value, m.Groups["os"].Success ? m.Groups["os"].Value.Trim() : "Linux") : null;
+    }
 
     // ---------------- Sürüm kontrol eşlemesi ----------------
     static readonly (Regex R, string[] Urun)[] SrmEsleme =
@@ -779,7 +907,8 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
                 + (s.DisAcik != null ? " · İNTERNETE AÇIK" : "") + (s.Dmz == true ? " · DMZ" : "") + (s.Waf != null ? $" · {s.Waf}" : " · WAF arkasında değil")
                 + (s.Yama is { Count: > 0 } ym ? " · yama: " + string.Join(", ", ym.Select(y => $"{y.Cve} {y.Durum}")) : "")
                 + (s.Trend is { Count: > 0 } tr ? " · Trend IPS imzası: " + string.Join(", ", tr.Select(x => $"{x.Cve} {TrendAiMetin(x.Durum)}")) : "")
-                + " · bulgu: " + string.Join("; ", s.Bulgular.Take(3).Select(b => $"{b.Kaynak} {b.Ad ?? b.Deger} {b.Surum}".Trim())) + "\n");
+                + " · bulgu: " + string.Join("; ", s.Bulgular.Take(3).Select(b => $"{b.Kaynak} {b.Ad ?? b.Deger} {b.Surum}".Trim()
+                    + (b.Kaynak.Contains("kernel") || b.Kaynak.Contains("çekirdek") ? $" ({b.Ayrinti})" : ""))) + "\n");
         string cevap = TrendDuzelt(await islev.ChatAsync(sb.ToString(), ct));
         return cevap.Length > 3000 ? cevap[..3000] : cevap;
     }

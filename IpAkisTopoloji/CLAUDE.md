@@ -2188,3 +2188,14 @@ AI "İMZA YOK" DEMESİN (kullanıcı: "AI doğrudan yok olarak yorumlamasın"): 
 … atama doğrulanmalı"), prompt'ta "ASLA imza yok / eksik / atanmamış / korunmuyor yazma" kuralı; cevap `TrendDuzelt` ile denetlenir: imza / kural / trend / IPS / sanal yama + yok / eksik /
 atanmamış / bulunmuyor / tanımlı değil / korunmuyor geçen satıra "[düzeltme: … atanıp atanmadığı bilinmiyor, Deep Security'de doğrulanmalı]" eklenir (WAF yok / yama eksik gibi satırlara
 dokunmaz — 7 örnekle denendi). Sayfa etiketleri "imza durumu bilinmiyor (· doğrulayın)", Excel'de aynı metin.
+İŞLETİM SİSTEMİ BİLEŞENLERİ (kullanıcı: "kernel zafiyetinde ürün yok demiş, bu Linux'un kendisi, envanterde var, ne aratmış ki"; "Windows kernelde de olabilir mi"; "sadece kernel değil,
+RDP gibi temel bileşenler"): canlı örnek THN "Linux Kernel Flaw Without Multipath TCP" — AI yalnız "ürün: Linux kernel" verdi (CVE / sürüm yok); bu ad Splunk kurulu programlarda
+(yalnız Windows), UCMDB'de (paket adı "kernel") ve Nessus plugin adlarında geçmediği için "envanterde bulunamadı". Ayrıca "Windows Server" ürününde `Dolgu` "server"ı attığı için
+yalnız "Windows" kelimesi kalıp "Redis on Windows" gibi kurulumlar YANLIŞ eşleşiyordu. ÇÖZÜM `TemelBilesenler` (GuvenlikTarama.cs; ilk eşleşen): RDP (3389), SMB (445), Print Spooler,
+Netlogon, Kerberos (88), LDAP (389/636), Windows DNS (53), Windows TCP/IP, HTTP.sys (80/443), MSMQ (1801), Hyper-V, Windows çekirdeği (win32k / ntoskrnl / CLFS) | Linux çekirdeği
+(paket kernel + Nessus 11936 OS Identification "Linux Kernel x on …" = ÇALIŞAN çekirdek), glibc, sudo, OpenSSH (openssh / openssh-server, 22), systemd, polkit, bash, xz, curl, Samba (445),
+CUPS (631), rsync (873) | en sonda genel "Windows". Bileşen olan ürün kurulu program / UCMDB ad / Nessus ad aramasına GİTMEZ. Linux: UCMDB `YazilimAsync(paketler)` → `PaketRegex`
+(paket adı ± sürüm; -devel / -headers değil), sunucu başına en yeni `PaketSurumSayisi`=2 (kurulum tarihiyle). Dağıtım paketi (`DagitimPaketi`: el9 / uek / ubuntu / deb / amzn…) üst akış
+aralığıyla karşılaştırılmaz → doğrulanamadı + not. Bileşen portu: `DisErisimService.DisErisilenlerAsync` ip:port → "internete açık port" bulgusu (olası). CVE'siz bileşende not (Windows: KB
+doğrulanamaz; Linux: dağıtım yaması eşleşmesi yapılamaz). WINDOWS CVE'LERİ: Zafiyet vs Güncelleme'de KB'si kurulu OLMAYAN ve CVE'nin o işletim sistemine uygulandığı (Gecersiz değil)
+sunucular "etkilenen" bulgu olarak eklenir (Nessus bulgusu olmasa da). AI prompt'u: bileşen adını yaz (yalnız "Windows" / "Linux" değil), CVE varsa ekle.
