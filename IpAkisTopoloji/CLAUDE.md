@@ -64,6 +64,7 @@ topoloji çizer ve şirket içi AI'a etki analizi yaptırır. Canlıda IIS'te, W
 | `Update.cs` | Zafiyet vs Güncelleme (eski adı Update raporu; `wwwroot/update.html`): seçilen CVE'ler için sunucularda KB kurulmuş mu — KB ↔ CVE doku tablosu (Update:KbTablosu, MS Security Update Guide dışa aktarımı) + Splunk Windows olay logu EventCode 19 + UCMDB kurulu yazılım + Nessus CVE bulgusu (kimlikli tarama) + ERT / segment / internete açık |
 | `Yama.cs` | Yama kontrol (`wwwroot/yama.html`, `partial UpdateService`): seçilen ayın aylık Windows / .NET güncellemesini alan / almayan sunucular — saatlik kurulum tablosunun MESAJ'ından ay |
 | `Guvenlik.cs` | Güvenlik ilanları (`wwwroot/guvenlik.html`): RSS / duyuru kaynakları (CISA, KEV, USOM, THN, BleepingComputer, cvefeed.io + Guvenlik:Kaynaklar) → AI ön eleme (seviye, ürün / sürüm, CVE, IOC, envanterde aranacaklar), DF_GUVENLIK_ILAN |
+| `GuvenlikTarama.cs` | Güvenlik ilanları 2. aşama: kritik / yüksek ilanların ürün / CVE / exe / IOC aramaları envanterde (Sürüm kontrol, Splunk kurulu programlar, UCMDB, Nessus, Carbon Black, firewall), olay raporu + alarm + AI yorumu + Excel, DF_GUVENLIK_OLAY |
 | `Surum.cs` | Sürüm kontrol (`wwwroot/surum.html`): Java / PHP / Node.js / nginx / .NET / Tomcat / Apache / Python / OpenSSL sürümleri sunucu sunucu — Splunk kurulu programlar (Script:InstalledApps) + Nessus tespit plugin'leri + MSY / ÇSY / ERT |
 | `Dmz.cs` | DMZ sayfası (`wwwroot/dmz.html`): TEK DMZ tanımı segmentin KAPISINDAN (kendi ağ adresli zonun görüldüğü Palo Alto cihazı; HOSTING → DMZ), segment sınıfı, adında DMZ / Nessus DMZ listesi / dış erişim ad kuralı karşılaştırması |
 | `Yetki.cs` | İşlem + sayfa yetkileri (yazma, topoloji, dışa aktarma, toplu tahmin, TLS, fiziksel, açıklık taraması, erişim, işlev, etiket, eksik, imza, segment, dış erişim, kripto, dış erişim inceleme / dışlamalar / karar, config taraması) — DokuPanel site kayıtları |
@@ -2102,3 +2103,39 @@ arama; satır: seviye (KEV rozeti), ilan bağlantısı (yalnız http(s)), AI ned
 Test: sahte RSS / Atom / KEV / JSON / 403 / kapalı kaynak + sahte AI (talimat içeren ilan, geçersiz tür "spl", bozuk IP / hash) — bellek ve tablo yolu, yeniden başlatma, çift kayıt yok.
 2. AŞAMA (yapılmadı): aramaları envanterde koşturmak (Sürüm kontrol ürün + sürüm aralığı, Nessus CVE, Carbon Black exe / hash / IOC bağlantısı, UCMDB yazılım, SM, firewall IOC,
 internete açık / DMZ), olay bazında AI değerlendirmesi ve alarm sayfası, Windows servisi.
+
+## GÜVENLİK İLANLARI · ÜRÜN SÜZGECİ + 2. AŞAMA ENVANTER TARAMASI
+İZLENEN ÜRÜNLER (kullanıcı: "çok sayıda ürün geliyor, bugüne kadar konuştuklarımız için ürün filtreleme, settings'te de olsun"; "Check Point de ekleyelim"):
+`GuvenlikService.VarsayilanUrunler` (grup, ad, kelimeler "|" ile; 73 ürün: Sürüm kontrol ürünleri, Windows / Linux / OpenSSH / IIS / WebLogic / AD / SharePoint, veritabanları,
+SAS / Informatica / ODI / DataStage / MicroStrategy / Cognos / OBIEE / Qlik / Tableau / Control-M / IBM MQ / SAP, Palo Alto / F5 / Check Point / Riverbed / Zscaler / Forcepoint / Opinnate,
+ajanlar (CB, Symantec, Trend, Splunk, Tenable, CyberArk, BeyondTrust, Kron, Dataskope, Guardium, SiteScope, SCOM / SCCM, Zabbix, SolarWinds, Dynatrace, AppDynamics, Tanium, Qualys,
+BigFix), VMware / Veeam / Commvault / NetBackup / UCMDB / Opsware / uzak erişim, idunno / AntiCsrf). Fortinet ve Citrix KULLANICI LİSTESİNDE YOK (ayardan eklenebilir).
+`Guvenlik:Urunler` [{Ad, Grup, Kelimeler [..] ya da "a|b", Acik}] aynı Ad'ı değiştirir / kapatır / ekler; `VarsayilanUrunler`=false; `UrunFiltresi`=false süzgeci kapatır.
+Eşleşme harf / rakam sınırında (SAS ≠ SaaS). AI'DAN ÖNCE: başlık + metinde izlenen ürün yoksa ve KEV değilse ve IOC izi (32/64 hex, [.], hxxp, "IOC") yoksa AI'a gitmez,
+AI_DURUM "izlenmiyor" (her toplamada yeniden denetlenir; liste genişlerse AI'a gider). AI'DAN SONRA (`Seviye`, listede dinamik): AI'ın ürünleri / aramaları dahil eşleşme yoksa ve
+KEV / IOC yoksa seviye "izlenmiyor" (silinmez, kartı var). Prompt'a izlenen ürün adları eklenir. `GvSatir(Ilan, Seviye, Izlenen, Olay)`; GET `/api/guvenlik/urunler`.
+ENVANTER TARAMASI (`GuvenlikTaramaService`, kullanıcı: "envanter raporu çıkarma 2. aşamada mı" → "yap görelim"): hedef = son Gun gündeki kritik / yüksek (izlenen) ilanlar,
+taranmamış ya da `TaramaYenileSaat`=24 geçmiş (`TaramaMaxIlan`=60, ilan başına `IlanMaxArama`=25). Toplama + AI bitince kendiliğinden (`Guvenlik:OtomatikTarama`=true; GuvenlikService
+IServiceProvider ile çağırır). Aramalar kaynak başına TEK sorguda toplanır, sonuç ilana ayrılır (`Ham`, kilitli liste):
+ - urun: `SrmUrunleri` (Java / OpenJDK / ASP.NET Core / .NET Framework / .NET / Node.js / PHP / nginx / Tomcat / Apache HTTP / Python / OpenSSL) → Sürüm kontrol raporu (`surum.Durum(false)`,
+   hazır değilse `SurumBekleDakika`=30 beklenir); diğerleri Splunk InstalledApps (`DisplayName="*değer*"`, Surum:Index / Sourcetype / Saat), UCMDB `YazilimAsync`, Nessus `UrunAsync`
+   (`NessusMaxUrun`=15) — kurulum adı `AdUyar` (ürünün tüm anlamlı kelimeleri adda).
+ - sürüm aralığı `SurumAraligi.Etkiler` (true / false / null): "< x", "<= x", "before / prior to x", "a - b", "a to / through b", "x and earlier / or earlier / ve öncesi",
+   ">= a, < b", "≥ a < b", "9.x", tam sürüm; virgül / ; / or / veya ile birden çok; NetScaler "14.1-29.72" ve Java "8u441" sayı dizisiyle. 22 durumluk testle doğrulandı.
+ - cve: Nessus `CveAsync` (`MaxCve`=60) → etkilenen. exe: Carbon Black süreç adı (`CbSaat`=24). hash / ip / domain: Carbon Black (TERM / tırnaklı terim; remote_ip, domain
+   (alt alan dahil), md5 / sha256) + firewall (Firewall:Alanlar; ad alanları Tls:FwAdAlanlari ya da url / dest_hostname…; kurum içindeki taraf sunucu sayılır), son `IocGun`=7.
+   Splunk sorguları `SplunkSureSaniye` / `IocSureSaniye`=300 süre sınırlı.
+SUNUCU: ad / IP → MSY / ÇSY + ERT (UpdateService.OrtakAsync / VmIpAsync, Update:HaricAdDeseni), segment, ERT uygulama, muhafız / sahip, internete açık, Nessus DMZ; envanter okunamazsa
+tarama sonucu kaybolmaz (yalnız ad / IP + not). Sunucu durumu ioc > etkilenen (CVE bulgusu / sürüm aralıkta) > olasi (ürün var sürüm doğrulanamadı / exe çalışıyor) > degil.
+OLAY DURUMU: alarm = IOC görüldü ya da etkilenen var ve (KEV / aktif istismar / CVSS ≥ 9); etkilenen; kontrol (yalnız doğrulanamayan); temiz. `DisAcik` = internete açık / DMZ etkilenen.
+AI YORUMU (`OlayAiYorum`=true, etkilenen / olası / IOC varsa): ilan GÜVENİLMEZ veri olarak, sunucu listesi (`YorumMaxSunucu`=40) iç veri; risk, öncelik (sunucu adlarıyla), yapılacaklar,
+belirsizlikler; sorgu yazmaz. Kayıt dbo.DF_GUVENLIK_OLAY (sql/guvenlik.sql; SONUC = olay JSON, `Guvenlik:OlayTablosu`), yoksa bellek. Tarama süresi `TaramaDakika`=90.
+UÇLAR: POST `/api/guvenlik/tara {anahtarlar?, yeniden}`, GET `/api/guvenlik/tara/durum` (adımlar), `/api/guvenlik/olay/{anahtar}`, `/api/guvenlik/olay/{anahtar}/excel` (Yetki:Disari;
+Sunucular + Özet sayfaları). `/api/guvenlik/ilanlar` satırlarında `olay` özeti, seviye sayılarında "alarm".
+SAYFA: üstte kırmızı ALARM bandı (tıkla → satır açılır), "🔎 Envanterde tara", tarama bandı (adımlar), "Alarm" ve "İzlenmeyen ürün" kartları (varsayılan Alarm + Kritik + Yüksek),
+"Envanter" kolonu (durum + sayılar, "taranmadı"), satırda 🔎 (tek ilan yeniden tara), açılınca olay raporu (AI yorumu, sunucu tablosu: durum, sunucu / IP, OS, segment / kurum, ERT,
+muhafız / sahip, internete açık / DMZ, bulgu çipleri kaynak + sürüm + "aralıkta / aralık dışı", notlar, Excel) + katlanır kaynak metni; "İzlenen ürünler" paneli + ayar örneği.
+TEST (sahte RSS / KEV / JSON + sahte AI + sahte Splunk (InstalledApps, CB exe / IOC, firewall) + sahte Nessus (CVE, ürün) + test DB): Tomcat 9.0.80 iki kaynakta aralıkta → alarm;
+NetScaler 14.1-25.56 etkilenen / 14.1-34.42 etkilenmeyen, CB + firewall IOC aynı sunucuda birleşti → alarm; FortiOS sürüm aralığı yok → kontrol; iPhone / Ivanti → izlenmiyor.
+Docker notu (test ortamı): dockerd eski pid dosyası yüzünden açılmazsa `dockerd -p /run/dockerd-ikinci.pid` (pid dosyası silinmez).
+SONRA: Windows servisi (toplama + tarama zamanlayıcısı ayrı süreçte), SM / UCMDB'de IOC, olay için e-posta / bildirim (kullanıcıya sorulacak).

@@ -31,9 +31,13 @@ record GvDurum(bool Calisiyor, string? Asama, DateTime? Baslangic, DateTime? Bit
     string? Proxy, int Gun, List<GvKaynakDurum> Kaynaklar, int IlanSayisi, DateTime? SonToplama, int OtomatikDakika);
 record GvToplaIstek(bool? Ai, bool? Yeniden, List<string>? Anahtarlar, bool? YalnizAi = null);
 record GvTest(string Ad, string Url, string Tur, bool Ok, int? Http, long? Bayt, int? Kayit, int? Pencerede, double Sure, string? Hata, string? Ornek);
-record GvListe(List<GvIlan> Ilanlar, Dictionary<string, int> Seviyeler, int Toplam, int Gosterilen);
+// Satır: ilan + hesaplanan seviye (izlenen ürün süzgeci dahil) + eşleşen izlenen ürünler + envanter taraması özeti (GuvenlikTarama.cs)
+record GvSatir(GvIlan Ilan, string Seviye, List<string> Izlenen, GvOlayOzet? Olay);
+record GvListe(List<GvSatir> Ilanlar, Dictionary<string, int> Seviyeler, int Toplam, int Gosterilen, int AlarmSayisi);
+// İzlenen ürün (kullanıcı: "çok sayıda ürün geliyor, bugüne kadar konuştuklarımız için ürün filtreleme; settings'te de olsun"; "Check Point de ekleyelim")
+record GvIzlenen(string Ad, string Grup, string[] Kelimeler, bool Acik = true, bool Varsayilan = false);
 
-sealed class GuvenlikService(IConfiguration cfg, IHttpClientFactory factory, IslevService islev, ILogger<GuvenlikService> log)
+sealed class GuvenlikService(IConfiguration cfg, IHttpClientFactory factory, IslevService islev, IServiceProvider sp, ILogger<GuvenlikService> log)
 {
     IConfigurationSection S => cfg.GetSection("Guvenlik");
     string Tablo => S["Tablo"] is { Length: > 0 } t ? t : "dbo.DF_GUVENLIK_ILAN";
@@ -196,10 +200,152 @@ sealed class GuvenlikService(IConfiguration cfg, IHttpClientFactory factory, Isl
         }
     }
 
-    static readonly string[] SeviyeSira = ["kritik", "yuksek", "izle", "ilgisiz"];
-    public static string SeviyeOf(GvIlan x) => x.AiDurum == "tamam" && x.Ai != null ? x.Ai.Seviye : x.AiDurum;
+    static readonly string[] SeviyeSira = ["kritik", "yuksek", "izle", "ilgisiz", "izlenmiyor", "bekliyor", "hata"];
 
-    public async Task<GvListe> ListeAsync(int? gun, string? seviye, string? kaynak, string? ara, int max, CancellationToken ct)
+    // ---------------- izlenen ürünler ----------------
+    // Varsayılan liste: bugüne kadar DeltaFlow'da konuşulan / taranan ürünler (Sürüm kontrol, ERT eksikleri bilinen ürünler, ajanlar, ağ cihazları, web.config).
+    // Guvenlik:Urunler [{Ad, Grup, Kelimeler: [...], Acik}] — aynı Ad varsayılanı değiştirir, Acik=false kapatır; Guvenlik:VarsayilanUrunler=false → yalnız ayardakiler.
+    // Guvenlik:UrunFiltresi=false → süzgeç kapalı (eski davranış).
+    static readonly (string Grup, string Ad, string Kelime)[] VarsayilanUrunler =
+    [
+        ("Sürüm kontrol", "Java", "Java|JRE|JDK|OpenJDK|Java SE"),
+        ("Sürüm kontrol", ".NET", ".NET|ASP.NET|dotnet|.NET Framework"),
+        ("Sürüm kontrol", "Node.js", "Node.js|NodeJS|npm"),
+        ("Sürüm kontrol", "PHP", "PHP"),
+        ("Sürüm kontrol", "Python", "Python|PyPI"),
+        ("Sürüm kontrol", "nginx", "nginx"),
+        ("Sürüm kontrol", "Apache HTTP Server", "Apache HTTP Server|Apache httpd|httpd|Apache web server"),
+        ("Sürüm kontrol", "Apache Tomcat", "Tomcat"),
+        ("Sürüm kontrol", "OpenSSL", "OpenSSL"),
+        ("İşletim sistemi ve web", "Windows", "Windows|Windows Server|Patch Tuesday"),
+        ("İşletim sistemi ve web", "Linux", "Linux|Red Hat|RHEL|glibc|sudo|systemd"),
+        ("İşletim sistemi ve web", "OpenSSH", "OpenSSH|SSH"),
+        ("İşletim sistemi ve web", "IIS", "IIS|Internet Information Services|HTTP.sys"),
+        ("İşletim sistemi ve web", "WebLogic", "WebLogic"),
+        ("İşletim sistemi ve web", "Active Directory", "Active Directory|Kerberos|NTLM|Domain Controller|LDAP"),
+        ("İşletim sistemi ve web", "SharePoint", "SharePoint"),
+        ("Veritabanı", "SQL Server", "SQL Server|MSSQL|SSIS|SSRS|SSAS|Reporting Services"),
+        ("Veritabanı", "Oracle Database", "Oracle Database|Oracle DB|Exadata|Oracle RDBMS"),
+        ("Veritabanı", "PostgreSQL", "PostgreSQL|Postgres"),
+        ("Veritabanı", "MySQL", "MySQL|MariaDB"),
+        ("Veritabanı", "DB2", "DB2"),
+        ("Veritabanı", "Redis", "Redis"),
+        ("Veritabanı", "MongoDB", "MongoDB"),
+        ("Veritabanı", "Sybase", "Sybase|SAP ASE"),
+        ("Veritabanı", "Teradata", "Teradata"),
+        ("Veritabanı", "SAP HANA", "HANA"),
+        ("Analitik, ETL ve iş araçları", "SAS", "SAS|SAS Viya"),
+        ("Analitik, ETL ve iş araçları", "Informatica", "Informatica|PowerCenter"),
+        ("Analitik, ETL ve iş araçları", "Oracle Data Integrator", "Oracle Data Integrator|ODI"),
+        ("Analitik, ETL ve iş araçları", "IBM DataStage", "DataStage|InfoSphere"),
+        ("Analitik, ETL ve iş araçları", "MicroStrategy", "MicroStrategy"),
+        ("Analitik, ETL ve iş araçları", "Cognos", "Cognos"),
+        ("Analitik, ETL ve iş araçları", "OBIEE", "OBIEE|Oracle Business Intelligence|Oracle Analytics Server"),
+        ("Analitik, ETL ve iş araçları", "Qlik", "Qlik|QlikView|Qlik Sense"),
+        ("Analitik, ETL ve iş araçları", "Tableau", "Tableau"),
+        ("Analitik, ETL ve iş araçları", "Control-M", "Control-M|BMC"),
+        ("Analitik, ETL ve iş araçları", "IBM MQ", "IBM MQ|WebSphere MQ|MQSeries"),
+        ("Analitik, ETL ve iş araçları", "SAP", "SAP|NetWeaver|SAP GUI"),
+        ("Ağ ve güvenlik cihazları", "Palo Alto", "Palo Alto|PAN-OS|GlobalProtect|Prisma Access|Expedition"),
+        ("Ağ ve güvenlik cihazları", "F5 BIG-IP", "F5|BIG-IP|BIG-IQ|NGINX Plus"),
+        ("Ağ ve güvenlik cihazları", "Check Point", "Check Point|CheckPoint|Gaia|Quantum Gateway|Quantum Security Gateway|Harmony Endpoint|SmartConsole|CloudGuard"),
+        ("Ağ ve güvenlik cihazları", "Riverbed", "Riverbed|AppResponse|SteelHead|SteelCentral"),
+        ("Ağ ve güvenlik cihazları", "Zscaler", "Zscaler|ZSATunnel|Client Connector"),
+        ("Ağ ve güvenlik cihazları", "Forcepoint", "Forcepoint|Websense"),
+        ("Ağ ve güvenlik cihazları", "Opinnate", "Opinnate"),
+        ("Güvenlik ve izleme yazılımları", "Carbon Black", "Carbon Black|Bit9|CB Response|CB App Control"),
+        ("Güvenlik ve izleme yazılımları", "Symantec", "Symantec|Endpoint Protection Manager|SEPM"),
+        ("Güvenlik ve izleme yazılımları", "Trend Micro", "Trend Micro|Apex One|Deep Security|OfficeScan"),
+        ("Güvenlik ve izleme yazılımları", "Splunk", "Splunk"),
+        ("Güvenlik ve izleme yazılımları", "Tenable / Nessus", "Tenable|Nessus|Tenable.sc"),
+        ("Güvenlik ve izleme yazılımları", "CyberArk", "CyberArk"),
+        ("Güvenlik ve izleme yazılımları", "BeyondTrust", "BeyondTrust|Bomgar"),
+        ("Güvenlik ve izleme yazılımları", "Kron", "Kron|Single Connect|SingleConnect"),
+        ("Güvenlik ve izleme yazılımları", "Dataskope", "Dataskope|Karmasis"),
+        ("Güvenlik ve izleme yazılımları", "IBM Guardium", "Guardium"),
+        ("Güvenlik ve izleme yazılımları", "SiteScope", "SiteScope"),
+        ("Güvenlik ve izleme yazılımları", "System Center (SCOM / SCCM)", "System Center|SCOM|SCCM|Configuration Manager|MECM|Operations Manager"),
+        ("Güvenlik ve izleme yazılımları", "Zabbix", "Zabbix"),
+        ("Güvenlik ve izleme yazılımları", "SolarWinds", "SolarWinds|Orion|Serv-U"),
+        ("Güvenlik ve izleme yazılımları", "Dynatrace", "Dynatrace"),
+        ("Güvenlik ve izleme yazılımları", "AppDynamics", "AppDynamics"),
+        ("Güvenlik ve izleme yazılımları", "Tanium", "Tanium"),
+        ("Güvenlik ve izleme yazılımları", "Qualys", "Qualys"),
+        ("Güvenlik ve izleme yazılımları", "BigFix", "BigFix"),
+        ("Altyapı", "VMware", "VMware|vSphere|ESXi|vCenter|VMware Tools|Aria|NSX"),
+        ("Altyapı", "Veeam", "Veeam"),
+        ("Altyapı", "Commvault", "Commvault"),
+        ("Altyapı", "NetBackup", "NetBackup|Veritas"),
+        ("Altyapı", "UCMDB", "UCMDB|Universal CMDB|OpenText|Micro Focus"),
+        ("Altyapı", "HP Server Automation", "Server Automation|Opsware"),
+        ("Altyapı", "Uzak erişim (TeamViewer / AnyDesk / VNC)", "TeamViewer|AnyDesk|VNC|RealVNC|TightVNC|UltraVNC"),
+        (".NET paketleri", "idunno", "idunno"),
+        (".NET paketleri", "AntiCsrf", "AntiCsrf"),
+    ];
+
+    public bool UrunFiltresi => S.GetValue("UrunFiltresi", true);
+
+    public List<GvIzlenen> IzlenenUrunler()
+    {
+        var l = S.GetValue("VarsayilanUrunler", true)
+            ? VarsayilanUrunler.Select(v => new GvIzlenen(v.Ad, v.Grup, v.Kelime.Split('|'), true, true)).ToList() : [];
+        foreach (var c in S.GetSection("Urunler").GetChildren())
+        {
+            string? ad = c["Ad"]?.Trim();
+            if (string.IsNullOrEmpty(ad)) continue;
+            var kel = c.GetSection("Kelimeler").GetChildren().Select(x => x.Value?.Trim()).OfType<string>().Where(x => x.Length > 0).ToArray();
+            if (kel.Length == 0 && c["Kelimeler"] is { Length: > 0 } tek) kel = tek.Split('|', ',').Select(x => x.Trim()).Where(x => x.Length > 0).ToArray();
+            int i = l.FindIndex(x => x.Ad.Equals(ad, StringComparison.OrdinalIgnoreCase));
+            var eski = i >= 0 ? l[i] : null;
+            var u = new GvIzlenen(ad, c["Grup"] is { Length: > 0 } g ? g : eski?.Grup ?? "Ayardan", kel.Length > 0 ? kel : eski?.Kelimeler ?? [ad], c.GetValue("Acik", true), eski?.Varsayilan ?? false);
+            if (i >= 0) l[i] = u; else l.Add(u);
+        }
+        return l;
+    }
+
+    // Kelime eşleşmesi: harf / rakam sınırında, büyük / küçük harf duyarsız ("SAS" "SaaS"ı, "SAP" "SAPPHIRE"ı tutmaz)
+    (string Imza, List<(string Ad, Regex R)> L)? _izRx;
+    List<(string Ad, Regex R)> IzlenenRegex()
+    {
+        var l = IzlenenUrunler().Where(u => u.Acik).ToList();
+        string imza = string.Join(";", l.Select(u => u.Ad + "=" + string.Join("|", u.Kelimeler)));
+        if (_izRx is { } c && c.Imza == imza) return c.L;
+        var r = l.Select(u => (u.Ad, new Regex(@"(?<![\p{L}\p{N}])(" + string.Join("|", u.Kelimeler.Select(Regex.Escape)) + @")(?![\p{L}\p{N}])",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200)))).ToList();
+        _izRx = (imza, r);
+        return r;
+    }
+    List<string> Eslesen(string metin) => IzlenenRegex().Where(x => { try { return x.R.IsMatch(metin); } catch (RegexMatchTimeoutException) { return false; } }).Select(x => x.Ad).ToList();
+
+    // İlanın eşleştiği izlenen ürünler: başlık + metin + AI'ın bulduğu ürünler / aramalar
+    public List<string> Eslesen(GvIlan x) => Eslesen(string.Join(" \n ", new[] { x.Baslik, x.Ozet ?? "" }
+        .Concat(x.Ai?.Urunler.Select(u => $"{u.Uretici} {u.Urun}") ?? []).Concat(x.Ai?.Aramalar.Where(a => a.Tur is "urun" or "exe").Select(a => a.Deger) ?? [])));
+
+    static readonly Regex RxIocIzi = new(@"\b[a-f0-9]{64}\b|\b[a-f0-9]{32}\b|\[\.\]|\bhxxps?\b|\bIOCs?\b|indicators? of compromise", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    static bool IocVar(GvAi a) => a.Ioc.Ip.Count + a.Ioc.Domain.Count + a.Ioc.Hash.Count > 0;
+
+    // Gösterilen seviye: AI seviyesi; süzgeç açıkken izlenen ürünle eşleşmeyen (KEV ve IOC'li olanlar hariç) ilan "izlenmiyor"
+    public string Seviye(GvIlan x, List<string> eslesen)
+    {
+        if (x.AiDurum == "izlenmiyor") return eslesen.Count > 0 || !UrunFiltresi ? "bekliyor" : "izlenmiyor";
+        if (x.AiDurum != "tamam" || x.Ai == null) return x.AiDurum;
+        if (UrunFiltresi && eslesen.Count == 0 && !x.Kev && !IocVar(x.Ai)) return "izlenmiyor";
+        return x.Ai.Seviye;
+    }
+
+    // Envanter taraması (GuvenlikTarama.cs) için: son Gun gündeki kritik / yüksek ve izlenen ilanlar
+    public async Task<List<(GvIlan Ilan, string Seviye, List<string> Izlenen)>> TaranacaklarAsync(IReadOnlyCollection<string>? anahtarlar, CancellationToken ct)
+    {
+        var d = await IlanlarAsync(ct);
+        DateTime sinir = DateTime.Now.AddDays(-Gun);
+        List<GvIlan> l;
+        lock (_k) l = anahtarlar is { Count: > 0 } ? anahtarlar.Select(a => d.GetValueOrDefault(a)).OfType<GvIlan>().ToList() : d.Values.Where(x => x.Yayin >= sinir).ToList();
+        return l.Select(x => { var e = Eslesen(x); return (x, Seviye(x, e), e); })
+            .Where(t => t.Item2 is "kritik" or "yuksek" || anahtarlar is { Count: > 0 } && t.Item1.Ai != null).ToList();
+    }
+    public async Task<GvIlan?> IlanAsync(string anahtar, CancellationToken ct) { var d = await IlanlarAsync(ct); lock (_k) return d.GetValueOrDefault(anahtar); }
+
+    public async Task<GvListe> ListeAsync(int? gun, string? seviye, string? kaynak, string? ara, int max, CancellationToken ct, Func<string, GvOlayOzet?>? olay = null)
     {
         var d = await IlanlarAsync(ct);
         DateTime sinir = DateTime.Now.AddDays(-(gun is > 0 ? gun.Value : Gun));
@@ -214,11 +360,14 @@ sealed class GuvenlikService(IConfiguration cfg, IHttpClientFactory factory, Isl
                 || (x.Ai?.Urunler.Any(u => $"{u.Uretici} {u.Urun}".Contains(terim, StringComparison.OrdinalIgnoreCase)) ?? false)
                 || (x.Ai?.Aramalar.Any(a => a.Deger.Contains(terim, StringComparison.OrdinalIgnoreCase)) ?? false)).ToList();
         }
-        var say = hepsi.GroupBy(SeviyeOf).ToDictionary(g => g.Key, g => g.Count());
+        var satir = hepsi.Select(x => { var e = Eslesen(x); return new GvSatir(x, Seviye(x, e), e, olay?.Invoke(x.Anahtar)); }).ToList();
+        var say = satir.GroupBy(x => x.Seviye).ToDictionary(g => g.Key, g => g.Count());
+        int alarm = satir.Count(x => x.Olay?.Durum == "alarm");
+        if (alarm > 0) say["alarm"] = alarm;
         var sv = (seviye ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var l = hepsi.Where(x => sv.Count == 0 || sv.Contains(SeviyeOf(x)))
-            .OrderBy(x => Array.IndexOf(SeviyeSira, SeviyeOf(x)) is var i and >= 0 ? i : 9).ThenByDescending(x => x.Yayin).ToList();
-        return new GvListe(l.Take(Math.Clamp(max, 1, 5000)).ToList(), say, l.Count, Math.Min(l.Count, max));
+        var l = satir.Where(x => sv.Count == 0 || sv.Contains(x.Seviye) || sv.Contains("alarm") && x.Olay?.Durum == "alarm")
+            .OrderBy(x => x.Olay?.Durum == "alarm" ? -1 : Array.IndexOf(SeviyeSira, x.Seviye) is var i and >= 0 ? i : 9).ThenByDescending(x => x.Ilan.Yayin).ToList();
+        return new GvListe(l.Take(Math.Clamp(max, 1, 5000)).ToList(), say, l.Count, Math.Min(l.Count, max), alarm);
     }
 
     // ---------------- iş ----------------
@@ -291,8 +440,18 @@ sealed class GuvenlikService(IConfiguration cfg, IHttpClientFactory factory, Isl
         List<GvIlan> todo;
         lock (_k)
             todo = tek ? ist.Anahtarlar!.Select(a => d.GetValueOrDefault(a)).OfType<GvIlan>().ToList()
-                : d.Values.Where(x => x.Yayin >= aiSinir && (ist.Yeniden == true || x.AiDurum is "bekliyor" or "hata"))
-                    .OrderByDescending(x => x.Kev).ThenByDescending(x => x.Yayin).Take(S.GetValue("AiMax", 300)).ToList();
+                : d.Values.Where(x => x.Yayin >= aiSinir && (ist.Yeniden == true || x.AiDurum is "bekliyor" or "hata" or "izlenmiyor"))
+                    .OrderByDescending(x => x.Kev).ThenByDescending(x => x.Yayin).ToList();
+        // ÜRÜN SÜZGECİ (AI'dan önce): başlıkta / metinde izlenen hiçbir ürün geçmiyorsa AI'a gitmez ("izlenmiyor"); KEV ve IOC izi (hash, [.], hxxp, "IOC") olan istisna.
+        // Liste sonradan genişlerse "izlenmiyor" ilanlar her çalıştırmada yeniden denetlenir.
+        if (UrunFiltresi && !tek)
+        {
+            var dis = todo.Where(x => !x.Kev && !RxIocIzi.IsMatch($"{x.Baslik} {x.Ozet}") && Eslesen($"{x.Baslik} \n {x.Ozet}").Count == 0).ToList();
+            await KaydetAsync(dis.Where(x => x.AiDurum != "izlenmiyor").Select(x => x with { AiDurum = "izlenmiyor", Ai = null, AiHata = null }).ToList(), ct);
+            var disK = dis.Select(x => x.Anahtar).ToHashSet();
+            todo = todo.Where(x => !disK.Contains(x.Anahtar)).ToList();
+        }
+        todo = todo.Take(S.GetValue("AiMax", 300)).ToList();
         int paket = Math.Clamp(S.GetValue("AiPaket", 6), 1, 20);
         var paketler = todo.Chunk(paket).ToList();
         lock (_k) { _aiTop = todo.Count; _aiBit = 0; _asama = $"AI ön eleme: {todo.Count} ilan"; }
@@ -303,6 +462,10 @@ sealed class GuvenlikService(IConfiguration cfg, IHttpClientFactory factory, Isl
             try { await KaydetAsync(await AiPaketAsync(p, ct), ct); }
             finally { asem.Release(); lock (_k) { _aiBit += p.Length; _asama = $"AI ön eleme: {_aiBit} / {_aiTop} ilan"; } }
         }));
+        // 2. aşama: yeni kritik / yüksek ilanlar envanterde taranır (Guvenlik:OtomatikTarama=true)
+        if (S.GetValue("OtomatikTarama", true) && !tek)
+            try { sp.GetRequiredService<GuvenlikTaramaService>().Baslat(null, false, "otomatik (toplama sonrası)"); }
+            catch (Exception ex) { log.LogWarning(ex, "Güvenlik: otomatik envanter taraması başlatılamadı"); }
     }
 
     static string Hata(Exception ex) => ex switch
@@ -542,7 +705,11 @@ sealed class GuvenlikService(IConfiguration cfg, IHttpClientFactory factory, Isl
 
     string Prompt(IEnumerable<(int No, GvIlan X)> l)
     {
-        var sb = new StringBuilder(Yonerge).Append("\n\nİLANLAR:\n");
+        var sb = new StringBuilder(Yonerge);
+        if (UrunFiltresi)
+            sb.Append("\n\nKURUMDA İZLENEN ÜRÜNLER (ürün adlarını mümkünse bu yazımla ver; listede olmayan ürün çoğunlukla 'ilgisiz'dir, KEV ve IOC'li ilanlar hariç):\n")
+              .Append(string.Join(", ", IzlenenUrunler().Where(u => u.Acik).Select(u => u.Ad)));
+        sb.Append("\n\nİLANLAR:\n");
         foreach (var (no, x) in l)
         {
             static string Temiz(string? s) => (s ?? "").Replace("<<<", "‹‹‹").Replace(">>>", "›››");

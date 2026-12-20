@@ -55,6 +55,7 @@ builder.Services.AddSingleton<WafService>();
 builder.Services.AddSingleton<UpdateService>();
 builder.Services.AddSingleton<SurumService>();
 builder.Services.AddSingleton<GuvenlikService>();
+builder.Services.AddSingleton<GuvenlikTaramaService>();
 builder.Services.AddHostedService<GuvenlikZamanlayici>();
 builder.Services.AddSingleton<DmzService>();
 builder.Services.AddHostedService<DisErisimRiskZamanlayici>();   // yeni gece taraması → AI risk taraması (DisErisim:RiskOtomatik)
@@ -1460,8 +1461,22 @@ app.MapGet("/api/surumkontrol/excel", (HttpContext ctx, IConfiguration cfg, Suru
 });
 // Güvenlik ilanları (Guvenlik.cs): RSS / duyuru toplama + AI ön eleme; yetki /api/guvenlik → Zafiyet (Yetki.SayfaYetkisi)
 app.MapGet("/api/guvenlik/durum", async (GuvenlikService g, CancellationToken ct) => Results.Ok(await g.DurumAsync(ct)));
-app.MapGet("/api/guvenlik/ilanlar", async (int? gun, string? seviye, string? kaynak, string? ara, int? max, GuvenlikService g, CancellationToken ct) =>
-    Results.Ok(await g.ListeAsync(gun, seviye, kaynak, ara, max ?? 1500, ct)));
+app.MapGet("/api/guvenlik/ilanlar", async (int? gun, string? seviye, string? kaynak, string? ara, int? max, GuvenlikService g, GuvenlikTaramaService t, CancellationToken ct) =>
+    Results.Ok(await g.ListeAsync(gun, seviye, kaynak, ara, max ?? 1500, ct, await t.OzetAsync(ct))));
+app.MapGet("/api/guvenlik/urunler", (GuvenlikService g) => Results.Ok(new { filtre = g.UrunFiltresi, urunler = g.IzlenenUrunler() }));
+// 2. aşama: envanter taraması (GuvenlikTarama.cs) — kritik / yüksek ilanların aramaları Sürüm kontrol / Nessus / UCMDB / Carbon Black / firewall'da
+app.MapPost("/api/guvenlik/tara", (GvTaraIstek? ist, HttpContext ctx, GuvenlikTaramaService t) =>
+    Results.Ok(t.Baslat(ist?.Anahtarlar, ist?.Yeniden == true, ctx.User.Identity?.Name)));
+app.MapGet("/api/guvenlik/tara/durum", async (GuvenlikTaramaService t, CancellationToken ct) => Results.Ok(await t.DurumAsync(ct)));
+app.MapGet("/api/guvenlik/olay/{anahtar}", async (string anahtar, GuvenlikTaramaService t, CancellationToken ct) =>
+    await t.OlayAsync(anahtar, ct) is { } o ? Results.Ok(o) : Results.NotFound(new { error = "Bu ilan henüz envanterde taranmadı." }));
+app.MapGet("/api/guvenlik/olay/{anahtar}/excel", async (string anahtar, HttpContext ctx, IConfiguration cfg, GuvenlikTaramaService t, CancellationToken ct) =>
+{
+    if (!Yetki.Var(cfg, ctx, Yetki.Disari)) return Yetki.Red(ctx, "Dışa aktarma");
+    return await t.OlayAsync(anahtar, ct) is { } o
+        ? Results.File(GuvenlikTaramaService.Excel(o), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"guvenlik_olay_{DateTime.Now:yyyyMMdd_HHmm}.xlsx")
+        : Results.NotFound(new { error = "Bu ilan henüz envanterde taranmadı." });
+});
 app.MapGet("/api/guvenlik/test", async (GuvenlikService g, CancellationToken ct) => Results.Ok(await g.TestAsync(ct)));
 app.MapPost("/api/guvenlik/topla", async (GvToplaIstek? ist, GuvenlikService g, CancellationToken ct) =>
     Results.Ok(await g.BaslatAsync(ist ?? new GvToplaIstek(true, false, null), ct)));

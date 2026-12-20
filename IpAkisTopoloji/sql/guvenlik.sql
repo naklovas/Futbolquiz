@@ -22,3 +22,18 @@ BEGIN
     CREATE INDEX IX_DF_GUVENLIK_ILAN_YAYIN ON dbo.DF_GUVENLIK_ILAN (YAYIN DESC) INCLUDE (SEVIYE, KAYNAK);
 END
 GO
+
+-- 2. aşama: ilan başına envanter taraması (olay raporu; GuvenlikTarama.cs). SONUC = olayın tamamı (JSON: sunucular, bulgular, notlar, AI yorumu).
+IF OBJECT_ID('dbo.DF_GUVENLIK_OLAY') IS NULL
+BEGIN
+    CREATE TABLE dbo.DF_GUVENLIK_OLAY (
+        ANAHTAR   NVARCHAR(64)  NOT NULL PRIMARY KEY,   -- DF_GUVENLIK_ILAN.ANAHTAR
+        TARIH     DATETIME2     NOT NULL,               -- son tarama
+        DURUM     NVARCHAR(20)  NOT NULL,               -- alarm | etkilenen | kontrol | temiz
+        ETKILENEN INT NOT NULL DEFAULT 0,
+        OLASI     INT NOT NULL DEFAULT 0,
+        IOC       INT NOT NULL DEFAULT 0,
+        SONUC     NVARCHAR(MAX) NULL
+    );
+END
+GO
