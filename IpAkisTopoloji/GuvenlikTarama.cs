@@ -461,15 +461,13 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
         Func<string, bool>? dmz = null;
         try { var (f, _) = await disErisim.DmzIcerirAsync(ct); dmz = f; } catch (Exception ex) when (ex is not OperationCanceledException) { uyari.Add("Nessus DMZ okunamadı: " + ex.Message); }
         // WAF: WAF listesindeki VIP'lerin havuz üyeleri (Waf.cs raporu); IP → "WAF VIP ip:port · kip"
-        var wafIp = new Dictionary<string, string>();
+        WafHarita? wafH = null;
         if (S.GetValue("WafKontrol", true))
             await Izle("WAF (VIP havuz üyeleri)", async () =>
             {
-                var r = await waf.RaporAsync(ct);
-                foreach (var v in r.Vipler)
-                    foreach (var u in v.Uyeler)
-                        wafIp.TryAdd(u.Ip, $"WAF VIP {v.Ip}{(v.Port is { Length: > 0 } p ? ":" + p : "")}{(v.Kip is { Length: > 0 } k ? " · " + k : "")}{(v.Vs is { Length: > 0 } vs ? " · " + vs : "")}");
-                foreach (var u in r.Uyarilar.Take(3)) uyari.Add("WAF: " + u);
+                wafH = await WafHaritaAsync(o?.Env, ct);
+                uyari.Add("WAF: " + wafH.Ozet);
+                foreach (var u in wafH.Uyari.Take(3)) uyari.Add("WAF: " + u);
             });
         // YAMA: ilanların CVE'leri için Zafiyet vs Güncelleme (KB ↔ CVE tablosu + Windows Update logu + UCMDB + Nessus) — yalnız katalogdaki (Microsoft) CVE'ler
         var tumCve = hedefler.SelectMany(h => h.Aramalar.Where(a => a.Tur == "cve").Select(a => a.Deger.ToUpperInvariant())).Distinct().Take(S.GetValue("YamaMaxCve", 40)).ToList();
@@ -586,7 +584,7 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
             {
                 var sv = liste[k];
                 var ym = YamaOf(UpdateService.KisaAd(sv.Host), sv.Ipler, ilanCve);
-                string? w = sv.Ipler.Select(ip => wafIp.GetValueOrDefault(ip)).FirstOrDefault(x => x != null);
+                string? w = wafH?.Bul(sv.Host, sv.Ipler);
                 string durum0 = sv.Durum;
                 if (durum0 == "etkilenen" && ym is { Count: > 0 } && ym.All(y => y.Durum == "yamali")
                     && sv.Bulgular.All(b => b.Tur == "cve" || b.Etkilenir != true)) durum0 = "yamali";
@@ -680,6 +678,71 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
         return kel.All(k => Regex.IsMatch(ad, $@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(k)}(?![\p{{L}}\p{{N}}])", RegexOptions.IgnoreCase));
     }
     static readonly HashSet<string> Dolgu = ["the", "for", "and", "of", "server", "software", "inc", "corporation", "ltd"];
+
+    // ---------------- WAF ----------------
+    // WAF arkasında mı (kullanıcı: "100 küsur sunuculu Excel'de hiç WAF arkasında görünmüyor, hatalı"): WAF raporundaki (Waf:Tablo) VIP'lerin havuz üyeleri (Entropi + F5 logu).
+    // ZİNCİR: üye kendisi bir VIP ise (WAF VIP → uygulama VIP → sunucular) o VIP'in üyeleri de (en çok 3 kademe). Eşleşme sunucunun IP'leri ve üye kaydındaki sunucu adı (ERT UNIXNAME / Entropi
+    // hostname, kısa ad) ile. Tanı: GET /api/guvenlik/waf/tani?q=<ip ya da sunucu adı>.
+    internal sealed record WafHarita(Dictionary<string, string> Ip, Dictionary<string, string> Ad, string Ozet, List<string> Uyari)
+    {
+        public string? Bul(string host, IEnumerable<string> ipler) =>
+            ipler.Select(ip => Ip.GetValueOrDefault(ip.Trim())).FirstOrDefault(x => x != null) ?? Ad.GetValueOrDefault(UpdateService.KisaAd(host));
+    }
+    async Task<WafHarita> WafHaritaAsync(EnvanterSnapshot? env, CancellationToken ct)
+    {
+        var r = await waf.RaporAsync(ct);
+        var ip = new Dictionary<string, string>(); var ad = new Dictionary<string, string>();
+        int zincir = 0;
+        foreach (var v in r.Vipler)
+        {
+            string tanim = $"WAF VIP {v.Ip}{(v.Port is { Length: > 0 } p ? ":" + p : "")}{(v.Kip is { Length: > 0 } k ? " · " + k : "")}{(v.Vs is { Length: > 0 } vs ? " · " + vs : "")}";
+            var kuyruk = new Queue<(string Ip, string? Ad, string Yol, int Derinlik)>(v.Uyeler.Select(u => (u.Ip.Trim(), u.Sunucu, tanim, 0)));
+            var gorulen = new HashSet<string>();
+            while (kuyruk.Count > 0)
+            {
+                var (uip, uad, yol, d) = kuyruk.Dequeue();
+                if (!gorulen.Add(uip)) continue;
+                ip.TryAdd(uip, yol);
+                if (uad is { Length: > 0 }) ad.TryAdd(UpdateService.KisaAd(uad), yol);
+                if (env != null && d < 3 && env.VipMembers(uip) is { Count: > 0 } alt)
+                    foreach (var m in alt) { zincir++; kuyruk.Enqueue((m.Ip.Trim(), m.Hostname, $"{yol} → VIP {uip}{(m.LbPort is { Length: > 0 } lp ? ":" + lp : "")}", d + 1)); }
+            }
+        }
+        string ozet = $"WAF listesinde {r.Vipler.Count} VIP, {r.Vipler.Sum(v => v.Uyeler.Count)} doğrudan üye, zincirle toplam {ip.Count} IP / {ad.Count} sunucu adı" + (zincir > 0 ? $" ({zincir} kademeli üye)" : "")
+            + (r.Vipler.Count(v => v.Uyeler.Count == 0) is > 0 and var bos ? $"; {bos} VIP'in üyesi bulunamadı" : "");
+        return new WafHarita(ip, ad, ozet, r.Uyarilar);
+    }
+    // Tanı: verilen IP / sunucu adı neden WAF arkasında görünüyor / görünmüyor (düz metin)
+    public async Task<string> WafTaniAsync(string q, CancellationToken ct)
+    {
+        var sb = new StringBuilder();
+        var uyari = new List<string>();
+        var o = await update.OrtakAsync(uyari, ct);
+        var env = o.Env;
+        var h = await WafHaritaAsync(env, ct);
+        sb.AppendLine(h.Ozet);
+        foreach (var u in h.Uyari) sb.AppendLine("uyarı: " + u);
+        var r = await waf.RaporAsync(ct);
+        q = q.Trim();
+        var ipler = LookupQuery.TryParseIpv4(q, out _) ? [q] : (o.AdIp.GetValueOrDefault(UpdateService.KisaAd(q)) ?? []).ToList();
+        sb.AppendLine($"\nAranan: {q} → IP'ler: {(ipler.Count > 0 ? string.Join(", ", ipler) : "(MSY / ÇSY / ERT'de bu ad yok)")}");
+        sb.AppendLine($"Sonuç: {h.Bul(q, ipler) ?? "WAF arkasında DEĞİL (eşleşme yok)"}");
+        foreach (var i in ipler)
+        {
+            var mo = env.MemberOf(i);
+            sb.AppendLine($"\n{i}: Entropi'de {mo.Count} VIP üyeliği");
+            foreach (var m in mo)
+                sb.AppendLine($"  VIP {m.LbIp}:{m.LbPort} havuz {m.Pool} — WAF listesinde: {(r.Vipler.Any(v => v.Ip == m.LbIp && (v.Port == null || v.Port == m.LbPort)) ? "EVET" : r.Vipler.Any(v => v.Ip == m.LbIp) ? "VIP IP var, port farklı" : "hayır")}"
+                    + (env.MemberOf(m.LbIp) is { Count: > 0 } ust ? $" · bu VIP de şu VIP'lerin üyesi: {string.Join(", ", ust.Select(x => $"{x.LbIp}:{x.LbPort}"))}" : ""));
+            foreach (var v in r.Vipler.Where(v => v.Uyeler.Any(u => u.Ip == i)))
+                sb.AppendLine($"  WAF raporunda üye: VIP {v.Ip}:{v.Port} ({v.HavuzKaynak})");
+        }
+        sb.AppendLine("\nWAF VIP'leri (ilk 30) ve üye sayıları:");
+        foreach (var v in r.Vipler.Take(30))
+            sb.AppendLine($"  {v.Ip}:{v.Port} · {v.Kip} · havuz {string.Join(",", v.Havuzlar)} ({v.HavuzKaynak}) · {v.Uyeler.Count} üye{(v.Not is { } n ? " · " + n : "")}"
+                + (v.Uyeler.Count > 0 ? " · ör. " + string.Join(", ", v.Uyeler.Take(3).Select(u => $"{u.Ip}:{u.Port}{(u.Sunucu is { } su ? " " + su : "")}")) : ""));
+        return sb.ToString();
+    }
 
     // ---------------- İşletim sistemi bileşenleri ----------------
     // Sıra önemli: ilk eşleşen. Windows'a özgüler önce, sonra Linux, en sonda genel "Windows" (yalnız CVE / KB ile aranır). Guvenlik:TemelBilesenler ile genişletme ileride.

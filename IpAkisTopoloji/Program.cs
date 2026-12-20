@@ -1467,6 +1467,7 @@ app.MapGet("/api/guvenlik/urunler", (GuvenlikService g) => Results.Ok(new { filt
 // 2. aşama: envanter taraması (GuvenlikTarama.cs) — kritik / yüksek ilanların aramaları Sürüm kontrol / Nessus / UCMDB / Carbon Black / firewall'da
 app.MapPost("/api/guvenlik/tara", (GvTaraIstek? ist, HttpContext ctx, GuvenlikTaramaService t) =>
     Results.Ok(t.Baslat(ist?.Anahtarlar, ist?.Yeniden == true, ctx.User.Identity?.Name)));
+app.MapGet("/api/guvenlik/waf/tani", async (string q, GuvenlikTaramaService t, CancellationToken ct) => Results.Text(await t.WafTaniAsync(q, ct), "text/plain; charset=utf-8"));
 app.MapGet("/api/guvenlik/tara/durum", async (GuvenlikTaramaService t, CancellationToken ct) => Results.Ok(await t.DurumAsync(ct)));
 app.MapGet("/api/guvenlik/olay/{anahtar}", async (string anahtar, GuvenlikTaramaService t, CancellationToken ct) =>
     await t.OlayAsync(anahtar, ct) is { } o ? Results.Ok(o) : Results.NotFound(new { error = "Bu ilan henüz envanterde taranmadı." }));

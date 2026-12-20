@@ -2204,3 +2204,9 @@ AlarmBantSaat (24) saatte yayınlanmadıysa olay "etkilenen" yazılır, nedene "
 olan (önceki sürümden kalan kayıt) ve yaşlanınca etkilenen'e dönmüş olaylar listelenmez; geçmişte yalnız kapatılan ve gerçekten çözülen (etkilenen / IOC kalmamış). "Açık alarm · eski" kartı
 kaldırıldı; satırda eski kayıt "etkilenen var". WAF SAYISI: `GvOlay.Waf` / `GvOlayOzet.Waf` = IOC / etkilenen / olası sunuculardan WAF arkasında olanlar → Envanter kolonunda "N WAF arkasında"
 (sunucu tablosu "Dışa açıklık · WAF" kolonu ve Excel WAF sütunu 2ff8a21'den beri; görünmesi için yeniden tarama gerekir).
+WAF EŞLEŞMESİ DÜZELTMESİ (kullanıcı: "100 küsur sunuculu Excel'de hiç WAF arkasında görünmüyor, hatalı bilgi"): önceden yalnız WAF VIP'lerinin DOĞRUDAN havuz üyesi IP'leri eşleşiyordu.
+`WafHaritaAsync`: (1) ZİNCİR — üye IP'si kendisi bir VIP ise (Entropi `env.VipMembers(ip)`; WAF VIP → uygulama VIP → sunucular) üyeleri de, en çok 3 kademe; yol "WAF VIP a:p → VIP b:p"
+(2) sunucu ADI — üye kaydındaki ERT UNIXNAME / Entropi hostname kısa adı ↔ olay sunucusunun kısa adı. Aynı VIP IP'si farklı portta (port eşleşmesi olmadan) WAF SAYILMAZ (yanlış pozitif
+olmasın). Olay notlarında "WAF: listede N VIP, M doğrudan üye, zincirle toplam X IP; K VIP'in üyesi bulunamadı". TANI: GET `/api/guvenlik/waf/tani?q=<ip|sunucu adı>` düz metin — sunucunun
+IP'leri, Entropi VIP üyelikleri ve her VIP WAF listesinde mi (EVET / VIP IP var port farklı / hayır), üst VIP'ler, WAF raporundaki üyelik, WAF VIP'lerinin havuz / üye sayıları / not.
+Test: wafs 10.1.9.40:80 → üye 10.1.7.7 (VIP) → appx01 10.1.7.71 zincirle bulundu.
