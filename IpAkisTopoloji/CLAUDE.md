@@ -2222,4 +2222,5 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   aşama süreleri `DeListe.Sureler` (servis tablosu, günlük seri, engellenenler, envanter, zenginleştirme, MSY/ÇSY, dışlamalar, Nessus DMZ); toplam > 3 sn ise log.
   Dış IP listesi açılışta gelmez: servise tıklanınca `/api/diserisim/servis` ile (liste yalnız sayıları taşır).
 - **WAF tanı notu** (canlı: kullanıcı WAF VIP adresini sorguladı → "0 VIP üyeliği"): `waf/tani` sorgulanan IP WAF tablosundaki bir VIP ise "sunucu değil, VIP; üyeleri …"
-  yazar; ayrıca WAF tablosundaki VIP / toplam üye sayısı (yalnız bu üyeler "WAF arkasında" görünebilir). Canlıda tabloda 2 VIP vardı: biri Entropi'de yok (0 üye), diğeri 2 üyeli.
+  yazar; ayrıca WAF tablosundaki VIP / toplam üye sayısı . VIP ADRESİNİN KENDİSİ de WAF arkasında sayılır (`WafHaritaAsync` ip sözlüğüne "· VIP adresinin kendisi" ile;
+  kullanıcı: "VIP için de arkasında dememiz gerekmez mi"), taramada VIP IP'si olan kayıt da "WAF arkasında" görünür. Canlıda tabloda 2 VIP vardı: biri Entropi'de yok (0 üye), diğeri 2 üyeli.
