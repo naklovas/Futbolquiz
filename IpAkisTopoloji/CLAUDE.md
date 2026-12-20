@@ -2184,3 +2184,7 @@ BİLGİSİ SPLUNK'TA YOK. `TrendAsync`: ilanların CVE'leri tek SPL (rex ile kur
 `IpsSourcetype`) → sunucu (kısa ad ya da dst IP) × CVE `GvTrend`: engelliyor | izliyor | kural-var (kural başka sunucularda tetiklendi, burada görülmedi — atandığı doğrulanmalı) |
 kural-gorulmedi. "Tetiklenmedi" = "imza yok" DEMEK DEĞİL (arayüz / AI metni bunu söyler). Ajan var / yok sorgusu kullanıcı isteğiyle KALDIRILDI. Sayfada "Trend IPS imzası" kolonu,
 Excel TREND IPS İMZASI, AI yorumunda "izliyor = engellemiyor, engelleme kipine alınmalı". Kesin atama bilgisi ileride Deep Security Manager API'sinden (yalnız okuma) alınabilir.
+AI "İMZA YOK" DEMESİN (kullanıcı: "AI doğrudan yok olarak yorumlamasın"): AI'a giden sunucu satırında Trend durumu `TrendAiMetin` ile (kural-var / kural-gorulmedi → "durumu bilinmiyor
+… atama doğrulanmalı"), prompt'ta "ASLA imza yok / eksik / atanmamış / korunmuyor yazma" kuralı; cevap `TrendDuzelt` ile denetlenir: imza / kural / trend / IPS / sanal yama + yok / eksik /
+atanmamış / bulunmuyor / tanımlı değil / korunmuyor geçen satıra "[düzeltme: … atanıp atanmadığı bilinmiyor, Deep Security'de doğrulanmalı]" eklenir (WAF yok / yama eksik gibi satırlara
+dokunmaz — 7 örnekle denendi). Sayfa etiketleri "imza durumu bilinmiyor (· doğrulayın)", Excel'de aynı metin.

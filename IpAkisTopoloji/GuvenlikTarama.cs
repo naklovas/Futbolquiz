@@ -762,7 +762,9 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
             - Risk özeti: bu olay kurum için neden kritik ya da değil (istismar durumu, etkilenen sürüm, internete açıklık).
             - Öncelik: önce hangi sunucular (internete açık / DMZ / IOC görülen / etkilenen sürüm; WAF arkasında olmayan önce), SUNUCU ADLARIYLA. Listede olmayan sunucu yazma.
               WAF yalnız web saldırılarında hafifletir, yamanın yerini tutmaz; "yamali" sunucu düşük öncelik. Trend IPS "engelliyor" = sanal yama var (yama yine gerekli);
-              "izliyor" = kural yalnız izleme kipinde, ENGELLEMİYOR — engelleme kipine alınması önerilir; "kural-var" = kural bu sunucuda tetiklenmedi, atandığı doğrulanmalı.
+              "izliyor" = kural yalnız izleme kipinde, ENGELLEMİYOR — engelleme kipine alınması önerilir.
+            - TREND IPS İMZASI KURALI (çok önemli): Splunk'ta yalnız TETİKLENEN imzalar görünür, imza ATAMASI görünmez. "durumu bilinmiyor" yazan sunucu için ASLA "imza yok",
+              "imza eksik", "imza atanmamış", "korunmuyor" YAZMA; yalnız "imza ataması Deep Security'de doğrulanmalı" yaz.
             - Yapılacaklar: yama / sürüm yükseltme / geçici önlem; IOC görüldüyse izolasyon ve olay incelemesi.
             - Belirsizlikler: sürümü doğrulanamayanlar, eksik veri.
             Uydurma yapma; bilmediğini "doğrulanmalı" diye yaz. Sorgu ya da komut yazma.
@@ -776,11 +778,27 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
             sb.Append($"- {s.Host} [{s.Durum}] {string.Join(",", s.Ipler.Take(2))} · {s.Os} · segment {s.Segment} · uygulama {string.Join(", ", s.Uygulamalar.Take(3))}"
                 + (s.DisAcik != null ? " · İNTERNETE AÇIK" : "") + (s.Dmz == true ? " · DMZ" : "") + (s.Waf != null ? $" · {s.Waf}" : " · WAF arkasında değil")
                 + (s.Yama is { Count: > 0 } ym ? " · yama: " + string.Join(", ", ym.Select(y => $"{y.Cve} {y.Durum}")) : "")
-                + (s.Trend is { Count: > 0 } tr ? " · Trend IPS: " + string.Join(", ", tr.Select(x => $"{x.Cve} {x.Durum}")) : "")
+                + (s.Trend is { Count: > 0 } tr ? " · Trend IPS imzası: " + string.Join(", ", tr.Select(x => $"{x.Cve} {TrendAiMetin(x.Durum)}")) : "")
                 + " · bulgu: " + string.Join("; ", s.Bulgular.Take(3).Select(b => $"{b.Kaynak} {b.Ad ?? b.Deger} {b.Surum}".Trim())) + "\n");
-        string cevap = await islev.ChatAsync(sb.ToString(), ct);
+        string cevap = TrendDuzelt(await islev.ChatAsync(sb.ToString(), ct));
         return cevap.Length > 3000 ? cevap[..3000] : cevap;
     }
+
+    // AI'a giden Trend metni: tetiklenmeyen imza "yok" diye değil "bilinmiyor" diye gider (kullanıcı: "AI doğrudan yok olarak yorumlamasın")
+    static string TrendAiMetin(string durum) => durum switch
+    {
+        "engelliyor" => "bu sunucuda tetiklendi, ENGELLEME kipinde",
+        "izliyor" => "bu sunucuda tetiklendi, yalnız İZLEME kipinde (engellemiyor)",
+        "kural-var" => "durumu bilinmiyor (kural başka sunucularda tetiklendi, bu sunucuda tetiklenmedi; atama doğrulanmalı)",
+        _ => "durumu bilinmiyor (son günlerde hiçbir sunucuda tetiklenmedi; atama doğrulanmalı)",
+    };
+    // Güvenlik ağı: model yine de "imza yok / eksik / atanmamış" yazarsa o satır kodla düzeltilir
+    static readonly Regex TrendYokRx = new(@"\b(imza|kural|signature|trend|ips|sanal yama|virtual patch)[^\n.]{0,60}?\b(yok|eksik|atanmamış|atanmamis|bulunmuyor|bulunmamakta|tanımlı değil|tanimli degil|mevcut değil|korunmuyor|korumasız|not assigned|missing)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    internal static string TrendDuzelt(string metin) => string.Join("\n", metin.Split('\n').Select(satir =>
+        TrendYokRx.IsMatch(satir) && !satir.Contains("[düzeltme")
+            ? satir + " [düzeltme: Splunk'ta yalnız tetiklenen Trend imzaları görünür; imzanın atanıp atanmadığı bilinmiyor, Deep Security'de doğrulanmalı]"
+            : satir));
 
     // ---------------- Excel ----------------
     public static byte[] Excel(GvOlay o)
@@ -792,7 +810,7 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
                 s1.Add([DurumAd(s.Durum), s.Host, string.Join(", ", s.Ipler), s.Os, s.Segment, s.Domain, string.Join(", ", s.Uygulamalar), s.Muhafiz, s.Sahip,
                     s.DisAcik ?? "", s.Dmz == true ? "evet" : s.Dmz == false ? "hayır" : "", s.Waf ?? "WAF arkasında değil",
                     s.Yama is { Count: > 0 } ym ? string.Join(" | ", ym.Select(y => $"{y.Cve}: {y.Durum}{(y.Kb.Count > 0 ? " " + string.Join(",", y.Kb) : "")}")) : "",
-                    s.Trend is { Count: > 0 } tr ? string.Join(" | ", tr.Select(x => $"{x.Cve}: {x.Durum}{(x.KuralId is { Length: > 0 } ki ? $" (kural {ki})" : "")}")) : "", b.Tur, b.Deger, b.Kaynak, b.Ad, b.Surum,
+                    s.Trend is { Count: > 0 } tr ? string.Join(" | ", tr.Select(x => $"{x.Cve}: {TrendAiMetin(x.Durum)}{(x.KuralId is { Length: > 0 } ki ? $" (kural {ki})" : "")}")) : "", b.Tur, b.Deger, b.Kaynak, b.Ad, b.Surum,
                     b.Etkilenir == true ? "evet" : b.Etkilenir == false ? "hayır" : "doğrulanamadı", b.Ayrinti, b.Son?.ToString("dd.MM.yyyy HH:mm")]);
         var s2 = new List<object?[]>
         {
