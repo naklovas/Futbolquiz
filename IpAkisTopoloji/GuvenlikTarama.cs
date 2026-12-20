@@ -711,7 +711,12 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
         q = q.Trim();
         var ipler = LookupQuery.TryParseIpv4(q, out _) ? [q] : (o.AdIp.GetValueOrDefault(UpdateService.KisaAd(q)) ?? []).ToList();
         sb.AppendLine($"\nAranan: {q} → IP'ler: {(ipler.Count > 0 ? string.Join(", ", ipler) : "(MSY / ÇSY / ERT'de bu ad yok)")}");
+        foreach (var v in r.Vipler.Where(v => v.Ip == q))
+            sb.AppendLine($"NOT: {q} sunucu değil, WAF tablosundaki bir VIP adresi ({v.Ip}:{v.Port}). WAF arkasındaki sunucular bu VIP'in üyeleri: "
+                + (v.Uyeler.Count > 0 ? string.Join(", ", v.Uyeler.Select(u => $"{u.Ip}:{u.Port}{(u.Sunucu is { } su ? " " + su : "")}")) : "(üye bulunamadı)")
+                + " — tanı için üye IP'sini ya da sunucu adını sorgulayın.");
         sb.AppendLine($"Sonuç: {h.Bul(q, ipler) ?? "WAF arkasında DEĞİL (eşleşme yok)"}");
+        sb.AppendLine($"WAF tablosunda {r.Vipler.Count} VIP, toplam {r.Vipler.Sum(v => v.Uyeler.Count)} üye sunucu (yalnız bu üyeler 'WAF arkasında' görünebilir).");
         foreach (var i in ipler)
         {
             var mo = env.MemberOf(i);

@@ -2221,3 +2221,5 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   HTTPS'te de; application/json, text/csv ekli; `Compression:Kapali`=true ile kapanır) → 18 MB → ~414 KB, sayfa tablosu ~1,8 sn. `DisErisimService.ListeAsync`
   aşama süreleri `DeListe.Sureler` (servis tablosu, günlük seri, engellenenler, envanter, zenginleştirme, MSY/ÇSY, dışlamalar, Nessus DMZ); toplam > 3 sn ise log.
   Dış IP listesi açılışta gelmez: servise tıklanınca `/api/diserisim/servis` ile (liste yalnız sayıları taşır).
+- **WAF tanı notu** (canlı: kullanıcı WAF VIP adresini sorguladı → "0 VIP üyeliği"): `waf/tani` sorgulanan IP WAF tablosundaki bir VIP ise "sunucu değil, VIP; üyeleri …"
+  yazar; ayrıca WAF tablosundaki VIP / toplam üye sayısı (yalnız bu üyeler "WAF arkasında" görünebilir). Canlıda tabloda 2 VIP vardı: biri Entropi'de yok (0 üye), diğeri 2 üyeli.
