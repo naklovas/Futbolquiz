@@ -2159,3 +2159,7 @@ ve sıralama ilanın KAYNAKTAKİ yayın tarihine göre (`GvAlarm.Yayin`, ilan ka
 daha önce yayınlanmış ilanda bugün tespit edilen alarm geçmişte "açık · 24 saatten önce yayınlanan" olarak durur (Açık alarm kartı hepsini sayar). Tespit anı (AlarmIlk) ve son tarama
 ikincil bilgi. Yayın tarihi olmayan ilan: Yayin = Toplanma yazılır (şema değişmedi) → `GvIlan.YayinBilinmiyor`, arayüzde "yayın tarihi yok". Yalnız gün olan tarih (KEV dateAdded)
 saat dilimi kaydırılmadan o günün başı. AI prompt'larında "Yayın tarihi", Excel'de YAYIN TARİHİ / İLK ALARM (TESPİT) / SON TARAMA / KAPATMA.
+SIRALAMA (kullanıcı: "yayın tarihine ya da diğer şeylere göre sıralama yapamıyoruz"): guvenlik.html ilan tablosu (#ilanH) ve alarm geçmişi (#gecmisH) başlıkları tıklanır —
+1. tık azalan ▼, 2. artan ▲, 3. varsayılan (sunucu sırası: açık alarm, seviye, yayın). Anahtarlar: seviye (açık alarm önce), yayın, kaynak, başlık, istismar (aktif > PoC > bilinmiyor > yok,
+sonra CVSS), ürün, aranacak sayısı, envanter (açık alarm > alarm > etkilenen > kontrol > temiz, sonra IOC / etkilenen sayısı); geçmişte durum, ilan, yayın, tespit, bulgu, kapatma tarihi.
+Tarayıcıda (yeniden sorgu yok), eşitlikte önceki sıra korunur; seçim localStorage df.gvSira / df.gvGecmisSira.

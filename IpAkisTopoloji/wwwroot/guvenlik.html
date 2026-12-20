@@ -74,6 +74,8 @@
   pre { white-space: pre-wrap; word-break: break-word; margin: 6px 0 0; font: 12px/1.45 Consolas, ui-monospace, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
   .ok { color: var(--ok); }
   [hidden] { display: none !important; }
+  th[data-k] { cursor: pointer; user-select: none; white-space: nowrap; } th[data-k]:hover { color: var(--text); }
+  th[data-k].on { color: var(--in); }
   dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); padding: 16px 18px; }
   dialog::backdrop { background: rgba(0,0,0,.35); }
   .islem { font-size: 12px; color: var(--muted); }
@@ -105,7 +107,7 @@
         <select id="gecmisF"><option value="">Tümü</option><option value="eski">Açık · 24 saatten önce yayınlanan</option><option value="kapali">Kapatılan</option><option value="cozuldu">Kendiliğinden çözülen (son taramada alarm yok)</option></select>
         <select id="gecmisGun"><option value="30">Son 30 gün</option><option value="90" selected>Son 90 gün</option><option value="365">Son 1 yıl</option></select>
       </div>
-      <div class="scroll" style="max-height:420px"><table><thead><tr><th>Durum</th><th>İlan</th><th>Yayın tarihi</th><th>Tespit · son tarama</th><th>Bulgu</th><th>Kapatma</th><th></th></tr></thead><tbody id="gecmisT"></tbody></table></div>
+      <div class="scroll" style="max-height:420px"><table><thead id="gecmisH"><tr><th data-k="durum">Durum</th><th data-k="baslik">İlan</th><th data-k="yayin">Yayın tarihi</th><th data-k="tespit">Tespit · son tarama</th><th data-k="bulgu">Bulgu</th><th data-k="kapatma">Kapatma</th><th></th></tr></thead><tbody id="gecmisT"></tbody></table></div>
     </details>
   </section>
   <dialog id="kapatD">
@@ -154,7 +156,7 @@
       <span class="sp"></span><span class="sub" id="say"></span>
     </div>
     <div class="scroll"><table>
-      <thead><tr><th>Seviye</th><th>Yayın tarihi</th><th>Kaynak</th><th>İlan · AI değerlendirmesi</th><th>İstismar</th><th>Etkilenen ürün / sürüm</th><th>Envanterde aranacaklar</th><th>Envanter</th><th></th></tr></thead>
+      <thead id="ilanH"><tr><th data-k="seviye">Seviye</th><th data-k="yayin">Yayın tarihi</th><th data-k="kaynak">Kaynak</th><th data-k="baslik">İlan · AI değerlendirmesi</th><th data-k="istismar">İstismar</th><th data-k="urun">Etkilenen ürün / sürüm</th><th data-k="arama">Envanterde aranacaklar</th><th data-k="envanter">Envanter</th><th></th></tr></thead>
       <tbody id="tb"></tbody>
     </table></div>
     <div class="sub">Seviyeyi AI verir, kod denetler: "kritik" yalnız aktif istismar (KEV dahil), CVSS ≥ 9 ya da somut IOC varsa ve envanterde aranacak bir şey çıktıysa kalır; değilse bir alt seviyeye iner (satırda not).
@@ -229,11 +231,49 @@ async function liste() {
 }
 
 const gorunur = x => st.sev.size === 0 || st.sev.has(x.seviye) || st.sev.has("alarm") && x.olay?.acikAlarm;
+// SIRALAMA (kullanıcı: "yayın tarihine ya da diğer şeylere göre sıralama yapamıyoruz"): başlığa tıkla → azalan, tekrar → artan, üçüncü → varsayılan sıra
+// (sunucunun sırası: açık alarm, seviye, yayın tarihi yeniden eskiye). Tarayıcıda yapılır, yeniden sorgu yok. Seçim localStorage'da.
+const SV_SIRA = ["kritik", "yuksek", "izle", "ilgisiz", "izlenmiyor", "bekliyor", "hata"];
+const IST_SIRA = { aktif: 3, poc: 2, bilinmiyor: 1, yok: 0 };
+const OD_SIRA = { alarm: 4, etkilenen: 3, kontrol: 2, temiz: 1 };
+const GR_SIRA = { yeni: 4, eski: 3, cozuldu: 2, kapali: 1 };
+const zaman = d => d ? new Date(d).getTime() : 0;
+const ILAN_K = {
+  seviye: x => (x.olay?.acikAlarm ? 100 : 0) + (SV_SIRA.length - SV_SIRA.indexOf(x.seviye)),
+  yayin: x => zaman(x.ilan.yayin),
+  kaynak: x => x.ilan.kaynak.toLocaleLowerCase("tr"),
+  baslik: x => x.ilan.baslik.toLocaleLowerCase("tr"),
+  istismar: x => (IST_SIRA[x.ilan.ai?.istismar] ?? -1) * 100 + (x.ilan.ai?.cvss ?? 0),
+  urun: x => (x.ilan.ai?.urunler?.[0] ? `${x.ilan.ai.urunler[0].uretici || ""} ${x.ilan.ai.urunler[0].urun}` : "").trim().toLocaleLowerCase("tr"),
+  arama: x => x.ilan.ai?.aramalar?.length ?? 0,
+  envanter: x => x.olay ? (x.olay.acikAlarm ? 5 : OD_SIRA[x.olay.durum] ?? 0) * 10000 + x.olay.ioc * 100 + x.olay.etkilenen : -1,
+};
+const GECMIS_K = {
+  durum: a => GR_SIRA[a.grup] ?? 0, baslik: a => a.baslik.toLocaleLowerCase("tr"), yayin: a => zaman(a.yayin), tespit: a => zaman(a.alarmIlk),
+  bulgu: a => a.ioc * 100 + a.etkilenen, kapatma: a => zaman(a.kapatmaTarih),
+};
+function oku(k, v) { try { return JSON.parse(localStorage.getItem(k)) || v; } catch { return v; } }
+function yaz(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } }
+st.sira = oku("df.gvSira", { k: null, yon: -1 }); st.gsira = oku("df.gvGecmisSira", { k: null, yon: -1 });
+function sirala(l, s, K) {
+  if (!s.k || !K[s.k]) return l;
+  const f = K[s.k];
+  return l.map((x, i) => [x, f(x), i]).sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : a[2] - b[2]) * (a[1] === b[1] ? 1 : s.yon)).map(a => a[0]);
+}
+function basliklar(id, s) {
+  document.querySelectorAll(`#${id} th[data-k]`).forEach(th => {
+    th.classList.toggle("on", th.dataset.k === s.k);
+    th.textContent = th.textContent.replace(/ [▼▲]$/, "") + (th.dataset.k === s.k ? (s.yon < 0 ? " ▼" : " ▲") : "");
+  });
+}
+function siraDegis(s, k) { if (s.k !== k) { s.k = k; s.yon = -1; } else if (s.yon < 0) s.yon = 1; else { s.k = null; s.yon = -1; } }
+
 function ciz() {
   const d = st.veri; if (!d) return;
   const say = d.seviyeler || {};
   $("#stats").innerHTML = Object.keys(SEV).map(k => `<div class="stat ${k}${st.sev.has(k) ? " on" : ""}${say[k] ? "" : " bos"}" data-s="${k}"><b>${say[k] || 0}</b><span>${SEV[k]}</span></div>`).join("");
-  const l = d.ilanlar.filter(gorunur);
+  const l = sirala(d.ilanlar.filter(gorunur), st.sira, ILAN_K);
+  basliklar("ilanH", st.sira);
   $("#say").textContent = `${l.length} ilan gösteriliyor` + (st.sev.size ? ` (seçili: ${[...st.sev].map(s => SEV[s]).join(", ")} — kartlara tıklayarak değiştirin)` : "");
   $("#tb").innerHTML = l.length ? l.map(satir).join("") : `<tr><td colspan="9" class="sub">Bu süzgeçte ilan yok.${!d.toplam ? " Henüz ilan toplanmadı — Topla'ya basın (önce Bağlantı testi ile internete çıkılabildiğini görün)." : ""}</td></tr>`;
 }
@@ -257,7 +297,8 @@ async function alarmYukle() {
 const yayinTxt = a => a.yayin ? (a.yayinBilinmiyor ? `${tarih(a.yayin)} (yayın tarihi yok)` : tarih(a.yayin)) : "bilinmiyor";
 function gecmisCiz() {
   const f = $("#gecmisF").value;
-  const l = st.alarmlar.filter(a => a.grup !== "yeni" && (!f || a.grup === f));
+  const l = sirala(st.alarmlar.filter(a => a.grup !== "yeni" && (!f || a.grup === f)), st.gsira, GECMIS_K);
+  basliklar("gecmisH", st.gsira);
   $("#gecmisT").innerHTML = l.length ? l.map(a => { const [t, c] = GRUP[a.grup] || [a.grup, ""]; return `<tr>
     <td><span class="r ${c}">${t}</span></td>
     <td><a href="#" class="git" data-a="${a.anahtar}">${esc(a.baslik)}</a><div class="sub">${esc(a.neden || "")}</div></td>
@@ -438,6 +479,8 @@ function git(a) {
   document.querySelector(`tr.ilan[data-a="${a}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
 }
 $("#kapatOk").addEventListener("click", kapatGonder);
+$("#ilanH").addEventListener("click", e => { const th = e.target.closest("th[data-k]"); if (!th) return; siraDegis(st.sira, th.dataset.k); yaz("df.gvSira", st.sira); ciz(); });
+$("#gecmisH").addEventListener("click", e => { const th = e.target.closest("th[data-k]"); if (!th) return; siraDegis(st.gsira, th.dataset.k); yaz("df.gvGecmisSira", st.gsira); gecmisCiz(); });
 $("#gecmisF").addEventListener("change", gecmisCiz);
 $("#gecmisGun").addEventListener("change", alarmYukle);
 $("#alarm").addEventListener("click", e => {
