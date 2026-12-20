@@ -20,14 +20,7 @@ record GvBulgu(string Tur, string Deger, string Kaynak, string? Ad, string? Suru
 // Waf: sunucu WAF listesindeki bir VIP'in havuz üyesi ("WAF VIP ip:port · engelliyor"), değilse null; Yama: ilanın CVE'leri için Zafiyet vs Güncelleme sonucu
 // (kullanıcı: "sunucu WAF arkasında mı, zafiyet yamanmış mı — hepsini tek yerde")
 record GvSunucu(string Host, List<string> Ipler, string? Os, string? Segment, string? Domain, List<string> Uygulamalar, string? Muhafiz, string? Sahip,
-    string? DisAcik, bool? Dmz, string Durum, List<GvBulgu> Bulgular, string? Waf = null, List<GvYama>? Yama = null,
-    List<GvTrend>? Trend = null);
-// TREND MICRO DEEP SECURITY IPS (kullanıcı: "Splunk loglarında Trend Micro imza bilgisi var, gerekli imza eklendi mi"): Splunk'ta yalnız kuralın TETİKLENDİĞİ olaylar var
-// (index=trendmicro sourcetype=deepsecurity-intrusion_prevention, CEF: kural no | kural adı (CVE) | dvchost | dst | act); kural ATAMA bilgisi Splunk'ta YOK (system_events'te
-// yalnız "Recommendation Scan Completed"). Durum: engelliyor (bu sunucuda tetiklendi, act önekli değil) | izliyor (act "IDS:…" = Detect kipi, ENGELLEMİYOR) |
-// kural-var (Trend'de bu CVE'nin kuralı başka sunucularda tetiklendi, bu sunucuda görülmedi — atanıp atanmadığı bilinmez) | kural-gorulmedi.
-// Deep Security ajanı var / yok bilgisi istenmedi (kullanıcı: "Trend Micro var yok bilgisi kritik değil, önemli olan imza").
-record GvTrend(string Cve, string Durum, string? KuralId, string? Kural, long Sayi, DateTime? Son, string? Not);
+    string? DisAcik, bool? Dmz, string Durum, List<GvBulgu> Bulgular, string? Waf = null, List<GvYama>? Yama = null);
 // Durum: yamali (KB kurulu ve Nessus'ta açık değil) | eksik (KB kurulu değil) | nessus-acik (KB görülse de son kimlikli Nessus taramasında açık) | katalog-yok (KB ↔ CVE tablosunda yok: Microsoft dışı)
 record GvYama(string Cve, string Durum, List<string> Kb, string? Not);
 record GvOlay(string Anahtar, string Baslik, string Seviye, string? Link, DateTime Tarih, string Durum, string? Neden, int Etkilenen, int Olasi, int Ioc, int Degil,
@@ -514,37 +507,6 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
                     : new GvYama(c, "eksik", [], d.Nessus == "açık" ? "Nessus'ta da açık" : null);
             }).ToList();
         }
-        // TREND MICRO: ilanların CVE'leri için Deep Security IPS kural (imza) olayları
-        var trendOlay = new List<(string Host, HashSet<string> Dst, string KuralId, string Kural, bool Izle, long Sayi, DateTime? Son)>();
-        bool trendOk = false;
-        if (tumCve.Count > 0 && S.GetValue("TrendKontrol", true))
-            await Izle("Trend Micro Deep Security IPS", async () =>
-            {
-                trendOlay = await TrendAsync(tumCve, ct);
-                trendOk = true;
-            });
-        List<GvTrend>? TrendOf(string key, List<string> ipler, List<string> cveler)
-        {
-            if (!trendOk || cveler.Count == 0) return null;
-            var sonuc = new List<GvTrend>();
-            foreach (var c in cveler)
-            {
-                var kural = trendOlay.Where(t => t.Kural.Contains(c, StringComparison.OrdinalIgnoreCase)).ToList();
-                var burada = kural.Where(t => UpdateService.KisaAd(t.Host) == key || t.Dst.Overlaps(ipler)).ToList();
-                if (burada.Count > 0)
-                {
-                    var en = burada.OrderByDescending(t => t.Son).First();
-                    bool engel = burada.Any(t => !t.Izle);
-                    sonuc.Add(new GvTrend(c, engel ? "engelliyor" : "izliyor", en.KuralId, en.Kural, burada.Sum(t => t.Sayi), burada.Max(t => t.Son),
-                        engel ? "kural bu sunucuda tetiklendi ve engelleme (Prevent) kipinde" : "kural bu sunucuda tetiklendi ama İZLEME (Detect, act=IDS:…) kipinde — ENGELLEMİYOR"));
-                }
-                else if (kural.Count > 0)
-                    sonuc.Add(new GvTrend(c, "kural-var", kural[0].KuralId, kural[0].Kural, 0, null,
-                        $"Trend'de bu CVE'nin kuralı var ({kural.Select(t => t.Host).Distinct().Count()} sunucuda tetiklendi); bu sunucuda tetiklenmedi — atanıp atanmadığı Splunk'ta görünmez"));
-                else sonuc.Add(new GvTrend(c, "kural-gorulmedi", null, null, 0, null, $"son {TrendGun} günde bu CVE için hiçbir sunucuda Trend IPS olayı yok — kuralın varlığı bilinmiyor"));
-            }
-            return sonuc;
-        }
         var ipAd = new Dictionary<string, string>();
         if (o != null) foreach (var (ad, ipl) in o.AdIp) foreach (var ip in ipl) ipAd.TryAdd(ip, ad);
         var haric = update.HaricAd;
@@ -588,8 +550,7 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
                 string durum0 = sv.Durum;
                 if (durum0 == "etkilenen" && ym is { Count: > 0 } && ym.All(y => y.Durum == "yamali")
                     && sv.Bulgular.All(b => b.Tur == "cve" || b.Etkilenir != true)) durum0 = "yamali";
-                var tr = TrendOf(UpdateService.KisaAd(sv.Host), sv.Ipler, ilanCve);
-                liste[k] = sv with { Waf = w, Yama = ym, Durum = durum0, Trend = tr };
+                liste[k] = sv with { Waf = w, Yama = ym, Durum = durum0 };
             }
             string[] sira = ["ioc", "etkilenen", "olasi", "yamali", "degil"];
             liste = [.. liste.OrderBy(s => Array.IndexOf(sira, s.Durum)).ThenBy(s => s.DisAcik == null ? 1 : 0).ThenBy(s => s.Dmz == true ? 0 : 1).ThenBy(s => s.Host, StringComparer.OrdinalIgnoreCase)];
@@ -925,34 +886,6 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
             r.GetValueOrDefault("a") ?? "", long.TryParse(r.GetValueOrDefault("count"), out var n) ? n : 0, Zaman(r.GetValueOrDefault("son")))).ToList();
     }
 
-    int TrendGun => Math.Clamp(S.GetValue("TrendGun", 30), 1, 365);
-
-    // Deep Security CEF olayları (alan çıkarımı yok; rex ile): "CEF: 0|Trend Micro|Deep Security Agent|ver|<kural no>|<kural adı (CVE-…)>|önem|… dvchost=… dst=… act=…"
-    async Task<List<(string Host, HashSet<string> Dst, string KuralId, string Kural, bool Izle, long Sayi, DateTime? Son)>> TrendAsync(
-        List<string> cveler, CancellationToken ct)
-    {
-        var t = S.GetSection("Trend");
-        string idx = t["Index"] is { } i0 && Regex.IsMatch(i0, @"^[\w\-]+$") ? i0 : "trendmicro";
-        string ips = t["IpsSourcetype"] is { } s0 && Regex.IsMatch(s0, @"^[\w:\-\.]+$") ? s0 : "deepsecurity-intrusion_prevention";
-        var sure = TimeSpan.FromSeconds(Math.Clamp(S.GetValue("SplunkSureSaniye", 300), 30, 3600));
-        var simdi = DateTimeOffset.Now;
-        var c = cveler.Where(x => Regex.IsMatch(x, @"^CVE-\d{4}-\d{4,7}$")).ToList();
-        var r1 = await SplunkService.ExportAsync($"""
-            search index={idx} sourcetype="{ips}" ({string.Join(" OR ", c.Select(x => $"\"{x}\""))})
-            | rex "CEF:\s*\d+\|[^|]*\|[^|]*\|[^|]*\|(?<kural_id>[^|]*)\|(?<kural>[^|]*)\|"
-            | rex "dvchost=(?<dshost>\S+)"
-            | rex "\sdst=(?<dsdst>\S+)"
-            | rex "\sact=(?<dsact>\S+)"
-            | eval dshost=lower(coalesce(dshost, host)), izle=if(like(dsact, "IDS:%"), 1, 0)
-            | stats count max(_time) as son values(dsdst) as dst by dshost kural_id kural izle
-            """, new LookupQuery("0.0.0.0", simdi.AddDays(-TrendGun), simdi), cfg, factory.CreateClient("splunk"), ct, "Güvenlik: Trend IPS", sure);
-        var olay = r1.Rows.Where(r => r.GetValueOrDefault("dshost") is { Length: > 0 } && r.GetValueOrDefault("kural") is { Length: > 0 })
-            .Select(r => (r["dshost"], (r.GetValueOrDefault("dst") ?? "").Split(new[] { '\n', ' ', ',' }, StringSplitOptions.RemoveEmptyEntries).ToHashSet(),
-                r.GetValueOrDefault("kural_id") ?? "", r["kural"], r.GetValueOrDefault("izle") == "1",
-                long.TryParse(r.GetValueOrDefault("count"), out var n) ? n : 0, Zaman(r.GetValueOrDefault("son")))).ToList();
-        return olay;
-    }
-
     // ---------------- AI yorumu ----------------
     async Task<string> YorumAsync(GvIlan ilan, GvOlay o, CancellationToken ct)
     {
@@ -965,10 +898,7 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
             Türkçe, kısa maddeler halinde (en çok 10 satır) yaz:
             - Risk özeti: bu olay kurum için neden kritik ya da değil (istismar durumu, etkilenen sürüm, internete açıklık).
             - Öncelik: önce hangi sunucular (internete açık / DMZ / IOC görülen / etkilenen sürüm; WAF arkasında olmayan önce), SUNUCU ADLARIYLA. Listede olmayan sunucu yazma.
-              WAF yalnız web saldırılarında hafifletir, yamanın yerini tutmaz; "yamali" sunucu düşük öncelik. Trend IPS "engelliyor" = sanal yama var (yama yine gerekli);
-              "izliyor" = kural yalnız izleme kipinde, ENGELLEMİYOR — engelleme kipine alınması önerilir.
-            - TREND IPS İMZASI KURALI (çok önemli): Splunk'ta yalnız TETİKLENEN imzalar görünür, imza ATAMASI görünmez. "durumu bilinmiyor" yazan sunucu için ASLA "imza yok",
-              "imza eksik", "imza atanmamış", "korunmuyor" YAZMA; yalnız "imza ataması Deep Security'de doğrulanmalı" yaz.
+              WAF yalnız web saldırılarında hafifletir, yamanın yerini tutmaz; "yamali" sunucu düşük öncelik.
             - Yapılacaklar: yama / sürüm yükseltme / geçici önlem; IOC görüldüyse izolasyon ve olay incelemesi.
             - Belirsizlikler: sürümü doğrulanamayanlar, eksik veri.
             Uydurma yapma; bilmediğini "doğrulanmalı" diye yaz. Sorgu ya da komut yazma.
@@ -982,40 +912,22 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
             sb.Append($"- {s.Host} [{s.Durum}] {string.Join(",", s.Ipler.Take(2))} · {s.Os} · segment {s.Segment} · uygulama {string.Join(", ", s.Uygulamalar.Take(3))}"
                 + (s.DisAcik != null ? " · İNTERNETE AÇIK" : "") + (s.Dmz == true ? " · DMZ" : "") + (s.Waf != null ? $" · {s.Waf}" : " · WAF arkasında değil")
                 + (s.Yama is { Count: > 0 } ym ? " · yama: " + string.Join(", ", ym.Select(y => $"{y.Cve} {y.Durum}")) : "")
-                + (s.Trend is { Count: > 0 } tr ? " · Trend IPS imzası: " + string.Join(", ", tr.Select(x => $"{x.Cve} {TrendAiMetin(x.Durum)}")) : "")
                 + " · bulgu: " + string.Join("; ", s.Bulgular.Take(3).Select(b => $"{b.Kaynak} {b.Ad ?? b.Deger} {b.Surum}".Trim()
                     + (b.Kaynak.Contains("kernel") || b.Kaynak.Contains("çekirdek") ? $" ({b.Ayrinti})" : ""))) + "\n");
-        string cevap = TrendDuzelt(await islev.ChatAsync(sb.ToString(), ct));
+        string cevap = await islev.ChatAsync(sb.ToString(), ct);
         return cevap.Length > 3000 ? cevap[..3000] : cevap;
     }
-
-    // AI'a giden Trend metni: tetiklenmeyen imza "yok" diye değil "bilinmiyor" diye gider (kullanıcı: "AI doğrudan yok olarak yorumlamasın")
-    static string TrendAiMetin(string durum) => durum switch
-    {
-        "engelliyor" => "bu sunucuda tetiklendi, ENGELLEME kipinde",
-        "izliyor" => "bu sunucuda tetiklendi, yalnız İZLEME kipinde (engellemiyor)",
-        "kural-var" => "durumu bilinmiyor (kural başka sunucularda tetiklendi, bu sunucuda tetiklenmedi; atama doğrulanmalı)",
-        _ => "durumu bilinmiyor (son günlerde hiçbir sunucuda tetiklenmedi; atama doğrulanmalı)",
-    };
-    // Güvenlik ağı: model yine de "imza yok / eksik / atanmamış" yazarsa o satır kodla düzeltilir
-    static readonly Regex TrendYokRx = new(@"\b(imza|kural|signature|trend|ips|sanal yama|virtual patch)[^\n.]{0,60}?\b(yok|eksik|atanmamış|atanmamis|bulunmuyor|bulunmamakta|tanımlı değil|tanimli degil|mevcut değil|korunmuyor|korumasız|not assigned|missing)\b",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    internal static string TrendDuzelt(string metin) => string.Join("\n", metin.Split('\n').Select(satir =>
-        TrendYokRx.IsMatch(satir) && !satir.Contains("[düzeltme")
-            ? satir + " [düzeltme: Splunk'ta yalnız tetiklenen Trend imzaları görünür; imzanın atanıp atanmadığı bilinmiyor, Deep Security'de doğrulanmalı]"
-            : satir));
 
     // ---------------- Excel ----------------
     public static byte[] Excel(GvOlay o)
     {
         var s1 = new List<object?[]> { new object?[] { "DURUM", "SUNUCU", "IP", "İŞLETİM SİSTEMİ", "SEGMENT", "KURUM", "ERT UYGULAMA", "VARLIK MUHAFIZI", "UYGULAMA VARLIK SAHİBİ",
-            "İNTERNETE AÇIK", "DMZ", "WAF", "YAMA DURUMU", "TREND IPS İMZASI", "BULGU TÜRÜ", "ARANAN", "KAYNAK", "BULUNAN", "SÜRÜM", "SÜRÜM ARALIKTA", "AYRINTI", "SON GÖRÜLME" } };
+            "İNTERNETE AÇIK", "DMZ", "WAF", "YAMA DURUMU", "BULGU TÜRÜ", "ARANAN", "KAYNAK", "BULUNAN", "SÜRÜM", "SÜRÜM ARALIKTA", "AYRINTI", "SON GÖRÜLME" } };
         foreach (var s in o.Sunucular)
             foreach (var b in s.Bulgular)
                 s1.Add([DurumAd(s.Durum), s.Host, string.Join(", ", s.Ipler), s.Os, s.Segment, s.Domain, string.Join(", ", s.Uygulamalar), s.Muhafiz, s.Sahip,
                     s.DisAcik ?? "", s.Dmz == true ? "evet" : s.Dmz == false ? "hayır" : "", s.Waf ?? "WAF arkasında değil",
                     s.Yama is { Count: > 0 } ym ? string.Join(" | ", ym.Select(y => $"{y.Cve}: {y.Durum}{(y.Kb.Count > 0 ? " " + string.Join(",", y.Kb) : "")}")) : "",
-                    s.Trend is { Count: > 0 } tr ? string.Join(" | ", tr.Select(x => $"{x.Cve}: {TrendAiMetin(x.Durum)}{(x.KuralId is { Length: > 0 } ki ? $" (kural {ki})" : "")}")) : "", b.Tur, b.Deger, b.Kaynak, b.Ad, b.Surum,
                     b.Etkilenir == true ? "evet" : b.Etkilenir == false ? "hayır" : "doğrulanamadı", b.Ayrinti, b.Son?.ToString("dd.MM.yyyy HH:mm")]);
         var s2 = new List<object?[]>
         {

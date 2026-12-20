@@ -2210,3 +2210,6 @@ WAF EŞLEŞMESİ DÜZELTMESİ (kullanıcı: "100 küsur sunuculu Excel'de hiç W
 olmasın). Olay notlarında "WAF: listede N VIP, M doğrudan üye, zincirle toplam X IP; K VIP'in üyesi bulunamadı". TANI: GET `/api/guvenlik/waf/tani?q=<ip|sunucu adı>` düz metin — sunucunun
 IP'leri, Entropi VIP üyelikleri ve her VIP WAF listesinde mi (EVET / VIP IP var port farklı / hayır), üst VIP'ler, WAF raporundaki üyelik, WAF VIP'lerinin havuz / üye sayıları / not.
 Test: wafs 10.1.9.40:80 → üye 10.1.7.7 (VIP) → appx01 10.1.7.71 zincirle bulundu.
+TREND MICRO KALDIRILDI (kullanıcı: "Trend Micro imzasını kaldıralım, hiç veri yok"): GvTrend, TrendAsync / TrendOf, TrendAiMetin / TrendDuzelt, sayfadaki "Trend IPS imzası" kolonu, Excel
+TREND IPS İMZASI sütunu ve AI prompt'undaki Trend kuralları silindi (Guvenlik:Trend* ayarları artık okunmaz). Eski olay kayıtlarındaki Trend alanı okunurken yok sayılır.
+Yukarıdaki TREND MICRO IPS İMZASI ve AI "İMZA YOK" DEMESİN bölümleri tarihçe; yeniden istenirse git geçmişinde (4f681b4, 7b8d4f4).

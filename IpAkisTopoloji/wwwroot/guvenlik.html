@@ -175,7 +175,6 @@ const PLAT = { windows: "Windows", linux: "Linux", ag_cihazi: "ağ cihazı", bul
 const IST = { aktif: ["aktif istismar", "err"], poc: ["PoC var", "warn"], yok: ["bilinen istismar yok", ""], bilinmiyor: ["bilinmiyor", ""] };
 const OD = { alarm: ["ALARM", "err"], etkilenen: ["etkilenen var", "warn"], kontrol: ["kontrol edin", "warn"], temiz: ["bulunamadı", "ok"] };
 const SD = { ioc: ["IOC görüldü", "err"], etkilenen: ["etkilenen", "err"], olasi: ["sürüm doğrulanamadı", "warn"], yamali: ["yamalı", "ok"], degil: ["etkilenmeyen sürüm", "ok"] };
-const TD = { engelliyor: ["IPS engelliyor", "ok"], izliyor: ["IPS yalnız izliyor", "err"], "kural-var": ["imza durumu bilinmiyor · doğrulayın", "warn"], "kural-gorulmedi": ["imza durumu bilinmiyor", ""] };
 const YD = { yamali: ["yamalı", "ok"], eksik: ["yama eksik", "err"], "nessus-acik": ["KB var · Nessus açık", "warn"], "katalog-yok": ["KB tablosunda yok", ""], bilinmiyor: ["yama bilgisi yok", ""] };
 const st = { sev: new Set(["alarm", "kritik", "yuksek"]), veri: null, acik: new Set(), olay: {}, yetki: true, disari: true, alarmlar: [], turler: {}, kapatA: null };
 const GRUP = { yeni: ["ALARM", "err"], eski: ["açık · eski", "err"], kapali: ["kapatıldı", "ok"], cozuldu: ["çözüldü", "ok"] };
@@ -387,7 +386,6 @@ function olayHtml(o) {
     <td class="sub">${esc(s.muhafiz || "")}${s.sahip ? `<div>${esc(s.sahip)}</div>` : ""}</td>
     <td>${s.disAcik ? `<span class="r err" title="${esc(s.disAcik)}">internete açık</span> ` : ""}${s.dmz ? '<span class="r err">DMZ</span> ' : ""}${s.waf ? `<div><span class="r ok" title="${esc(s.waf)}">WAF arkasında</span><div class="sub" style="font-size:11px">${esc(s.waf)}</div></div>` : `<div class="sub" style="font-size:11.5px">WAF yok</div>`}</td>
     <td>${(s.yama || []).map(y => { const [t, c] = YD[y.durum] || [y.durum, ""]; return `<div title="${esc(y.not || "")}"><span class="mono" style="font-size:11.5px">${esc(y.cve)}</span> <span class="r ${c}">${t}</span>${y.kb?.length ? ` <span class="sub" style="font-size:11px">${esc(y.kb.join(", "))}</span>` : ""}</div>`; }).join("") || '<span class="sub">—</span>'}</td>
-    <td>${(s.trend || []).map(t => { const [x, c] = TD[t.durum] || [t.durum, ""]; return `<div title="${esc([t.kural, t.not].filter(Boolean).join(" · "))}"><span class="mono" style="font-size:11.5px">${esc(t.cve)}</span> <span class="r ${c}">${x}</span>${t.kuralId ? ` <span class="sub" style="font-size:11px">kural ${esc(t.kuralId)}</span>` : ""}${t.sayi ? ` <span class="sub" style="font-size:11px">${t.sayi} olay · ${tarih(t.son)}</span>` : ""}</div>`; }).join("") || '<span class="sub">—</span>'}</td>
     <td>${s.bulgular.map(bul).join("")}</td></tr>`; };
   return `<div class="olay"><div class="tools"><b>Envanter taraması</b> <span class="r ${c}">${t}</span><span class="sub">${esc(o.neden || "")} · son tarama ${tarih(o.tarih)}</span><span class="sp"></span>
       ${st.disari ? `<a href="api/guvenlik/olay/${encodeURIComponent(o.anahtar)}/excel">📊 Excel</a>` : ""}</div>
@@ -398,7 +396,7 @@ function olayHtml(o) {
     ${o.islemler?.length ? `<details><summary class="sub">İşlem geçmişi (${o.islemler.length})</summary><div style="display:grid;gap:2px;margin-top:4px">${o.islemler.map(i =>
       `<span class="islem">${tarih(i.tarih)} · ${esc(i.kim || "—")} · <b>${esc(i.islem)}</b>${i.tur ? ` · ${esc(st.turler[i.tur] || i.tur)}` : ""}${i.not ? ` · ${esc(i.not)}` : ""}</span>`).join("")}</div></details>` : ""}
     ${o.aiYorum ? `<div class="aiy"><b>AI yorumu</b><pre>${esc(o.aiYorum)}</pre></div>` : o.aiHata ? `<div class="err">${esc(o.aiHata)}</div>` : ""}
-    ${o.sunucular.length ? `<div class="scroll" style="max-height:420px"><table><thead><tr><th>Durum</th><th>Sunucu</th><th>İşletim sistemi</th><th>Segment</th><th>ERT uygulama</th><th>Muhafız / sahip</th><th>Dışa açıklık · WAF</th><th>Yama</th><th>Trend IPS imzası</th><th>Bulgular</th></tr></thead>
+    ${o.sunucular.length ? `<div class="scroll" style="max-height:420px"><table><thead><tr><th>Durum</th><th>Sunucu</th><th>İşletim sistemi</th><th>Segment</th><th>ERT uygulama</th><th>Muhafız / sahip</th><th>Dışa açıklık · WAF</th><th>Yama</th><th>Bulgular</th></tr></thead>
       <tbody>${o.sunucular.map(sat).join("")}</tbody></table></div>` : `<div class="sub">Envanterde eşleşen sunucu bulunamadı.</div>`}
     <details><summary class="sub">Aranan değerler ve kaynak notları</summary><div class="sub" style="display:grid;gap:2px;margin-top:4px">${o.aramalar.map(a => `<span>🔎 ${esc(a)}</span>`).join("")}${o.notlar.map(n => `<span>· ${esc(n)}</span>`).join("")}</div></details></div>`;
 }
