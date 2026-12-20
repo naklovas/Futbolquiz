@@ -380,7 +380,11 @@ sealed class GuvenlikService(IConfiguration cfg, IHttpClientFactory factory, Isl
         if (satir.Count(x => x.EskiAlarm) is > 0 and var eskiA) say["eskiAlarm"] = eskiA;
         var sv = (seviye ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var l = satir.Where(x => sv.Count == 0 || sv.Contains(x.Seviye) || sv.Contains("alarm") && x.YeniAlarm)
-            .OrderBy(x => x.YeniAlarm ? -1 : Array.IndexOf(SeviyeSira, x.Seviye) is var i and >= 0 ? i : 9).ThenByDescending(x => x.Ilan.Yayin).ToList();
+            // VARSAYILAN SIRA (kullanıcı: "en yakın tarihte çıkmış en kritikten itibaren, en eski yayınlanmıştan en az kritiğe doğru"): önce yayın GÜNÜ (yeniden eskiye),
+            // aynı gün içinde kritiklik (açık alarm > eski açık alarm > kritik > yüksek > izle > ilgisiz > izlenmeyen > AI bekliyor / hata), sonra KEV, CVSS, yayın saati
+            .OrderByDescending(x => x.Ilan.Yayin.Date)
+            .ThenBy(x => x.YeniAlarm ? -2 : x.EskiAlarm ? -1 : Array.IndexOf(SeviyeSira, x.Seviye) is var i and >= 0 ? i : 9)
+            .ThenByDescending(x => x.Ilan.Kev).ThenByDescending(x => x.Ilan.Ai?.Cvss ?? 0).ThenByDescending(x => x.Ilan.Yayin).ToList();
         return new GvListe(l.Take(Math.Clamp(max, 1, 5000)).ToList(), say, l.Count, Math.Min(l.Count, max), alarm);
     }
 

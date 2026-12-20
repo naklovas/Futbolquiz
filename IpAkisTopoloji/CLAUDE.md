@@ -2167,3 +2167,6 @@ ESKİ AÇIK ALARM (kullanıcı: "alarmlarda yayın tarihi 10 gün geçmiş bir a
 satır işareti tüm açık alarmları sayıyordu. Artık `GvSatir.YeniAlarm` (açık + yayın son AlarmBantSaat) / `EskiAlarm` (açık + daha eski): "Alarm · son 24 saat" kartı ve süzgeci yalnız
 yeniler, "Açık alarm · eski" kartı (seviyeler["eskiAlarm"]) tıklanınca Alarm geçmişini "eski" süzgeciyle açar; Envanter kolonunda eski açık alarm turuncu "alarm · eski (geçmişte)";
 ilan seviyesi (Kritik) kartından yine listelenir. Sıralamada yeni > eski > diğer.
+VARSAYILAN SIRA (kullanıcı: "en yakın tarihte çıkmış en kritikten itibaren, en eski yayınlanmıştan en az kritiğe doğru"): `/api/guvenlik/ilanlar` önce yayın GÜNÜ (yeniden eskiye),
+aynı günde kritiklik (yeni açık alarm > eski açık alarm > kritik > yüksek > izle > ilgisiz > izlenmeyen > AI bekliyor / hata), sonra KEV, CVSS, yayın saati. Sayfada başlıkla sıralama
+seçilmemişse bu sıra; sayım satırında hangi sıranın kullanıldığı yazar (localStorage df.gvSira'da eski seçim varsa o geçerli — başlığa tıklayarak varsayılana dönülür).

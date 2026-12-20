@@ -232,7 +232,7 @@ async function liste() {
 
 const gorunur = x => st.sev.size === 0 || st.sev.has(x.seviye) || st.sev.has("alarm") && x.yeniAlarm;
 // SIRALAMA (kullanıcı: "yayın tarihine ya da diğer şeylere göre sıralama yapamıyoruz"): başlığa tıkla → azalan, tekrar → artan, üçüncü → varsayılan sıra
-// (sunucunun sırası: açık alarm, seviye, yayın tarihi yeniden eskiye). Tarayıcıda yapılır, yeniden sorgu yok. Seçim localStorage'da.
+// (sunucunun sırası: yayın günü yeniden eskiye, aynı gün içinde en kritikten en aza; GuvenlikService.ListeAsync). Tarayıcıda yapılır, yeniden sorgu yok. Seçim localStorage'da.
 const SV_SIRA = ["kritik", "yuksek", "izle", "ilgisiz", "izlenmiyor", "bekliyor", "hata"];
 const IST_SIRA = { aktif: 3, poc: 2, bilinmiyor: 1, yok: 0 };
 const OD_SIRA = { alarm: 4, etkilenen: 3, kontrol: 2, temiz: 1 };
@@ -274,7 +274,7 @@ function ciz() {
   $("#stats").innerHTML = Object.keys(SEV).map(k => `<div class="stat ${k}${st.sev.has(k) ? " on" : ""}${say[k] ? "" : " bos"}" data-s="${k}"><b>${say[k] || 0}</b><span>${SEV[k]}</span></div>`).join("");
   const l = sirala(d.ilanlar.filter(gorunur), st.sira, ILAN_K);
   basliklar("ilanH", st.sira);
-  $("#say").textContent = `${l.length} ilan gösteriliyor` + (st.sev.size ? ` (seçili: ${[...st.sev].map(s => SEV[s]).join(", ")} — kartlara tıklayarak değiştirin)` : "");
+  $("#say").textContent = `${l.length} ilan gösteriliyor · sıra: ${st.sira.k ? "başlığa göre (varsayılana dönmek için aynı başlığa tıklayın)" : "yayın günü, aynı günde en kritik önce"}` + (st.sev.size ? ` (seçili: ${[...st.sev].map(s => SEV[s]).join(", ")} — kartlara tıklayarak değiştirin)` : "");
   $("#tb").innerHTML = l.length ? l.map(satir).join("") : `<tr><td colspan="9" class="sub">Bu süzgeçte ilan yok.${!d.toplam ? " Henüz ilan toplanmadı — Topla'ya basın (önce Bağlantı testi ile internete çıkılabildiğini görün)." : ""}</td></tr>`;
 }
 
