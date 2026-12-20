@@ -2139,3 +2139,7 @@ TEST (sahte RSS / KEV / JSON + sahte AI + sahte Splunk (InstalledApps, CB exe / 
 NetScaler 14.1-25.56 etkilenen / 14.1-34.42 etkilenmeyen, CB + firewall IOC aynı sunucuda birleşti → alarm; FortiOS sürüm aralığı yok → kontrol; iPhone / Ivanti → izlenmiyor.
 Docker notu (test ortamı): dockerd eski pid dosyası yüzünden açılmazsa `dockerd -p /run/dockerd-ikinci.pid` (pid dosyası silinmez).
 SONRA: Windows servisi (toplama + tarama zamanlayıcısı ayrı süreçte), SM / UCMDB'de IOC, olay için e-posta / bildirim (kullanıcıya sorulacak).
+REDIS (kullanıcı: "Redis'i de dahil et"): Sürüm kontrol ürünü oldu (`Surum.cs` Varsayilan): Windows'ta "Redis…" / "Memurai…" kurulumları (RedisInsight / Desktop Manager / Client /
+Commander / Module / Stack hariç), Nessus "Redis (Server) Detection / Version / sürümlü açık" plugin'leri, Linux paketi redis / redis6 / redis7 / redis-server (UCMDB), Carbon Black
+redis-server.exe / memurai.exe (yoldan sürüm: redis-x64-3.0.504 → 3.0.504; C:\redis… / Program Files\Redis standart klasör, gömülü sayılmaz). Güvenlik taramasında Redis ilanı
+Sürüm kontrol raporundan aranır (`SrmEsleme`); izlenen ürün kelimeleri Redis | Memurai | redis-server. surum.html başlığında Redis.

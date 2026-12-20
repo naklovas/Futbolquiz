@@ -415,6 +415,7 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
         (new(@"apache http|\bhttpd\b|apache web", RegexOptions.IgnoreCase), ["Apache HTTP Server"]),
         (new(@"\bpython\b", RegexOptions.IgnoreCase), ["Python"]),
         (new(@"openssl", RegexOptions.IgnoreCase), ["OpenSSL"]),
+        (new(@"\bredis\b|memurai", RegexOptions.IgnoreCase), ["Redis"]),
     ];
     internal static string[] SrmUrunleri(string urun) => SrmEsleme.FirstOrDefault(x => x.R.IsMatch(urun)).Urun ?? [];
 

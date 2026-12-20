@@ -58,12 +58,17 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
         ("Apache HTTP Server", "Apache HTTP", @"^Apache HTTP Server\b", null, null, @"^Apache HTTP Server\b", "httpd", @"^httpd$"),
         ("Python", "Python", @"^Python \d+\.\d+\.\d+ \((64|32)-bit\)$", null, @"^Python (?<s>\d+\.\d+\.\d+)", @"^Python\b", "python", @"^python3(\.\d+)?$"),
         ("OpenSSL", "OpenSSL", @"^OpenSSL\b", null, null, @"^OpenSSL\b", "openssl", @"^openssl$"),
+        // Redis (kullanıcı: "Redis'i de dahil et"): Windows'ta Redis / Memurai (Redis uyumlu Windows sürümü) kurulumu; RedisInsight / masaüstü istemcileri hariç;
+        // Nessus "Redis Server Detection" ve sürümlü açık plugin'leri; Linux paketi redis / redis6 / redis7
+        ("Redis", "Redis|Memurai", @"^(Redis|Memurai)\b", @"Insight|Desktop|Client|Commander|Manager|Module|Stack", null,
+            @"^Redis (Server )?(Detection|Version|Installed|\d|<|Unsupported)", "redis", @"^redis\d*(-server)?$"),
     ];
 
     static readonly Dictionary<string, string[]> VarsayilanExe = new()
     {
         ["Java (JRE)"] = ["java.exe", "javaw.exe"], ["Java (JDK)"] = ["java.exe", "javaw.exe"], ["Java (OpenJDK)"] = ["java.exe", "javaw.exe"],
         ["Node.js"] = ["node.exe"], ["PHP"] = ["php-cgi.exe", "php.exe"], ["nginx"] = ["nginx.exe"], ["Apache HTTP Server"] = ["httpd.exe"], ["Python"] = ["python.exe", "pythonw.exe"],
+        ["Redis"] = ["redis-server.exe", "memurai.exe"],
     };
     List<Kural>? _kural; string? _kuralHata;
     List<Kural> Kurallar()
@@ -141,6 +146,7 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
             "nginx" => @"nginx-(\d+\.\d+\.\d+)",
             "Node.js" => @"node(?:js)?-?v(\d+\.\d+\.\d+)",
             "Apache HTTP Server" => @"(?:httpd-|apache)(\d\.?\d(?:\.\d+)?)\\",
+            "Redis" => @"(?:redis|memurai)[-_ ]?(?:x64-)?v?(\d+\.\d+(?:\.\d+)?)",
             _ => null,
         };
         if (urun == "Python" && (m = Regex.Match(yol, @"python(\d)(\d{1,2})\\", RegexOptions.IgnoreCase)).Success) return $"{m.Groups[1].Value}.{m.Groups[2].Value}";
@@ -157,6 +163,7 @@ sealed class SurumService(IConfiguration cfg, IHttpClientFactory factory, Nessus
             "nginx" => @"^[a-z]:\\(program files( \(x86\))?\\)?nginx[^\\]*\\",
             "Python" => @"\\python\d+[^\\]*\\|\\programs\\python\\",
             "Apache HTTP Server" => @"\\apache( software foundation)?[^\\]*\\",
+            "Redis" => @"^[a-z]:\\(program files( \(x86\))?\\)?(redis|memurai)[^\\]*\\",
             _ => @"$^",
         };
         if (Regex.IsMatch(yol, std, RegexOptions.IgnoreCase)) return null;

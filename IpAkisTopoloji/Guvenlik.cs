@@ -229,7 +229,7 @@ sealed class GuvenlikService(IConfiguration cfg, IHttpClientFactory factory, Isl
         ("Veritabanı", "PostgreSQL", "PostgreSQL|Postgres"),
         ("Veritabanı", "MySQL", "MySQL|MariaDB"),
         ("Veritabanı", "DB2", "DB2"),
-        ("Veritabanı", "Redis", "Redis"),
+        ("Veritabanı", "Redis", "Redis|Memurai|redis-server"),
         ("Veritabanı", "MongoDB", "MongoDB"),
         ("Veritabanı", "Sybase", "Sybase|SAP ASE"),
         ("Veritabanı", "Teradata", "Teradata"),
