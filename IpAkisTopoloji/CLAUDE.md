@@ -2199,3 +2199,8 @@ CUPS (631), rsync (873) | en sonda genel "Windows". Bileşen olan ürün kurulu 
 aralığıyla karşılaştırılmaz → doğrulanamadı + not. Bileşen portu: `DisErisimService.DisErisilenlerAsync` ip:port → "internete açık port" bulgusu (olası). CVE'siz bileşende not (Windows: KB
 doğrulanamaz; Linux: dağıtım yaması eşleşmesi yapılamaz). WINDOWS CVE'LERİ: Zafiyet vs Güncelleme'de KB'si kurulu OLMAYAN ve CVE'nin o işletim sistemine uygulandığı (Gecersiz değil)
 sunucular "etkilenen" bulgu olarak eklenir (Nessus bulgusu olmasa da). AI prompt'u: bileşen adını yaz (yalnız "Windows" / "Linux" değil), CVE varsa ekle.
+ESKİ İLANDA ALARM YOK (kullanıcı: "10 Aralık'ta yayınlanmış alarm geçmişte 'açık · 24 saatten önce yayınlanan' durmasın, doğru bir alarm değil"): taramada alarm koşulu sağlansa da ilan son
+AlarmBantSaat (24) saatte yayınlanmadıysa olay "etkilenen" yazılır, nedene "alarm üretilmedi: ilan … yayınlandı (24 saatten eski)". Alarm geçmişinde "eski" grubu KALDIRILDI: açık ama ilanı eski
+olan (önceki sürümden kalan kayıt) ve yaşlanınca etkilenen'e dönmüş olaylar listelenmez; geçmişte yalnız kapatılan ve gerçekten çözülen (etkilenen / IOC kalmamış). "Açık alarm · eski" kartı
+kaldırıldı; satırda eski kayıt "etkilenen var". WAF SAYISI: `GvOlay.Waf` / `GvOlayOzet.Waf` = IOC / etkilenen / olası sunuculardan WAF arkasında olanlar → Envanter kolonunda "N WAF arkasında"
+(sunucu tablosu "Dışa açıklık · WAF" kolonu ve Excel WAF sütunu 2ff8a21'den beri; görünmesi için yeniden tarama gerekir).

@@ -37,8 +37,8 @@ record GvDurum(bool Calisiyor, string? Asama, DateTime? Baslangic, DateTime? Bit
 record GvToplaIstek(bool? Ai, bool? Yeniden, List<string>? Anahtarlar, bool? YalnizAi = null);
 record GvTest(string Ad, string Url, string Tur, bool Ok, int? Http, long? Bayt, int? Kayit, int? Pencerede, double Sure, string? Hata, string? Ornek);
 // Satır: ilan + hesaplanan seviye (izlenen ürün süzgeci dahil) + eşleşen izlenen ürünler + envanter taraması özeti (GuvenlikTarama.cs)
-// YeniAlarm = açık alarm VE ilan son Guvenlik:AlarmBantSaat (24) saatte yayınlanmış — "Alarm" kartı / süzgeci / kırmızı işaret yalnız bunlar (bantla aynı kural);
-// daha önce yayınlanmış açık alarmlar "eski açık alarm" sayılır, Alarm geçmişi panelinde durur (kullanıcı: "yayın tarihi 10 gün geçmiş bir alarm var hâlâ")
+// YeniAlarm = açık alarm VE ilan son Guvenlik:AlarmBantSaat (24) saatte yayınlanmış — "Alarm" kartı / süzgeci / kırmızı işaret yalnız bunlar (bantla aynı kural).
+// EskiAlarm = kayıtta alarm ama ilan 24 saatten eski: ALARM SAYILMAZ (kullanıcı: "doğru bir alarm değil"), satırda "etkilenen" gösterilir; sonraki taramada "etkilenen" olarak yazılır.
 record GvSatir(GvIlan Ilan, string Seviye, List<string> Izlenen, GvOlayOzet? Olay, bool YeniAlarm = false, bool EskiAlarm = false);
 record GvListe(List<GvSatir> Ilanlar, Dictionary<string, int> Seviyeler, int Toplam, int Gosterilen, int AlarmSayisi);
 // İzlenen ürün (kullanıcı: "çok sayıda ürün geliyor, bugüne kadar konuştuklarımız için ürün filtreleme; settings'te de olsun"; "Check Point de ekleyelim")
@@ -377,7 +377,6 @@ sealed class GuvenlikService(IConfiguration cfg, IHttpClientFactory factory, Isl
         var say = satir.GroupBy(x => x.Seviye).ToDictionary(g => g.Key, g => g.Count());
         int alarm = satir.Count(x => x.YeniAlarm);
         if (alarm > 0) say["alarm"] = alarm;
-        if (satir.Count(x => x.EskiAlarm) is > 0 and var eskiA) say["eskiAlarm"] = eskiA;
         var sv = (seviye ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var l = satir.Where(x => sv.Count == 0 || sv.Contains(x.Seviye) || sv.Contains("alarm") && x.YeniAlarm)
             // VARSAYILAN SIRA (kullanıcı: "en yakın tarihte çıkmış en kritikten itibaren, en eski yayınlanmıştan en az kritiğe doğru"): önce yayın GÜNÜ (yeniden eskiye),

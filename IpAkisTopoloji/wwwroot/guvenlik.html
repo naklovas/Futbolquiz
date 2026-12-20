@@ -104,7 +104,7 @@
   <section id="gecmis" class="panel" hidden>
     <details id="gecmisD"><summary><b>Alarm geçmişi</b> <span class="sub" id="gecmisOzet"></span></summary>
       <div class="tools" style="margin:8px 0">
-        <select id="gecmisF"><option value="">Tümü</option><option value="eski">Açık · 24 saatten önce yayınlanan</option><option value="kapali">Kapatılan</option><option value="cozuldu">Kendiliğinden çözülen (son taramada alarm yok)</option></select>
+        <select id="gecmisF"><option value="">Tümü</option><option value="kapali">Kapatılan</option><option value="cozuldu">Kendiliğinden çözülen (son taramada alarm yok)</option></select>
         <select id="gecmisGun"><option value="30">Son 30 gün</option><option value="90" selected>Son 90 gün</option><option value="365">Son 1 yıl</option></select>
       </div>
       <div class="scroll" style="max-height:420px"><table><thead id="gecmisH"><tr><th data-k="durum">Durum</th><th data-k="baslik">İlan</th><th data-k="yayin">Yayın tarihi</th><th data-k="tespit">Tespit · son tarama</th><th data-k="bulgu">Bulgu</th><th data-k="kapatma">Kapatma</th><th></th></tr></thead><tbody id="gecmisT"></tbody></table></div>
@@ -169,7 +169,7 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const tarih = d => d ? new Date(d).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) : "—";
-const SEV = { alarm: "Alarm · son 24 saat", eskiAlarm: "Açık alarm · eski", kritik: "Kritik", yuksek: "Yüksek", izle: "İzle", ilgisiz: "İlgisiz", izlenmiyor: "İzlenmeyen ürün", bekliyor: "AI bekliyor", hata: "AI hatası" };
+const SEV = { alarm: "Alarm · son 24 saat", kritik: "Kritik", yuksek: "Yüksek", izle: "İzle", ilgisiz: "İlgisiz", izlenmiyor: "İzlenmeyen ürün", bekliyor: "AI bekliyor", hata: "AI hatası" };
 const TUR = { urun: "ürün", cve: "CVE", exe: "exe", hash: "hash", ip: "IP", domain: "alan adı" };
 const PLAT = { windows: "Windows", linux: "Linux", ag_cihazi: "ağ cihazı", bulut: "bulut" };
 const IST = { aktif: ["aktif istismar", "err"], poc: ["PoC var", "warn"], yok: ["bilinen istismar yok", ""], bilinmiyor: ["bilinmiyor", ""] };
@@ -241,14 +241,14 @@ const OD_SIRA = { alarm: 4, etkilenen: 3, kontrol: 2, temiz: 1 };
 const GR_SIRA = { yeni: 4, eski: 3, cozuldu: 2, kapali: 1 };
 const zaman = d => d ? new Date(d).getTime() : 0;
 const ILAN_K = {
-  seviye: x => (x.yeniAlarm ? 100 : x.eskiAlarm ? 50 : 0) + (SV_SIRA.length - SV_SIRA.indexOf(x.seviye)),
+  seviye: x => (x.yeniAlarm ? 100 : 0) + (SV_SIRA.length - SV_SIRA.indexOf(x.seviye)),
   yayin: x => zaman(x.ilan.yayin),
   kaynak: x => x.ilan.kaynak.toLocaleLowerCase("tr"),
   baslik: x => x.ilan.baslik.toLocaleLowerCase("tr"),
   istismar: x => (IST_SIRA[x.ilan.ai?.istismar] ?? -1) * 100 + (x.ilan.ai?.cvss ?? 0),
   urun: x => (x.ilan.ai?.urunler?.[0] ? `${x.ilan.ai.urunler[0].uretici || ""} ${x.ilan.ai.urunler[0].urun}` : "").trim().toLocaleLowerCase("tr"),
   arama: x => x.ilan.ai?.aramalar?.length ?? 0,
-  envanter: x => x.olay ? (x.yeniAlarm ? 6 : x.eskiAlarm ? 5 : OD_SIRA[x.olay.durum] ?? 0) * 10000 + x.olay.ioc * 100 + x.olay.etkilenen : -1,
+  envanter: x => x.olay ? (x.yeniAlarm ? 6 : x.eskiAlarm ? 3 : OD_SIRA[x.olay.durum] ?? 0) * 10000 + x.olay.ioc * 100 + x.olay.etkilenen : -1,
 };
 const GECMIS_K = {
   durum: a => GR_SIRA[a.grup] ?? 0, baslik: a => a.baslik.toLocaleLowerCase("tr"), yayin: a => zaman(a.yayin), tespit: a => zaman(a.alarmIlk),
@@ -293,7 +293,7 @@ async function alarmYukle() {
       ${st.yetki ? ` <button class="kapat" data-a="${a.anahtar}">✔ Kapat</button>` : ""}</div>`).join("")}</div>`;
   const say = g => eski.filter(a => a.grup === g).length;
   $("#gecmis").hidden = !eski.length;
-  $("#gecmisOzet").innerHTML = `· <span class="err">${say("eski")} açık (24 saatten önce yayınlanan)</span> · ${say("kapali")} kapatılan · ${say("cozuldu")} kendiliğinden çözülen`;
+  $("#gecmisOzet").innerHTML = `· ${say("kapali")} kapatılan · ${say("cozuldu")} kendiliğinden çözülen`;
   gecmisCiz();
 }
 const yayinTxt = a => a.yayin ? (a.yayinBilinmiyor ? `${tarih(a.yayin)} (yayın tarihi yok)` : tarih(a.yayin)) : "bilinmiyor";
@@ -307,7 +307,7 @@ function gecmisCiz() {
     <td style="white-space:nowrap"><b>${yayinTxt(a)}</b></td><td style="white-space:nowrap" class="sub">tespit ${tarih(a.alarmIlk)}<div>tarama ${tarih(a.tarih)}</div></td>
     <td class="sub">${[a.ioc && `IOC ${a.ioc}`, a.etkilenen && `etkilenen ${a.etkilenen}`, a.disAcik && `${a.disAcik} dışa açık`].filter(Boolean).join(" · ")}</td>
     <td>${a.kapali ? `<b>${esc(a.kapatmaTur || "")}</b><div class="sub">${esc(a.kapatan || "—")} · ${tarih(a.kapatmaTarih)}</div>${a.kapatmaNot ? `<div class="sub">${esc(a.kapatmaNot)}</div>` : ""}` : ""}</td>
-    <td style="white-space:nowrap">${!st.yetki ? "" : a.kapali ? `<button class="ac" data-a="${a.anahtar}">↺ Yeniden aç</button>` : a.grup === "eski" ? `<button class="kapat" data-a="${a.anahtar}">✔ Kapat</button>` : ""}</td></tr>`; }).join("")
+    <td style="white-space:nowrap">${!st.yetki ? "" : a.kapali ? `<button class="ac" data-a="${a.anahtar}">↺ Yeniden aç</button>` : ""}</td></tr>`; }).join("")
     : `<tr><td colspan="7" class="sub">Bu süzgeçte kayıt yok.</td></tr>`;
 }
 function kapatAc(a) {
@@ -338,8 +338,8 @@ async function yenidenAc(a) {
 function olayHucre(x) {
   const o = x.olay;
   if (o) {
-    const [t, c] = o.durum === "alarm" && o.kapali ? ["alarm · kapatıldı", "ok"] : x.eskiAlarm ? ["alarm · eski (geçmişte)", "warn"] : OD[o.durum] || [o.durum, ""];
-    return `<span class="r ${c}" title="${o.kapali ? esc(`${o.kapatmaTur ? st.turler[o.kapatmaTur] || o.kapatmaTur : ""} · ${o.kapatan || ""} · ${tarih(o.kapatmaTarih)}`) : ""}">${t}</span><div class="sub" style="font-size:11.5px">${[o.ioc && `IOC ${o.ioc}`, o.etkilenen && `etkilenen ${o.etkilenen}`, o.olasi && `doğrulanamadı ${o.olasi}`, o.yamali && `yamalı ${o.yamali}`, o.degil && `etkilenmeyen ${o.degil}`].filter(Boolean).join(" · ") || "sunucu yok"}${o.disAcik ? ` · <span class="err">${o.disAcik} dışa açık</span>` : ""}</div>`;
+    const [t, c] = o.durum === "alarm" && o.kapali ? ["alarm · kapatıldı", "ok"] : x.eskiAlarm ? ["etkilenen var", "warn"] : OD[o.durum] || [o.durum, ""];
+    return `<span class="r ${c}" title="${o.kapali ? esc(`${o.kapatmaTur ? st.turler[o.kapatmaTur] || o.kapatmaTur : ""} · ${o.kapatan || ""} · ${tarih(o.kapatmaTarih)}`) : ""}">${t}</span><div class="sub" style="font-size:11.5px">${[o.ioc && `IOC ${o.ioc}`, o.etkilenen && `etkilenen ${o.etkilenen}`, o.olasi && `doğrulanamadı ${o.olasi}`, o.yamali && `yamalı ${o.yamali}`, o.degil && `etkilenmeyen ${o.degil}`].filter(Boolean).join(" · ") || "sunucu yok"}${o.waf ? ` · <span class="ok">${o.waf} WAF arkasında</span>` : ""}${o.disAcik ? ` · <span class="err">${o.disAcik} dışa açık</span>` : ""}</div>`;
   }
   return x.seviye === "kritik" || x.seviye === "yuksek" ? `<span class="sub">taranmadı</span>` : "";
 }
@@ -469,7 +469,6 @@ $("#ornekUrun").textContent = JSON.stringify({ Guvenlik: { UrunFiltresi: true, U
 $("#stats").addEventListener("click", e => {
   const s = e.target.closest(".stat"); if (!s) return;
   const k = s.dataset.s;
-  if (k === "eskiAlarm") { $("#gecmisD").open = true; $("#gecmisF").value = "eski"; gecmisCiz(); $("#gecmis").scrollIntoView({ behavior: "smooth" }); return; }
   if (st.sev.has(k)) st.sev.delete(k); else st.sev.add(k); ciz();
 });
 document.addEventListener("click", e => {

@@ -35,10 +35,10 @@ record GvOlay(string Anahtar, string Baslik, string Seviye, string? Link, DateTi
     // ALARM KAPATMA (kullanıcı: "alarmları kapatma olmalı, aksiyon aldığımız şeyler var"): AlarmIlk = olayın alarma ilk düştüğü an (bant son 24 saati gösterir);
     // kapatılınca o an IOC / etkilenen sunucular (KapatmaSunucular) saklanır — sonraki taramada YENİ bir sunucu çıkarsa alarm kendiliğinden yeniden açılır
     DateTime? AlarmIlk = null, bool Kapali = false, string? Kapatan = null, DateTime? KapatmaTarih = null, string? KapatmaTur = null, string? KapatmaNot = null,
-    List<string>? KapatmaSunucular = null, List<GvIslem>? Islemler = null, DateTime? Yayin = null, int Yamali = 0);
+    List<string>? KapatmaSunucular = null, List<GvIslem>? Islemler = null, DateTime? Yayin = null, int Yamali = 0, int Waf = 0);
 record GvIslem(DateTime Tarih, string? Kim, string Islem, string? Tur, string? Not);
 record GvOlayOzet(string Durum, string? Neden, int Etkilenen, int Olasi, int Ioc, int Degil, int DisAcik, DateTime Tarih,
-    DateTime? AlarmIlk = null, bool Kapali = false, string? KapatmaTur = null, string? Kapatan = null, DateTime? KapatmaTarih = null, int Yamali = 0)
+    DateTime? AlarmIlk = null, bool Kapali = false, string? KapatmaTur = null, string? Kapatan = null, DateTime? KapatmaTarih = null, int Yamali = 0, int Waf = 0)
 {
     public bool AcikAlarm => Durum == "alarm" && !Kapali;
 }
@@ -131,10 +131,11 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
     public async Task<Func<string, GvOlayOzet?>> OzetAsync(CancellationToken ct)
     {
         var d = await OlaylarAsync(ct);
-        return a => { lock (_k) return d.TryGetValue(a, out var o) ? new GvOlayOzet(o.Durum, o.Neden, o.Etkilenen, o.Olasi, o.Ioc, o.Degil, o.DisAcik, o.Tarih, o.AlarmIlk, o.Kapali, o.KapatmaTur, o.Kapatan, o.KapatmaTarih, o.Yamali) : null; };
+        return a => { lock (_k) return d.TryGetValue(a, out var o) ? new GvOlayOzet(o.Durum, o.Neden, o.Etkilenen, o.Olasi, o.Ioc, o.Degil, o.DisAcik, o.Tarih, o.AlarmIlk, o.Kapali, o.KapatmaTur, o.Kapatan, o.KapatmaTarih, o.Yamali, o.Waf) : null; };
     }
     public async Task<GvOlay?> OlayAsync(string anahtar, CancellationToken ct) { var d = await OlaylarAsync(ct); lock (_k) return d.GetValueOrDefault(anahtar); }
 
+    double AlarmBantSaat => Math.Clamp(S.GetValue("AlarmBantSaat", 24.0), 1, 24 * 30);
     // ---------------- alarmlar ----------------
     public static readonly Dictionary<string, string> KapatmaTurleri = new()
     {
@@ -146,7 +147,7 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
     public async Task<List<GvAlarm>> AlarmlarAsync(int gun, CancellationToken ct)
     {
         var d = await OlaylarAsync(ct);
-        var bant = DateTime.Now.AddHours(-Math.Clamp(S.GetValue("AlarmBantSaat", 24.0), 1, 24 * 30));
+        var bant = DateTime.Now.AddHours(-AlarmBantSaat);
         var sinir = DateTime.Now.AddDays(-Math.Clamp(gun, 1, 3650));
         List<GvOlay> l;
         lock (_k) l = d.Values.Where(o => o.AlarmIlk != null).ToList();
@@ -160,9 +161,11 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
             DateTime ref0 = yayin ?? o.AlarmIlk!.Value;
             bool acik = o.Durum == "alarm" && !o.Kapali;
             if (!acik && ref0 < sinir) continue;
+            // açık ama ilan 24 saatten eski (eski taramadan kalan alarm) ya da alarmı yaşlanınca "etkilenen"e dönmüş olay: alarm değil, geçmişe de yazılmaz
+            if (!o.Kapali && ref0 < bant && (acik || o.Etkilenen + o.Ioc > 0)) continue;
             sonuc.Add(new GvAlarm(o.Anahtar, o.Baslik, o.Link, o.Seviye, o.Durum, o.Neden, o.AlarmIlk, o.Tarih, o.Ioc, o.Etkilenen, o.DisAcik, o.Kapali, o.Kapatan,
                 o.KapatmaTarih, o.KapatmaTur is { } t ? KapatmaTurleri.GetValueOrDefault(t, t) : null, o.KapatmaNot,
-                o.Kapali ? "kapali" : o.Durum != "alarm" ? "cozuldu" : ref0 >= bant ? "yeni" : "eski", yayin, bilinmiyor));
+                o.Kapali ? "kapali" : o.Durum != "alarm" ? "cozuldu" : "yeni", yayin, bilinmiyor));
         }
         return sonuc.OrderBy(a => a.Grup switch { "yeni" => 0, "eski" => 1, "cozuldu" => 2, _ => 3 }).ThenByDescending(a => a.Yayin ?? a.AlarmIlk).ToList();
     }
@@ -603,8 +606,16 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
                 : etk > 0 ? ("etkilenen", $"{etk} sunucuda etkilenen sürüm / açık")
                 : ola > 0 ? ("kontrol", $"{ola} sunucuda ürün var, sürüm aralığı doğrulanamadı{(agir ? " — istismar ağır, elle kontrol edin" : "")}")
                 : ("temiz", yam > 0 ? $"etkilenen {yam} sunucunun hepsi yamalı (KB kurulu, Nessus'ta açık yok)" : deg > 0 ? $"ürün {deg} sunucuda var ama sürümler etkilenmiyor" : "envanterde bulunamadı");
+            // ALARM YALNIZ YENİ İLANDA (kullanıcı: "10 Aralık'ta yayınlanmış alarm geçmişte 'açık' durmasın, doğru bir alarm değil"): ilan son Guvenlik:AlarmBantSaat (24) saatte
+            // yayınlanmadıysa olay alarm OLMAZ, "etkilenen" olur (bulgular aynen kalır, nedende yazar)
+            if (durum == "alarm" && h.Ilan.Yayin < DateTime.Now.AddHours(-AlarmBantSaat))
+            {
+                durum = "etkilenen";
+                neden = $"{neden} · alarm üretilmedi: ilan {h.Ilan.Yayin:dd.MM.yyyy HH:mm}'de yayınlandı ({AlarmBantSaat:0} saatten eski)";
+            }
             var olay = new GvOlay(h.Ilan.Anahtar, h.Ilan.Baslik, h.Seviye, h.Ilan.Link, DateTime.Now, durum, neden, etk, ola, ioc, deg, dis, liste,
-                [.. (notlar.GetValueOrDefault(h.Ilan.Anahtar) ?? []), .. uyari], h.Aramalar.Select(a => $"{a.Tur}: {a.Deger}{(a.Surum is { } s ? $" ({s})" : "")}").ToList()) { Yamali = yam };
+                [.. (notlar.GetValueOrDefault(h.Ilan.Anahtar) ?? []), .. uyari], h.Aramalar.Select(a => $"{a.Tur}: {a.Deger}{(a.Surum is { } s ? $" ({s})" : "")}").ToList())
+                { Yamali = yam, Waf = liste.Count(s => s.Durum is "ioc" or "etkilenen" or "olasi" && s.Waf != null) };
             if (etk + ola + ioc > 0 && g.AiAcik && S.GetValue("OlayAiYorum", true))
             {
                 await sem.WaitAsync(ct);
