@@ -37,6 +37,10 @@ builder.Services.AddHttpClient("nessus", c => c.Timeout = TimeSpan.FromMinutes(b
 builder.Services.AddHttpClient("ai", c => c.Timeout = TimeSpan.FromMinutes(builder.Configuration.GetValue("Ai:TimeoutMinutes", 3.0)))
     .ConfigurePrimaryHttpMessageHandler(() => CreateHandler(builder.Configuration.GetValue("Ai:IgnoreSslErrors", true)));
 
+// Güvenlik ilanları (Guvenlik.cs): dış RSS / duyuru kaynakları — isteğe bağlı vekil sunucu Guvenlik:Proxy
+builder.Services.AddHttpClient("guvenlik", c => c.Timeout = TimeSpan.FromMinutes(3))
+    .ConfigurePrimaryHttpMessageHandler(() => GuvenlikService.Handler(builder.Configuration));
+
 builder.Services.AddSingleton<EnvanterService>();
 builder.Services.AddSingleton<IslevService>();
 builder.Services.AddSingleton<EksikService>();
@@ -50,6 +54,8 @@ builder.Services.AddSingleton<KriptoService>();
 builder.Services.AddSingleton<WafService>();
 builder.Services.AddSingleton<UpdateService>();
 builder.Services.AddSingleton<SurumService>();
+builder.Services.AddSingleton<GuvenlikService>();
+builder.Services.AddHostedService<GuvenlikZamanlayici>();
 builder.Services.AddSingleton<DmzService>();
 builder.Services.AddHostedService<DisErisimRiskZamanlayici>();   // yeni gece taraması → AI risk taraması (DisErisim:RiskOtomatik)
 builder.Services.AddSingleton<FizikselService>();
@@ -1452,6 +1458,13 @@ app.MapGet("/api/surumkontrol/excel", (HttpContext ctx, IConfiguration cfg, Suru
     return s.SonRapor is { } r ? Results.File(SurumService.Excel(r), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"surum_kontrol_{DateTime.Now:yyyyMMdd_HHmm}.xlsx")
         : Results.BadRequest(new { error = "Önce sayfada Getir ile sonucu alın." });
 });
+// Güvenlik ilanları (Guvenlik.cs): RSS / duyuru toplama + AI ön eleme; yetki /api/guvenlik → Zafiyet (Yetki.SayfaYetkisi)
+app.MapGet("/api/guvenlik/durum", async (GuvenlikService g, CancellationToken ct) => Results.Ok(await g.DurumAsync(ct)));
+app.MapGet("/api/guvenlik/ilanlar", async (int? gun, string? seviye, string? kaynak, string? ara, int? max, GuvenlikService g, CancellationToken ct) =>
+    Results.Ok(await g.ListeAsync(gun, seviye, kaynak, ara, max ?? 1500, ct)));
+app.MapGet("/api/guvenlik/test", async (GuvenlikService g, CancellationToken ct) => Results.Ok(await g.TestAsync(ct)));
+app.MapPost("/api/guvenlik/topla", async (GvToplaIstek? ist, GuvenlikService g, CancellationToken ct) =>
+    Results.Ok(await g.BaslatAsync(ist ?? new GvToplaIstek(true, false, null), ct)));
 // DMZ sayfası (Dmz.cs): firewall zonuna göre tek DMZ tanımı + Nessus / ad kuralı karşılaştırması; yetki /api/dmz → Dmz
 app.MapGet("/api/dmz", async (DmzService d, CancellationToken ct) =>
 {

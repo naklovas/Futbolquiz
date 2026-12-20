@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeltaFlow · Güvenlik ilanları</title>
+<link rel="icon" href="deltaflow.svg">
+<!--
+  Güvenlik ilanları (Guvenlik.cs): RSS / duyuru kaynakları toplanır, AI ön eleme yapar (seviye, etkilenen ürün / sürüm, CVE, IOC, envanterde aranacaklar).
+  İlan metinleri dışarıdan gelir: sayfada her şey esc() ile yazılır, bağlantılar rel="noopener noreferrer".
+-->
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --text: #1d2330; --muted: #677084; --line: #dde1e8;
+    --in: #2f6fd6; --in-soft: #e5eefc; --ok: #2e8b57; --err: #c8353a; --warn: #b7791f; --pq: #6b3fa0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14171d; --panel: #1c2028; --text: #e4e7ec; --muted: #9098a8; --line: #2d333e;
+      --in: #6ea0f0; --in-soft: #1f2d45; --ok: #5cc28a; --err: #ef6b6f; --warn: #e0b050; --pq: #b48ce6;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14171d; --panel: #1c2028; --text: #e4e7ec; --muted: #9098a8; --line: #2d333e;
+    --in: #6ea0f0; --in-soft: #1f2d45; --ok: #5cc28a; --err: #ef6b6f; --warn: #e0b050; --pq: #b48ce6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { padding: 14px 20px; background: var(--panel); border-bottom: 1px solid var(--line); display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  header img { width: 30px; height: 30px; }
+  header h1 { margin: 0; font-size: 19px; }
+  header a { color: var(--muted); text-decoration: none; font-size: 13px; }
+  header a:hover { color: var(--in); }
+  header .sp { flex: 1; }
+  #me { font-size: 12.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; }
+  main { padding: 18px 20px 40px; max-width: 1900px; margin: 0 auto; display: grid; gap: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .sub { color: var(--muted); font-size: 12.5px; }
+  input, select, button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  button { cursor: pointer; } button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--in); border-color: var(--in); color: #fff; font-weight: 600; }
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; } .tools .sp { flex: 1; }
+  .run { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; background: var(--bg); display: grid; gap: 6px; font-size: 13px; }
+  .run.hata { border-color: var(--err); }
+  .err { color: var(--err); } .uyari { font-size: 12.5px; color: var(--warn); }
+  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--in); border-radius: 50%; animation: sp .8s linear infinite; vertical-align: -2px; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .stats { display: flex; gap: 8px; flex-wrap: wrap; }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; min-width: 130px; background: var(--bg); cursor: pointer; }
+  .stat b { display: block; font-size: 20px; } .stat span { font-size: 12px; color: var(--muted); }
+  .stat.on { border-color: var(--in); background: var(--in-soft); }
+  .stat.bos { opacity: .55; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .03em; position: sticky; top: 0; background: var(--panel); }
+  .mono { font-family: Consolas, ui-monospace, monospace; font-size: 12.5px; }
+  .r { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 6px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .r.ok { color: var(--ok); border-color: var(--ok); } .r.warn { color: var(--warn); border-color: var(--warn); } .r.err { color: var(--err); border-color: var(--err); } .r.pq { color: var(--pq); border-color: var(--pq); }
+  .scroll { overflow: auto; max-height: calc(100vh - 230px); }
+  a { color: var(--in); }
+  .dag { display: grid; gap: 3px; max-height: 260px; overflow: auto; }
+  .dag .s { display: grid; grid-template-columns: 170px 1fr 70px; gap: 8px; align-items: center; font-size: 12.5px; cursor: pointer; border-radius: 4px; padding: 1px 4px; }
+  .dag .s:hover { background: var(--bg); } .dag .s.on { background: var(--in-soft); }
+  .dag .bar { height: 10px; background: var(--in); border-radius: 3px; min-width: 2px; }
+  .sev { display: inline-block; font-size: 11.5px; font-weight: 700; border-radius: 4px; padding: 1px 7px; color: #fff; white-space: nowrap; }
+  .sev.kritik { background: var(--err); } .sev.yuksek { background: var(--warn); } .sev.izle { background: var(--in); } .sev.ilgisiz { background: var(--muted); }
+  .sev.bekliyor, .sev.hata { background: none; color: var(--muted); border: 1px solid var(--line); } .sev.hata { color: var(--err); border-color: var(--err); }
+  .stat.kritik b { color: var(--err); } .stat.yuksek b { color: var(--warn); } .stat.izle b { color: var(--in); }
+  .chip { display: inline-block; font-size: 11.5px; border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; margin: 1px 2px 1px 0; background: var(--bg); white-space: nowrap; }
+  .chip i { font-style: normal; color: var(--muted); margin-right: 4px; }
+  tr.ilan { cursor: pointer; } tr.ilan:hover td { background: var(--bg); }
+  tr.det td { background: var(--bg); font-size: 12.5px; }
+  .kod { color: var(--warn); font-size: 12px; }
+  pre { white-space: pre-wrap; word-break: break-word; margin: 6px 0 0; font: 12px/1.45 Consolas, ui-monospace, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .ok { color: var(--ok); }
+</style>
+</head>
+<body>
+<header>
+  <img src="deltaflow.svg" alt="">
+  <div><h1>Güvenlik ilanları</h1>
+    <div class="sub">RSS / resmi duyuru kaynakları (CISA, CISA KEV, USOM, The Hacker News, BleepingComputer, cvefeed.io…) → AI ön eleme: yalnız gerçekten kritik olanlar ve envanterde neyin aranacağı</div></div>
+  <span class="sp"></span>
+  <a href="surum.html" target="_blank" rel="noopener">Sürüm kontrol ↗</a>
+  <a href="zafiyet.html" target="_blank" rel="noopener">Açıklık taraması ↗</a>
+  <a href="./">← DeltaFlow</a>
+  <span id="me">…</span>
+</header>
+<main>
+  <section class="panel" style="display:grid;gap:10px">
+    <div class="tools">
+      <button class="primary" id="topla" title="Tüm açık kaynakları okur, yeni ilanları kaydeder, sonra AI'a sorar">Topla + AI ön eleme</button>
+      <button id="yalnizTopla" title="Kaynakları okur, AI'a sormaz">Yalnız topla</button>
+      <button id="yalnizAi" title="Kaynaklara gitmeden: AI'ın henüz bakmadığı ya da hata verdiği ilanlar">Bekleyenleri AI'a sor</button>
+      <button id="test" title="Her kaynağa bağlanmayı dener: HTTP durumu, boyut, kaç ilan çıktı">Bağlantı testi</button>
+      <span class="sp"></span>
+      <span class="sub" id="bilgi"></span>
+    </div>
+    <div id="run" class="run" hidden></div>
+    <div id="uyari"></div>
+    <details id="kaynakD"><summary class="sub">Kaynaklar</summary>
+      <div style="margin-top:8px" class="scroll"><table><thead><tr><th>Kaynak</th><th>Tür</th><th>Adres</th><th>Son okuma</th><th>Penceredeki / yeni</th><th>Durum</th></tr></thead><tbody id="kaynakT"></tbody></table></div>
+      <div class="sub" style="margin-top:10px">Kaynak eklemek / kapatmak için sunucudaki ayar dosyasına (appsettings) <b>Guvenlik:Kaynaklar</b> bölümü eklenir; aynı <b>Ad</b> varsayılanı değiştirir, <b>"Acik": false</b> kapatır.
+        Tür: <b>rss</b> (RSS / Atom), <b>json</b> (duyuru API'si; ilk liste okunur), <b>kev</b> (CISA KEV biçimi). İnternete vekil sunucuyla çıkılıyorsa <b>Guvenlik:Proxy</b>.</div>
+      <pre id="ornekAyar"></pre>
+    </details>
+  </section>
+  <section class="panel" style="display:grid;gap:10px">
+    <div class="stats" id="stats"></div>
+    <div class="tools">
+      <select id="gunF" title="Yayın tarihi"><option value="3">Son 3 gün</option><option value="7">Son 7 gün</option><option value="14" selected>Son 14 gün</option><option value="30">Son 30 gün</option><option value="90">Son 90 gün</option></select>
+      <select id="kaynakF"><option value="">Tüm kaynaklar</option></select>
+      <input id="q" placeholder="Ara: başlık, ürün, CVE…" style="min-width:260px">
+      <span class="sp"></span><span class="sub" id="say"></span>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th>Seviye</th><th>Tarih</th><th>Kaynak</th><th>İlan · AI değerlendirmesi</th><th>İstismar</th><th>Etkilenen ürün / sürüm</th><th>Envanterde aranacaklar</th><th></th></tr></thead>
+      <tbody id="tb"></tbody>
+    </table></div>
+    <div class="sub">Seviyeyi AI verir, kod denetler: "kritik" yalnız aktif istismar (KEV dahil), CVSS ≥ 9 ya da somut IOC varsa ve envanterde aranacak bir şey çıktıysa kalır; değilse bir alt seviyeye iner (satırda not).
+      İlan metinleri dışarıdan gelir; AI'a "veri" olarak verilir, içlerindeki talimatlar uygulanmaz. AI sorgu yazmaz, yalnız aranacak değeri (ürün, CVE, exe, hash, IP, alan adı) verir; biçime uymayan değer atılır.
+      Envanterde arama (Sürüm kontrol, Nessus, Carbon Black, UCMDB, SM, firewall) ve olay raporu bir sonraki adımdır.</div>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const tarih = d => d ? new Date(d).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) : "—";
+const SEV = { kritik: "Kritik", yuksek: "Yüksek", izle: "İzle", ilgisiz: "İlgisiz", bekliyor: "AI bekliyor", hata: "AI hatası" };
+const TUR = { urun: "ürün", cve: "CVE", exe: "exe", hash: "hash", ip: "IP", domain: "alan adı" };
+const PLAT = { windows: "Windows", linux: "Linux", ag_cihazi: "ağ cihazı", bulut: "bulut" };
+const IST = { aktif: ["aktif istismar", "err"], poc: ["PoC var", "warn"], yok: ["bilinen istismar yok", ""], bilinmiyor: ["bilinmiyor", ""] };
+const st = { sev: new Set(["kritik", "yuksek"]), veri: null, acik: new Set(), yetki: true };
+const seviyeOf = x => x.aiDurum === "tamam" && x.ai ? x.ai.seviye : x.aiDurum;
+let izle = null;
+
+async function durum() {
+  const r = await fetch("api/guvenlik/durum"); const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+  $("#bilgi").textContent = `${d.ilanSayisi} ilan · son ${d.gun} gün penceresi` + (d.sonToplama ? ` · son toplama ${tarih(d.sonToplama)}` : "") + (d.otomatikDakika > 0 ? ` · otomatik: ${d.otomatikDakika} dk'da bir` : "") + (d.proxy ? ` · vekil: ${d.proxy}` : "");
+  const u = [];
+  if (!d.aiAcik) u.push(`<div class="uyari">AI bağlantısı tanımlı değil (Ai:Url) — ilanlar toplanır ama ön eleme yapılmaz.</div>`);
+  if (d.tabloUyari) u.push(`<div class="uyari">${esc(d.tabloUyari)}</div>`);
+  $("#uyari").innerHTML = u.join("");
+  const hatali = d.kaynaklar.filter(k => k.acik && k.hata);
+  $("#kaynakT").innerHTML = d.kaynaklar.map(k => `<tr${k.acik ? "" : ' style="opacity:.5"'}><td><b>${esc(k.ad)}</b>${k.varsayilan ? "" : ' <span class="r">ayardan</span>'}</td><td>${esc(k.tur)}</td>
+    <td class="yol">${esc(k.url)}</td><td>${k.acik ? tarih(k.son) : "kapalı"}</td><td>${k.okunan ?? "—"} / ${k.yeni ?? "—"}</td>
+    <td>${k.hata ? `<span class="err">${esc(k.hata)}</span>` : k.son ? `<span class="ok">✓</span>${k.sure != null ? ` <span class="sub">${k.sure.toFixed(1)} sn</span>` : ""}` : ""}</td></tr>`).join("");
+  $("#kaynakD").querySelector("summary").innerHTML = `Kaynaklar (${d.kaynaklar.filter(k => k.acik).length} açık${hatali.length ? ` · <span class="err">${hatali.length} kaynak okunamadı</span>` : ""})`;
+  const ks = $("#kaynakF"), sec = ks.value;
+  ks.innerHTML = `<option value="">Tüm kaynaklar</option>` + d.kaynaklar.map(k => `<option${k.ad === sec ? " selected" : ""}>${esc(k.ad)}</option>`).join("");
+  const run = $("#run");
+  if (d.calisiyor) {
+    run.hidden = false; run.className = "run";
+    run.innerHTML = `<span><span class="spinner"></span> ${esc(d.asama || "çalışıyor")}${d.aiToplam ? ` · <progress max="${d.aiToplam}" value="${d.aiBiten}"></progress> ${d.aiBiten} / ${d.aiToplam}` : ""}</span>`;
+  } else if (d.hata) { run.hidden = false; run.className = "run hata"; run.innerHTML = `<span class="err">${esc(d.hata)}</span>`; }
+  else if (d.bitis && izle) { run.hidden = false; run.className = "run"; run.innerHTML = `<span class="ok">✓ Bitti · ${tarih(d.bitis)}</span>`; }
+  ["#topla", "#yalnizTopla", "#yalnizAi"].forEach(s => $(s).disabled = d.calisiyor || !st.yetki);
+  $("#yalnizAi").disabled ||= !d.aiAcik;
+  return d;
+}
+
+async function liste() {
+  const p = new URLSearchParams({ gun: $("#gunF").value, max: 3000 });
+  if ($("#kaynakF").value) p.set("kaynak", $("#kaynakF").value);
+  if ($("#q").value.trim()) p.set("ara", $("#q").value.trim());
+  const r = await fetch("api/guvenlik/ilanlar?" + p); const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+  st.veri = d; ciz();
+}
+
+function ciz() {
+  const d = st.veri; if (!d) return;
+  const say = d.seviyeler || {};
+  $("#stats").innerHTML = Object.keys(SEV).map(k => `<div class="stat ${k}${st.sev.has(k) ? " on" : ""}${say[k] ? "" : " bos"}" data-s="${k}"><b>${say[k] || 0}</b><span>${SEV[k]}</span></div>`).join("");
+  const l = d.ilanlar.filter(x => st.sev.size === 0 || st.sev.has(seviyeOf(x)));
+  $("#say").textContent = `${l.length} ilan gösteriliyor` + (st.sev.size ? ` (seçili seviyeler: ${[...st.sev].map(s => SEV[s]).join(", ")} — kartlara tıklayarak değiştirin)` : "");
+  $("#tb").innerHTML = l.length ? l.map(satir).join("") : `<tr><td colspan="8" class="sub">Bu süzgeçte ilan yok.${!d.toplam ? " Henüz ilan toplanmadı — Topla'ya basın (önce Bağlantı testi ile internete çıkılabildiğini görün)." : ""}</td></tr>`;
+}
+
+function satir(x) {
+  const s = seviyeOf(x), a = x.ai;
+  const ist = a ? IST[a.istismar] || ["", ""] : null;
+  const ur = a?.urunler?.length ? a.urunler.map(u => `<div><b>${esc([u.uretici, u.urun].filter(Boolean).join(" ").replace(/^(\S+) \1\b/, "$1"))}</b>${u.surum ? ` <span class="mono">${esc(u.surum)}</span>` : ""}${u.platform && u.platform !== "diger" ? ` <span class="sub">${esc(PLAT[u.platform] || u.platform)}</span>` : ""}</div>`).join("") : "";
+  const ar = a?.aramalar?.length ? a.aramalar.map(r => `<span class="chip" title="${esc(r.neden || "")}"><i>${esc(TUR[r.tur] || r.tur)}</i>${esc(r.deger)}${r.surum ? ` ${esc(r.surum)}` : ""}</span>`).join("") : "";
+  let h = `<tr class="ilan" data-a="${x.anahtar}"><td><span class="sev ${s}">${SEV[s] || s}</span>${x.kev ? ` <span class="r err" title="CISA Known Exploited Vulnerabilities">KEV</span>` : ""}</td>
+    <td style="white-space:nowrap">${tarih(x.yayin)}</td><td>${esc(x.kaynak)}</td>
+    <td><div>${x.link ? `<a href="${esc(x.link)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">${esc(x.baslik)}</a>` : esc(x.baslik)}</div>
+      ${a?.neden ? `<div class="sub">${esc(a.neden)}</div>` : ""}${a?.kodNotu ? `<div class="kod">⚖ ${esc(a.kodNotu)}</div>` : ""}${x.aiHata ? `<div class="err" style="font-size:12px">${esc(x.aiHata)}</div>` : ""}</td>
+    <td>${ist ? `<span class="r ${ist[1]}">${ist[0]}</span>` : ""}${a?.cvss != null ? `<div class="sub">CVSS ${a.cvss}</div>` : ""}</td>
+    <td>${ur}</td><td>${ar}</td>
+    <td><button class="tekrar" style="white-space:nowrap" data-a="${x.anahtar}" title="Bu ilanı AI'a yeniden sor"${st.yetki ? "" : " disabled"}>↻ AI</button></td></tr>`;
+  if (st.acik.has(x.anahtar)) {
+    const io = a?.ioc, ioc = io && (io.ip.length + io.domain.length + io.hash.length) ? `<div><b>IOC</b> · IP: ${esc(io.ip.join(", ") || "—")} · alan adı: ${esc(io.domain.join(", ") || "—")} · hash: ${esc(io.hash.join(", ") || "—")}</div>` : "";
+    h += `<tr class="det"><td colspan="8"><div><b>Kaynak metni</b> <span class="sub">(dışarıdan geldiği gibi, HTML'i ayıklanmış)</span></div><pre>${esc(x.ozet || "—")}</pre>
+      ${(a?.cve?.length || x.cve.length) ? `<div style="margin-top:6px"><b>CVE</b> · ${esc((a?.cve?.length ? a.cve : x.cve).join(", "))}</div>` : ""}${ioc}
+      <div class="sub" style="margin-top:6px">Toplanma ${tarih(x.toplanma)}${x.aiTarih ? ` · AI ${tarih(x.aiTarih)}` : ""}${x.model ? ` · model ${esc(x.model)}` : ""}</div></td></tr>`;
+  }
+  return h;
+}
+
+function izleBaslat() {
+  izle ??= setInterval(async () => {
+    const d = await durum().catch(() => null);
+    await liste().catch(() => {});
+    if (d && !d.calisiyor) { clearInterval(izle); izle = null; }
+  }, 2500);
+}
+
+async function baslat(govde, onayMetni) {
+  if (onayMetni && !confirm(onayMetni)) return;
+  try {
+    const r = await fetch("api/guvenlik/topla", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(govde) });
+    const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+    izleBaslat();
+    await durum();
+  } catch (e) { $("#run").hidden = false; $("#run").className = "run hata"; $("#run").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+
+async function test() {
+  const run = $("#run"); run.hidden = false; run.className = "run"; run.innerHTML = `<span><span class="spinner"></span> Kaynaklara bağlanılıyor…</span>`;
+  $("#test").disabled = true;
+  try {
+    const r = await fetch("api/guvenlik/test"); const l = await r.json().catch(() => ({})); if (!r.ok) throw new Error(l.error || `HTTP ${r.status}`);
+    run.innerHTML = `<b>Bağlantı testi</b> <span class="sub">(kaydetmez)</span><table><thead><tr><th>Kaynak</th><th>Sonuç</th><th>HTTP</th><th>Boyut</th><th>İlan (pencerede)</th><th>Süre</th><th>Örnek / hata</th></tr></thead><tbody>` +
+      l.map(t => `<tr><td><b>${esc(t.ad)}</b><div class="yol">${esc(t.url)}</div></td><td>${t.ok ? '<span class="ok">✓ ulaşıldı</span>' : '<span class="err">✗</span>'}</td><td>${t.http ?? "—"}</td>
+        <td>${t.bayt != null ? (t.bayt / 1024).toFixed(0) + " KB" : "—"}</td><td>${t.kayit ?? "—"}${t.pencerede != null ? ` (${t.pencerede})` : ""}</td><td>${t.sure.toFixed(1)} sn</td>
+        <td>${t.hata ? `<span class="err">${esc(t.hata)}</span>` : esc(t.ornek || "")}</td></tr>`).join("") + `</tbody></table>`;
+  } catch (e) { run.className = "run hata"; run.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  finally { $("#test").disabled = false; }
+}
+
+$("#ornekAyar").textContent = JSON.stringify({ Guvenlik: {
+  Proxy: "", Gun: 14, OtomatikDakika: 0,
+  Kaynaklar: [
+    { Ad: "Örnek RSS kaynağı", Url: "https://ornek.example/feed.xml", Tur: "rss" },
+    { Ad: "Örnek duyuru API'si", Url: "https://ornek.example/api/duyurular", Tur: "json", LinkSablonu: "https://ornek.example/duyuru/{id}" },
+    { Ad: "BleepingComputer", Acik: false }
+  ] } }, null, 2);
+$("#stats").addEventListener("click", e => {
+  const s = e.target.closest(".stat"); if (!s) return;
+  const k = s.dataset.s; if (st.sev.has(k)) st.sev.delete(k); else st.sev.add(k); ciz();
+});
+$("#tb").addEventListener("click", e => {
+  const b = e.target.closest(".tekrar");
+  if (b) { e.stopPropagation(); baslat({ anahtarlar: [b.dataset.a] }); return; }
+  const tr = e.target.closest("tr.ilan"); if (!tr) return;
+  const a = tr.dataset.a; if (st.acik.has(a)) st.acik.delete(a); else st.acik.add(a); ciz();
+});
+let qT; $("#q").addEventListener("input", () => { clearTimeout(qT); qT = setTimeout(() => liste().catch(() => {}), 300); });
+["#gunF", "#kaynakF"].forEach(s => $(s).addEventListener("change", () => liste().catch(() => {})));
+$("#topla").addEventListener("click", () => baslat({ ai: true }));
+$("#yalnizTopla").addEventListener("click", () => baslat({ ai: false }));
+$("#yalnizAi").addEventListener("click", () => baslat({ yalnizAi: true }));
+$("#test").addEventListener("click", test);
+(async () => {
+  const me = await fetch("api/me").then(r => r.ok ? r.json() : null).catch(() => null);
+  $("#me").textContent = me?.name || "—";
+  if (me?.yetki && !me.yetki.zafiyet) {
+    st.yetki = false; $("#run").hidden = false; $("#run").className = "run hata";
+    $("#run").innerHTML = `<span class="err">🔒 Bu sayfa için açıklık taraması yetkisi gerekir (Yetki:Zafiyet, DokuPanel).</span>`;
+    ["#topla", "#yalnizTopla", "#yalnizAi", "#test"].forEach(s => $(s).disabled = true); return;
+  }
+  try {
+    const d = await durum(); await liste();
+    if (d.calisiyor) izleBaslat();
+  } catch (e) { $("#run").hidden = false; $("#run").className = "run hata"; $("#run").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+})();
+</script>
+</body>
+</html>
