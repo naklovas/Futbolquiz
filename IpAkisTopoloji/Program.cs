@@ -69,7 +69,22 @@ bool authEnabled = builder.Configuration.GetValue("Auth:Enabled", true);
 if (authEnabled)
     builder.Services.AddAuthentication(NegotiateDefaults.AuthenticationScheme).AddNegotiate();
 
+// CEVAP SIKIŞTIRMA (kullanıcı: "dış erişim çok yavaş, gün geçtikçe yavaşlıyor"): /api/diserisim 20 bin servisle ~18 MB JSON (tekrar eden alan adları, günlük seriler) — gzip / brotli
+// ile ~10 kat küçülür. İç ağ uygulaması; HTTPS'te de açık (Compression:Kapali=true ile kapatılır). IIS'in kendi dinamik sıkıştırması açıksa çift sıkıştırma olmaz (zaten sıkışmış yanıtı geçer).
+if (!builder.Configuration.GetValue("Compression:Kapali", false))
+{
+    builder.Services.AddResponseCompression(o =>
+    {
+        o.EnableForHttps = true;
+        o.Providers.Add<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProvider>();
+        o.Providers.Add<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProvider>();
+        o.MimeTypes = Microsoft.AspNetCore.ResponseCompression.ResponseCompressionDefaults.MimeTypes.Concat(["application/json", "text/csv"]);
+    });
+    builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProviderOptions>(o => o.Level = System.IO.Compression.CompressionLevel.Fastest);
+    builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProviderOptions>(o => o.Level = System.IO.Compression.CompressionLevel.Fastest);
+}
 var app = builder.Build();
+if (!app.Configuration.GetValue("Compression:Kapali", false)) app.UseResponseCompression();
 if (authEnabled && Yetki.Tanimsiz(app.Configuration) is { Count: > 0 } tanimsiz)
     app.Logger.LogWarning("DokuPanel yetkisi TANIMSIZ (Yetki:<Ad> boş → bu yetki kimsede yok): {Yetkiler}", string.Join(", ", tanimsiz));
 

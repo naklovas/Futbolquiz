@@ -2216,3 +2216,8 @@ Yukarıdaki TREND MICRO IPS İMZASI ve AI "İMZA YOK" DEMESİN bölümleri tarih
 KAYNAK HATASI ÖNCEKİ SONUCU SİLMESİN (kullanıcı: "Linux kernel bir ara 5 sunucu bulmuştu, şimdi yine gitmiş"): `Izle` hata verince `_hatalar`a yazar (IsAsync başında temizlenir); her olayın
 notlarına "KAYNAK HATASI — <adım>: <mesaj>"; yeni sonuç öncekinden AZ sunucu buluyorsa önceki olay korunur, başına "… taraması eksik kaldı (N kaynak hata verdi, M sunucu buldu); önceki tarama
 sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 sunucu korundu). Kod gerilemesi YOK: çekirdek yolu sahte veriyle hâlâ 2 Linux sunucu buluyor.
+- **Dış erişim yavaşlığı + yanıt sıkıştırma** (kullanıcı: "dış erişim çok yavaş, gün geçtikçe yavaşlıyor"): 20 bin servisli sahte veriyle sunucu hesabı ~1 sn,
+  ama `/api/diserisim` JSON'u 18 MB (seri, engelSeri, erisimNot, alan adları) → asıl süre aktarım. Program.cs'te ResponseCompression (Brotli + Gzip, Fastest,
+  HTTPS'te de; application/json, text/csv ekli; `Compression:Kapali`=true ile kapanır) → 18 MB → ~414 KB, sayfa tablosu ~1,8 sn. `DisErisimService.ListeAsync`
+  aşama süreleri `DeListe.Sureler` (servis tablosu, günlük seri, engellenenler, envanter, zenginleştirme, MSY/ÇSY, dışlamalar, Nessus DMZ); toplam > 3 sn ise log.
+  Dış IP listesi açılışta gelmez: servise tıklanınca `/api/diserisim/servis` ile (liste yalnız sayıları taşır).

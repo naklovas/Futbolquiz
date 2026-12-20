@@ -68,7 +68,11 @@ record DeGun(DateTime Tarih, string Ip, int Port, long Izin, int IzinDisIp, long
 }
 record DeKaynak(string Ip, int Port, string DisIp, DateTime? Ilk, DateTime? Son, long Toplam, int Gun, DateTime? SonTarih) { public string? Zon { get; set; } }
 record DeDetay(DateTime Tarih, string DisIp, string Kaynak, long Oturum, DateTime? Ilk, DateTime? Son) { public string? Zon { get; set; } }
-record DeListe(DateTime? SonGun, DateTime? IlkGun, List<DateTime> Gunler, int YeniGun, string? EnvHata, string? DmzBilgi, string? DmzHata, List<DeCalisma> Calismalar, List<DeServis> Servisler, List<DeGun> Engel, string? VmHata = null);
+record DeListe(DateTime? SonGun, DateTime? IlkGun, List<DateTime> Gunler, int YeniGun, string? EnvHata, string? DmzBilgi, string? DmzHata, List<DeCalisma> Calismalar, List<DeServis> Servisler, List<DeGun> Engel, string? VmHata = null)
+{
+    // adım süreleri (ms) — yavaşlık tanısı (kullanıcı: "dış erişim çok yavaş, gün geçtikçe yavaşlıyor")
+    public List<string>? Sureler { get; init; }
+}
 record DeCalisma(int Id, DateTime Baslangic, DateTime? Bitis, DateTime AralikBas, DateTime AralikBit, string Durum, int? Servis, int? Yeni, int? Detay, int? Kesik,
     string? Mesaj, string? Makine);
 
@@ -182,6 +186,9 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
     // Özet + servis listesi (envanterle zenginleştirilmiş) + son seriGun günün günlük sayıları
     public async Task<DeListe> ListeAsync(int seriGun, CancellationToken ct)
     {
+        var sw = System.Diagnostics.Stopwatch.StartNew(); long onceki = 0;
+        var sureler = new List<string>();
+        void Sure(string ad) { long t = sw.ElapsedMilliseconds; sureler.Add($"{ad} {t - onceki} ms"); onceki = t; }
         var calismalar = await CalismalarAsync(30, ct);
         var servis = await OkuAsync($"""
             SELECT IP, PORT, ILK_GORULME, SON_GORULME, FW_ILK, FW_SON, CB_ILK, CB_SON, TOPLAM_OTURUM, GUN_SAYISI, SON_OTURUM, SON_DIS_IP, SON_ENGEL, SON_ENGEL_DIS_IP,
@@ -205,6 +212,7 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
             foreach (var x in servis) if (fw.TryGetValue((x.Ip, x.Port), out var f)) x.FwCihaz = f;
         }
         catch (SqlException ex) when (ex.Number == 207) { }
+        Sure($"servis tablosu ({servis.Count:N0} satır)");
         foreach (var x in servis) ErisimHesapla(x);
         var sonGun = calismalar.Where(c => c.Durum == "tamam").Select(c => (DateTime?)c.AralikBas).Max();
         var ilkGun = await OkuAsync($"SELECT MIN(ARALIK_BAS) FROM {TCalisma} WHERE DURUM = 'tamam'", r => Dt(r, 0), ct);
@@ -223,14 +231,17 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
                 s.Izin[i] += iz; s.Engel[i] += en;
             }
         }
+        Sure($"günlük seri ({seri.Count:N0} servis × {gunler.Count} gün)");
         // yalnız engellenen (son günde izinli erişimi olmayan, engellenen denemesi olan) servisler
         List<DeGun> engel = sonGun == null ? [] : await OkuAsync($"""
             SELECT TOP (@n) TARIH, IP, PORT, IZIN_OTURUM, IZIN_DIS_IP, ENGEL_OTURUM, ENGEL_DIS_IP, FW, CB, ILK, SON FROM {TGun}
             WHERE TARIH = @t AND IZIN_OTURUM = 0 AND ENGEL_OTURUM > 0 ORDER BY ENGEL_OTURUM DESC
             """, Gun, ct, ("@t", sonGun.Value.Date), ("@n", D.GetValue("RaporMaxEngel", 2000)));
+        Sure($"engellenenler ({engel.Count:N0})");
         EnvanterSnapshot? env = null;
         string? envHata = null;
         try { env = await envanter.GetAsync(false, ct); } catch (Exception ex) when (ex is not OperationCanceledException) { envHata = ex.Message; }
+        Sure("envanter");
         foreach (var x in servis)
         {
             if (env != null) Zengin(env, x.Ip, x.Port, a => x.Uygulama = a, s => x.ErtSunucu = s, (sg2, k, v) => { x.Segment = sg2; x.Kurum = k; x.Vlan = v; },
@@ -244,6 +255,7 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
             if (env != null) Zengin(env, x.Ip, x.Port, a => x.Uygulama = a, s => x.ErtSunucu = s, (sg2, k, _) => { x.Segment = sg2; x.Kurum = k; }, (v, _, _, _) => x.Vip = v, _ => { });
             (x.DomainSinif, x.DmzKaynak) = Sinifla(x.Ip, env?.FindSegment(x.Ip)?.EpgName, x.Kurum);
         }
+        Sure("envanter zenginleştirme");
         // MSY / ÇSY: UpdateService DisErisimService'e bağımlı (internete açıklık), bu yüzden kurucuya değil çağrı anında alınır
         string? vmHata = null;
         try
@@ -254,9 +266,11 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
             foreach (var x in engel) (x.VmKaynak, x.VmAd, x.VmOs, x.VmGuc, x.VmVip) = VmBul(vm, x.Ip, null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { vmHata = ex.Message; log.LogWarning(ex, "Dış erişim: MSY / ÇSY okunamadı"); }
+        Sure("MSY / ÇSY");
         var disl = await DislamalarSessizAsync(ct);
         foreach (var x in servis) x.Dislama = DislamaNedeni(disl, x.Ip, x.Segment);
         foreach (var x in engel) x.Dislama = DislamaNedeni(disl, x.Ip, x.Segment);
+        Sure("dışlamalar");
         var (dmzA, dmzHata) = await DmzAsync(ct);
         if (dmzA != null)
         {
@@ -272,9 +286,11 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
             foreach (var x in engel) x.Dmz = Ic(x.Ip);
         }
         string? dmzBilgi = dmzA == null ? null : $"{dmzA.Asset.Ad} · {dmzA.Araliklar.Count:N0} aralık";
+        Sure("Nessus DMZ");
         int yeniGun = D.GetValue("YeniGun", 7);
+        if (sw.ElapsedMilliseconds > 3000) log.LogInformation("Dış erişim listesi {T} ms: {S}", sw.ElapsedMilliseconds, string.Join(" · ", sureler));
         return new DeListe(sonGun, ilkGun.FirstOrDefault(), gunler, yeniGun, envHata, dmzBilgi, dmzHata, calismalar,
-            servis.OrderByDescending(x => x.Son).ThenByDescending(x => x.SonOturum).ToList(), engel, vmHata);
+            servis.OrderByDescending(x => x.Son).ThenByDescending(x => x.SonOturum).ToList(), engel, vmHata) { Sureler = sureler };
     }
 
     // Kullanıcı: "risk değerlendirmesi domain bazlı olmalı: host / acc geçen domainler DMZ'dir (Nessus başka repolarda takip ediliyor olabilir);
