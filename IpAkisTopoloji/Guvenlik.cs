@@ -362,11 +362,11 @@ sealed class GuvenlikService(IConfiguration cfg, IHttpClientFactory factory, Isl
         }
         var satir = hepsi.Select(x => { var e = Eslesen(x); return new GvSatir(x, Seviye(x, e), e, olay?.Invoke(x.Anahtar)); }).ToList();
         var say = satir.GroupBy(x => x.Seviye).ToDictionary(g => g.Key, g => g.Count());
-        int alarm = satir.Count(x => x.Olay?.Durum == "alarm");
+        int alarm = satir.Count(x => x.Olay?.AcikAlarm == true);
         if (alarm > 0) say["alarm"] = alarm;
         var sv = (seviye ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var l = satir.Where(x => sv.Count == 0 || sv.Contains(x.Seviye) || sv.Contains("alarm") && x.Olay?.Durum == "alarm")
-            .OrderBy(x => x.Olay?.Durum == "alarm" ? -1 : Array.IndexOf(SeviyeSira, x.Seviye) is var i and >= 0 ? i : 9).ThenByDescending(x => x.Ilan.Yayin).ToList();
+        var l = satir.Where(x => sv.Count == 0 || sv.Contains(x.Seviye) || sv.Contains("alarm") && x.Olay?.AcikAlarm == true)
+            .OrderBy(x => x.Olay?.AcikAlarm == true ? -1 : Array.IndexOf(SeviyeSira, x.Seviye) is var i and >= 0 ? i : 9).ThenByDescending(x => x.Ilan.Yayin).ToList();
         return new GvListe(l.Take(Math.Clamp(max, 1, 5000)).ToList(), say, l.Count, Math.Min(l.Count, max), alarm);
     }
 

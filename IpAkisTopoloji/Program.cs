@@ -1470,6 +1470,13 @@ app.MapPost("/api/guvenlik/tara", (GvTaraIstek? ist, HttpContext ctx, GuvenlikTa
 app.MapGet("/api/guvenlik/tara/durum", async (GuvenlikTaramaService t, CancellationToken ct) => Results.Ok(await t.DurumAsync(ct)));
 app.MapGet("/api/guvenlik/olay/{anahtar}", async (string anahtar, GuvenlikTaramaService t, CancellationToken ct) =>
     await t.OlayAsync(anahtar, ct) is { } o ? Results.Ok(o) : Results.NotFound(new { error = "Bu ilan henüz envanterde taranmadı." }));
+// alarmlar: bant (son Guvenlik:AlarmBantSaat=24 saat, açık) + geçmiş (eski açık / kapatılan / çözülen); kapatma ve yeniden açma kim / ne zaman / neden ile kaydedilir
+app.MapGet("/api/guvenlik/alarmlar", async (int? gun, GuvenlikTaramaService t, CancellationToken ct) =>
+    Results.Ok(new { alarmlar = await t.AlarmlarAsync(gun ?? 90, ct), turler = GuvenlikTaramaService.KapatmaTurleri }));
+app.MapPost("/api/guvenlik/olay/{anahtar}/kapat", async (string anahtar, GvKapatIstek? ist, HttpContext ctx, GuvenlikTaramaService t, CancellationToken ct) =>
+    await t.KapatAsync(anahtar, true, ist?.Tur, ist?.Not, ctx.User.Identity?.Name, ct) is var (o, h) && o != null ? Results.Ok(o) : Results.BadRequest(new { error = h }));
+app.MapPost("/api/guvenlik/olay/{anahtar}/ac", async (string anahtar, GvKapatIstek? ist, HttpContext ctx, GuvenlikTaramaService t, CancellationToken ct) =>
+    await t.KapatAsync(anahtar, false, null, ist?.Not, ctx.User.Identity?.Name, ct) is var (o, h) && o != null ? Results.Ok(o) : Results.BadRequest(new { error = h }));
 app.MapGet("/api/guvenlik/olay/{anahtar}/excel", async (string anahtar, HttpContext ctx, IConfiguration cfg, GuvenlikTaramaService t, CancellationToken ct) =>
 {
     if (!Yetki.Var(cfg, ctx, Yetki.Disari)) return Yetki.Red(ctx, "Dışa aktarma");

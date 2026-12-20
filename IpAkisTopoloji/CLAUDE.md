@@ -2143,3 +2143,14 @@ REDIS (kullanıcı: "Redis'i de dahil et"): Sürüm kontrol ürünü oldu (`Suru
 Commander / Module / Stack hariç), Nessus "Redis (Server) Detection / Version / sürümlü açık" plugin'leri, Linux paketi redis / redis6 / redis7 / redis-server (UCMDB), Carbon Black
 redis-server.exe / memurai.exe (yoldan sürüm: redis-x64-3.0.504 → 3.0.504; C:\redis… / Program Files\Redis standart klasör, gömülü sayılmaz). Güvenlik taramasında Redis ilanı
 Sürüm kontrol raporundan aranır (`SrmEsleme`); izlenen ürün kelimeleri Redis | Memurai | redis-server. surum.html başlığında Redis.
+ALARM KAPATMA + 24 SAAT (kullanıcı: "alarmları kapatma olmalı, aksiyon aldığımız şeyler var; alarmlarda son 24 saati görelim, eskileri başka yerde göster"):
+`GvOlay` ek alanları (SONUC JSON'unda, SQL değişikliği yok): AlarmIlk (alarma ilk düştüğü an; taramalar arasında alarm sürdükçe korunur), Kapali, Kapatan, KapatmaTarih,
+KapatmaTur, KapatmaNot, KapatmaSunucular (kapatıldığı anki IOC / etkilenen sunucular), Islemler [GvIslem tarih, kim, işlem, tür, not]. Kapatma nedenleri
+(`KapatmaTurleri`): yama, onlem (geçici önlem), inceleme (IOC incelendi olay yok), etkisiz, yanlis, risk, diger — yanlis / risk / diger'de açıklama zorunlu.
+Yeniden taramada kapatma taşınır; kapatıldıktan sonra YENİ sunucuda IOC / etkilenen sürüm çıkarsa kendiliğinden yeniden açılır (AlarmIlk = şimdi, işlem "kendiliğinden yeniden açıldı").
+`GvOlayOzet.AcikAlarm` = alarm ve kapalı değil → ilan listesinde "Açık alarm" kartı / süzgeci / sayısı yalnız açıklar. GET `/api/guvenlik/alarmlar?gun=90` → GvAlarm (Grup: yeni = açık ve
+AlarmIlk son `Guvenlik:AlarmBantSaat`=24 saat | eski = açık daha eski | kapali | cozuldu = son taramada artık alarm değil) + nedenler; POST `/api/guvenlik/olay/{a}/kapat {tur, not}`,
+`/ac {not}` (kim = oturum kullanıcısı; sayfa yetkisi Zafiyet). Sayfa: üst bant YALNIZ "yeni" (✔ Kapat), "Alarm geçmişi" paneli (eski açık / kapatılan / çözülen süzgeci, gün seçici,
+kapatma nedeni + kim + tarih + not, Kapat / Yeniden aç, ilana git), kapatma penceresi (`<dialog>`), olay raporunda durum + kapat / yeniden aç + işlem geçmişi, Envanter kolonunda
+"alarm · kapatıldı". Test: nedensiz / notsuz risk reddedildi, kapatma yeniden taramada korundu, KapatmaSunucular'dan çıkarılan sunucu bulununca yeniden açıldı, 2 gün önceki
+alarm geçmişe düştü, Playwright'la kapatma penceresi.

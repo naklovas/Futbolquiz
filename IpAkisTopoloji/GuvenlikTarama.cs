@@ -20,8 +20,21 @@ record GvBulgu(string Tur, string Deger, string Kaynak, string? Ad, string? Suru
 record GvSunucu(string Host, List<string> Ipler, string? Os, string? Segment, string? Domain, List<string> Uygulamalar, string? Muhafiz, string? Sahip,
     string? DisAcik, bool? Dmz, string Durum, List<GvBulgu> Bulgular);
 record GvOlay(string Anahtar, string Baslik, string Seviye, string? Link, DateTime Tarih, string Durum, string? Neden, int Etkilenen, int Olasi, int Ioc, int Degil,
-    int DisAcik, List<GvSunucu> Sunucular, List<string> Notlar, List<string> Aramalar, string? AiYorum = null, DateTime? AiTarih = null, string? AiHata = null);
-record GvOlayOzet(string Durum, string? Neden, int Etkilenen, int Olasi, int Ioc, int Degil, int DisAcik, DateTime Tarih);
+    int DisAcik, List<GvSunucu> Sunucular, List<string> Notlar, List<string> Aramalar, string? AiYorum = null, DateTime? AiTarih = null, string? AiHata = null,
+    // ALARM KAPATMA (kullanıcı: "alarmları kapatma olmalı, aksiyon aldığımız şeyler var"): AlarmIlk = olayın alarma ilk düştüğü an (bant son 24 saati gösterir);
+    // kapatılınca o an IOC / etkilenen sunucular (KapatmaSunucular) saklanır — sonraki taramada YENİ bir sunucu çıkarsa alarm kendiliğinden yeniden açılır
+    DateTime? AlarmIlk = null, bool Kapali = false, string? Kapatan = null, DateTime? KapatmaTarih = null, string? KapatmaTur = null, string? KapatmaNot = null,
+    List<string>? KapatmaSunucular = null, List<GvIslem>? Islemler = null);
+record GvIslem(DateTime Tarih, string? Kim, string Islem, string? Tur, string? Not);
+record GvOlayOzet(string Durum, string? Neden, int Etkilenen, int Olasi, int Ioc, int Degil, int DisAcik, DateTime Tarih,
+    DateTime? AlarmIlk = null, bool Kapali = false, string? KapatmaTur = null, string? Kapatan = null, DateTime? KapatmaTarih = null)
+{
+    public bool AcikAlarm => Durum == "alarm" && !Kapali;
+}
+// Alarm listesi (bant + geçmiş): Grup yeni (açık, son AlarmBantSaat) | eski (açık, daha eski) | kapali | cozuldu (son taramada artık alarm değil)
+record GvAlarm(string Anahtar, string Baslik, string? Link, string Seviye, string Durum, string? Neden, DateTime? AlarmIlk, DateTime Tarih, int Ioc, int Etkilenen,
+    int DisAcik, bool Kapali, string? Kapatan, DateTime? KapatmaTarih, string? KapatmaTur, string? KapatmaNot, string Grup);
+record GvKapatIstek(string? Tur, string? Not);
 record GvTaramaDurum(bool Calisiyor, string? Asama, List<string> Adimlar, DateTime? Baslangic, DateTime? Bitis, string? Hata, int Olay, string? Baslatan,
     string? TabloUyari, int AlarmSayisi);
 record GvTaraIstek(List<string>? Anahtarlar, bool? Yeniden);
@@ -106,14 +119,63 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
     public async Task<Func<string, GvOlayOzet?>> OzetAsync(CancellationToken ct)
     {
         var d = await OlaylarAsync(ct);
-        return a => { lock (_k) return d.TryGetValue(a, out var o) ? new GvOlayOzet(o.Durum, o.Neden, o.Etkilenen, o.Olasi, o.Ioc, o.Degil, o.DisAcik, o.Tarih) : null; };
+        return a => { lock (_k) return d.TryGetValue(a, out var o) ? new GvOlayOzet(o.Durum, o.Neden, o.Etkilenen, o.Olasi, o.Ioc, o.Degil, o.DisAcik, o.Tarih, o.AlarmIlk, o.Kapali, o.KapatmaTur, o.Kapatan, o.KapatmaTarih) : null; };
     }
     public async Task<GvOlay?> OlayAsync(string anahtar, CancellationToken ct) { var d = await OlaylarAsync(ct); lock (_k) return d.GetValueOrDefault(anahtar); }
+
+    // ---------------- alarmlar ----------------
+    public static readonly Dictionary<string, string> KapatmaTurleri = new()
+    {
+        ["yama"] = "Yama / sürüm yükseltme uygulandı", ["onlem"] = "Geçici önlem alındı (erişim kısıtlandı, servis kapatıldı…)",
+        ["inceleme"] = "IOC incelendi, olay yok", ["etkisiz"] = "Etkilenmediği doğrulandı", ["yanlis"] = "Yanlış alarm", ["risk"] = "Risk kabul edildi", ["diger"] = "Diğer",
+    };
+    static List<string> AlarmSunuculari(GvOlay o) => o.Sunucular.Where(s => s.Durum is "ioc" or "etkilenen").Select(s => s.Host.ToLowerInvariant()).Distinct().ToList();
+
+    public async Task<List<GvAlarm>> AlarmlarAsync(int gun, CancellationToken ct)
+    {
+        var d = await OlaylarAsync(ct);
+        var bant = DateTime.Now.AddHours(-Math.Clamp(S.GetValue("AlarmBantSaat", 24.0), 1, 24 * 30));
+        var sinir = DateTime.Now.AddDays(-Math.Clamp(gun, 1, 3650));
+        List<GvOlay> l;
+        lock (_k) l = d.Values.Where(o => o.AlarmIlk != null && (o.AlarmIlk >= sinir || o.Durum == "alarm" && !o.Kapali)).ToList();
+        return l.Select(o => new GvAlarm(o.Anahtar, o.Baslik, o.Link, o.Seviye, o.Durum, o.Neden, o.AlarmIlk, o.Tarih, o.Ioc, o.Etkilenen, o.DisAcik, o.Kapali, o.Kapatan,
+                o.KapatmaTarih, o.KapatmaTur is { } t ? KapatmaTurleri.GetValueOrDefault(t, t) : null, o.KapatmaNot,
+                o.Kapali ? "kapali" : o.Durum != "alarm" ? "cozuldu" : o.AlarmIlk >= bant ? "yeni" : "eski"))
+            .OrderBy(a => a.Grup switch { "yeni" => 0, "eski" => 1, "cozuldu" => 2, _ => 3 }).ThenByDescending(a => a.KapatmaTarih ?? a.AlarmIlk).ToList();
+    }
+
+    // kapat=true: tür (KapatmaTurleri) zorunlu, "risk" / "yanlis" / "diger"de not zorunlu; kapat=false: yeniden aç
+    public async Task<(GvOlay? O, string? Hata)> KapatAsync(string anahtar, bool kapat, string? tur, string? not, string? kim, CancellationToken ct)
+    {
+        var d = await OlaylarAsync(ct);
+        GvOlay? o;
+        lock (_k) o = d.GetValueOrDefault(anahtar);
+        if (o == null) return (null, "Olay bulunamadı.");
+        not = string.IsNullOrWhiteSpace(not) ? null : not.Trim()[..Math.Min(not.Trim().Length, 2000)];
+        var isl = new List<GvIslem>(o.Islemler ?? []);
+        if (kapat)
+        {
+            if (o.AlarmIlk == null && o.Durum != "alarm") return (null, "Bu olay alarm değil.");
+            if (tur == null || !KapatmaTurleri.ContainsKey(tur)) return (null, "Kapatma nedeni seçin.");
+            if (tur is "risk" or "yanlis" or "diger" && not == null) return (null, "Bu kapatma nedeni için açıklama yazın.");
+            isl.Add(new GvIslem(DateTime.Now, kim, "kapatıldı", tur, not));
+            o = o with { Kapali = true, Kapatan = kim, KapatmaTarih = DateTime.Now, KapatmaTur = tur, KapatmaNot = not, KapatmaSunucular = AlarmSunuculari(o), Islemler = isl };
+        }
+        else
+        {
+            if (!o.Kapali) return (null, "Olay zaten açık.");
+            isl.Add(new GvIslem(DateTime.Now, kim, "yeniden açıldı", null, not));
+            o = o with { Kapali = false, Kapatan = null, KapatmaTarih = null, KapatmaTur = null, KapatmaNot = null, KapatmaSunucular = null, Islemler = isl };
+        }
+        log.LogInformation("Güvenlik alarmı {A}: {I} ({K}, {T})", anahtar, kapat ? "kapatıldı" : "yeniden açıldı", kim, tur);
+        await KaydetAsync(o, ct);
+        return (o, null);
+    }
 
     public async Task<GvTaramaDurum> DurumAsync(CancellationToken ct)
     {
         var d = await OlaylarAsync(ct);
-        lock (_k) return new GvTaramaDurum(_calisiyor, _asama, [.. _adimlar], _bas, _bit, _hata, _olaySay, _baslatan, _tabloUyari, d.Values.Count(o => o.Durum == "alarm"));
+        lock (_k) return new GvTaramaDurum(_calisiyor, _asama, [.. _adimlar], _bas, _bit, _hata, _olaySay, _baslatan, _tabloUyari, d.Values.Count(o => o.Durum == "alarm" && !o.Kapali));
     }
 
     // ---------------- iş ----------------
@@ -364,6 +426,28 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
                 try { olay = olay with { AiYorum = await YorumAsync(h.Ilan, olay, ct), AiTarih = DateTime.Now }; }
                 catch (Exception ex) when (ex is not OperationCanceledException) { olay = olay with { AiHata = "AI yorumu alınamadı: " + ex.Message }; }
                 finally { sem.Release(); }
+            }
+            // alarm geçmişi ve kapatma önceki taramadan taşınır
+            GvOlay? eski;
+            lock (_k) eski = olaylar.GetValueOrDefault(h.Ilan.Anahtar);
+            olay = olay with
+            {
+                AlarmIlk = durum == "alarm" ? (eski is { Durum: "alarm", AlarmIlk: { } ilk } ? ilk : DateTime.Now) : eski?.AlarmIlk,
+                Islemler = eski?.Islemler,
+            };
+            if (eski is { Kapali: true })
+            {
+                var yeniSunucu = AlarmSunuculari(olay).Except(eski.KapatmaSunucular ?? []).ToList();
+                if (durum == "alarm" && yeniSunucu.Count > 0)
+                    olay = olay with
+                    {
+                        AlarmIlk = DateTime.Now,
+                        Islemler = [.. eski.Islemler ?? [], new GvIslem(DateTime.Now, "tarama", "kendiliğinden yeniden açıldı", null,
+                            "kapatıldıktan sonra yeni sunucu bulundu: " + string.Join(", ", yeniSunucu.Take(10)))]
+                    };
+                else
+                    olay = olay with { Kapali = true, Kapatan = eski.Kapatan, KapatmaTarih = eski.KapatmaTarih, KapatmaTur = eski.KapatmaTur, KapatmaNot = eski.KapatmaNot,
+                        KapatmaSunucular = eski.KapatmaSunucular };
             }
             await KaydetAsync(olay, ct);
         }));
