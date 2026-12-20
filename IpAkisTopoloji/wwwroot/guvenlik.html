@@ -169,7 +169,7 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const tarih = d => d ? new Date(d).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) : "—";
-const SEV = { alarm: "Açık alarm", kritik: "Kritik", yuksek: "Yüksek", izle: "İzle", ilgisiz: "İlgisiz", izlenmiyor: "İzlenmeyen ürün", bekliyor: "AI bekliyor", hata: "AI hatası" };
+const SEV = { alarm: "Alarm · son 24 saat", eskiAlarm: "Açık alarm · eski", kritik: "Kritik", yuksek: "Yüksek", izle: "İzle", ilgisiz: "İlgisiz", izlenmiyor: "İzlenmeyen ürün", bekliyor: "AI bekliyor", hata: "AI hatası" };
 const TUR = { urun: "ürün", cve: "CVE", exe: "exe", hash: "hash", ip: "IP", domain: "alan adı" };
 const PLAT = { windows: "Windows", linux: "Linux", ag_cihazi: "ağ cihazı", bulut: "bulut" };
 const IST = { aktif: ["aktif istismar", "err"], poc: ["PoC var", "warn"], yok: ["bilinen istismar yok", ""], bilinmiyor: ["bilinmiyor", ""] };
@@ -230,7 +230,7 @@ async function liste() {
   st.veri = d; ciz();
 }
 
-const gorunur = x => st.sev.size === 0 || st.sev.has(x.seviye) || st.sev.has("alarm") && x.olay?.acikAlarm;
+const gorunur = x => st.sev.size === 0 || st.sev.has(x.seviye) || st.sev.has("alarm") && x.yeniAlarm;
 // SIRALAMA (kullanıcı: "yayın tarihine ya da diğer şeylere göre sıralama yapamıyoruz"): başlığa tıkla → azalan, tekrar → artan, üçüncü → varsayılan sıra
 // (sunucunun sırası: açık alarm, seviye, yayın tarihi yeniden eskiye). Tarayıcıda yapılır, yeniden sorgu yok. Seçim localStorage'da.
 const SV_SIRA = ["kritik", "yuksek", "izle", "ilgisiz", "izlenmiyor", "bekliyor", "hata"];
@@ -239,14 +239,14 @@ const OD_SIRA = { alarm: 4, etkilenen: 3, kontrol: 2, temiz: 1 };
 const GR_SIRA = { yeni: 4, eski: 3, cozuldu: 2, kapali: 1 };
 const zaman = d => d ? new Date(d).getTime() : 0;
 const ILAN_K = {
-  seviye: x => (x.olay?.acikAlarm ? 100 : 0) + (SV_SIRA.length - SV_SIRA.indexOf(x.seviye)),
+  seviye: x => (x.yeniAlarm ? 100 : x.eskiAlarm ? 50 : 0) + (SV_SIRA.length - SV_SIRA.indexOf(x.seviye)),
   yayin: x => zaman(x.ilan.yayin),
   kaynak: x => x.ilan.kaynak.toLocaleLowerCase("tr"),
   baslik: x => x.ilan.baslik.toLocaleLowerCase("tr"),
   istismar: x => (IST_SIRA[x.ilan.ai?.istismar] ?? -1) * 100 + (x.ilan.ai?.cvss ?? 0),
   urun: x => (x.ilan.ai?.urunler?.[0] ? `${x.ilan.ai.urunler[0].uretici || ""} ${x.ilan.ai.urunler[0].urun}` : "").trim().toLocaleLowerCase("tr"),
   arama: x => x.ilan.ai?.aramalar?.length ?? 0,
-  envanter: x => x.olay ? (x.olay.acikAlarm ? 5 : OD_SIRA[x.olay.durum] ?? 0) * 10000 + x.olay.ioc * 100 + x.olay.etkilenen : -1,
+  envanter: x => x.olay ? (x.yeniAlarm ? 6 : x.eskiAlarm ? 5 : OD_SIRA[x.olay.durum] ?? 0) * 10000 + x.olay.ioc * 100 + x.olay.etkilenen : -1,
 };
 const GECMIS_K = {
   durum: a => GR_SIRA[a.grup] ?? 0, baslik: a => a.baslik.toLocaleLowerCase("tr"), yayin: a => zaman(a.yayin), tespit: a => zaman(a.alarmIlk),
@@ -336,7 +336,7 @@ async function yenidenAc(a) {
 function olayHucre(x) {
   const o = x.olay;
   if (o) {
-    const [t, c] = o.durum === "alarm" && o.kapali ? ["alarm · kapatıldı", "ok"] : OD[o.durum] || [o.durum, ""];
+    const [t, c] = o.durum === "alarm" && o.kapali ? ["alarm · kapatıldı", "ok"] : x.eskiAlarm ? ["alarm · eski (geçmişte)", "warn"] : OD[o.durum] || [o.durum, ""];
     return `<span class="r ${c}" title="${o.kapali ? esc(`${o.kapatmaTur ? st.turler[o.kapatmaTur] || o.kapatmaTur : ""} · ${o.kapatan || ""} · ${tarih(o.kapatmaTarih)}`) : ""}">${t}</span><div class="sub" style="font-size:11.5px">${[o.ioc && `IOC ${o.ioc}`, o.etkilenen && `etkilenen ${o.etkilenen}`, o.olasi && `doğrulanamadı ${o.olasi}`, o.degil && `etkilenmeyen ${o.degil}`].filter(Boolean).join(" · ") || "sunucu yok"}${o.disAcik ? ` · <span class="err">${o.disAcik} dışa açık</span>` : ""}</div>`;
   }
   return x.seviye === "kritik" || x.seviye === "yuksek" ? `<span class="sub">taranmadı</span>` : "";
@@ -348,7 +348,7 @@ function satir(x) {
   const ur = a?.urunler?.length ? a.urunler.map(u => `<div><b>${esc([u.uretici, u.urun].filter(Boolean).join(" ").replace(/^(\S+) \1\b/, "$1"))}</b>${u.surum ? ` <span class="mono">${esc(u.surum)}</span>` : ""}${u.platform && u.platform !== "diger" ? ` <span class="sub">${esc(PLAT[u.platform] || u.platform)}</span>` : ""}</div>`).join("") : "";
   const ar = a?.aramalar?.length ? a.aramalar.map(r => `<span class="chip" title="${esc(r.neden || "")}"><i>${esc(TUR[r.tur] || r.tur)}</i>${esc(r.deger)}${r.surum ? ` ${esc(r.surum)}` : ""}</span>`).join("") : "";
   const taranir = (s === "kritik" || s === "yuksek") && a?.aramalar?.length;
-  let h = `<tr class="ilan${x.olay?.acikAlarm ? " alarmS" : ""}" data-a="${i.anahtar}"><td><span class="sev ${s}">${SEV[s] || s}</span>${i.kev ? ` <span class="r err" title="CISA Known Exploited Vulnerabilities">KEV</span>` : ""}</td>
+  let h = `<tr class="ilan${x.yeniAlarm ? " alarmS" : ""}" data-a="${i.anahtar}"><td><span class="sev ${s}">${SEV[s] || s}</span>${i.kev ? ` <span class="r err" title="CISA Known Exploited Vulnerabilities">KEV</span>` : ""}</td>
     <td style="white-space:nowrap">${i.yayinBilinmiyor ? `<span class="sub" title="Kaynak yayın tarihi vermedi; gösterilen toplama anı">${tarih(i.yayin)}<br>yayın tarihi yok</span>` : tarih(i.yayin)}</td><td>${esc(i.kaynak)}</td>
     <td><div>${i.link ? `<a href="${esc(i.link)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">${esc(i.baslik)}</a>` : esc(i.baslik)}</div>
       ${a?.neden ? `<div class="sub">${esc(a.neden)}</div>` : ""}${a?.kodNotu ? `<div class="kod">⚖ ${esc(a.kodNotu)}</div>` : ""}${i.aiHata ? `<div class="err" style="font-size:12px">${esc(i.aiHata)}</div>` : ""}
@@ -464,7 +464,9 @@ $("#ornekUrun").textContent = JSON.stringify({ Guvenlik: { UrunFiltresi: true, U
   { Ad: "SAP", Acik: false } ] } }, null, 2);
 $("#stats").addEventListener("click", e => {
   const s = e.target.closest(".stat"); if (!s) return;
-  const k = s.dataset.s; if (st.sev.has(k)) st.sev.delete(k); else st.sev.add(k); ciz();
+  const k = s.dataset.s;
+  if (k === "eskiAlarm") { $("#gecmisD").open = true; $("#gecmisF").value = "eski"; gecmisCiz(); $("#gecmis").scrollIntoView({ behavior: "smooth" }); return; }
+  if (st.sev.has(k)) st.sev.delete(k); else st.sev.add(k); ciz();
 });
 document.addEventListener("click", e => {
   const k = e.target.closest("button.kapat"); if (k) { e.stopPropagation(); e.preventDefault(); kapatAc(k.dataset.a); return; }

@@ -2163,3 +2163,7 @@ SIRALAMA (kullanıcı: "yayın tarihine ya da diğer şeylere göre sıralama ya
 1. tık azalan ▼, 2. artan ▲, 3. varsayılan (sunucu sırası: açık alarm, seviye, yayın). Anahtarlar: seviye (açık alarm önce), yayın, kaynak, başlık, istismar (aktif > PoC > bilinmiyor > yok,
 sonra CVSS), ürün, aranacak sayısı, envanter (açık alarm > alarm > etkilenen > kontrol > temiz, sonra IOC / etkilenen sayısı); geçmişte durum, ilan, yayın, tespit, bulgu, kapatma tarihi.
 Tarayıcıda (yeniden sorgu yok), eşitlikte önceki sıra korunur; seçim localStorage df.gvSira / df.gvGecmisSira.
+ESKİ AÇIK ALARM (kullanıcı: "alarmlarda yayın tarihi 10 gün geçmiş bir alarm var hâlâ"): bant zaten yayına göreydi ama ilan listesindeki "Açık alarm" kartı / süzgeci / kırmızı
+satır işareti tüm açık alarmları sayıyordu. Artık `GvSatir.YeniAlarm` (açık + yayın son AlarmBantSaat) / `EskiAlarm` (açık + daha eski): "Alarm · son 24 saat" kartı ve süzgeci yalnız
+yeniler, "Açık alarm · eski" kartı (seviyeler["eskiAlarm"]) tıklanınca Alarm geçmişini "eski" süzgeciyle açar; Envanter kolonunda eski açık alarm turuncu "alarm · eski (geçmişte)";
+ilan seviyesi (Kritik) kartından yine listelenir. Sıralamada yeni > eski > diğer.

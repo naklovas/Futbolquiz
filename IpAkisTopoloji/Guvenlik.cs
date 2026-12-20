@@ -37,7 +37,9 @@ record GvDurum(bool Calisiyor, string? Asama, DateTime? Baslangic, DateTime? Bit
 record GvToplaIstek(bool? Ai, bool? Yeniden, List<string>? Anahtarlar, bool? YalnizAi = null);
 record GvTest(string Ad, string Url, string Tur, bool Ok, int? Http, long? Bayt, int? Kayit, int? Pencerede, double Sure, string? Hata, string? Ornek);
 // Satır: ilan + hesaplanan seviye (izlenen ürün süzgeci dahil) + eşleşen izlenen ürünler + envanter taraması özeti (GuvenlikTarama.cs)
-record GvSatir(GvIlan Ilan, string Seviye, List<string> Izlenen, GvOlayOzet? Olay);
+// YeniAlarm = açık alarm VE ilan son Guvenlik:AlarmBantSaat (24) saatte yayınlanmış — "Alarm" kartı / süzgeci / kırmızı işaret yalnız bunlar (bantla aynı kural);
+// daha önce yayınlanmış açık alarmlar "eski açık alarm" sayılır, Alarm geçmişi panelinde durur (kullanıcı: "yayın tarihi 10 gün geçmiş bir alarm var hâlâ")
+record GvSatir(GvIlan Ilan, string Seviye, List<string> Izlenen, GvOlayOzet? Olay, bool YeniAlarm = false, bool EskiAlarm = false);
 record GvListe(List<GvSatir> Ilanlar, Dictionary<string, int> Seviyeler, int Toplam, int Gosterilen, int AlarmSayisi);
 // İzlenen ürün (kullanıcı: "çok sayıda ürün geliyor, bugüne kadar konuştuklarımız için ürün filtreleme; settings'te de olsun"; "Check Point de ekleyelim")
 record GvIzlenen(string Ad, string Grup, string[] Kelimeler, bool Acik = true, bool Varsayilan = false);
@@ -365,13 +367,20 @@ sealed class GuvenlikService(IConfiguration cfg, IHttpClientFactory factory, Isl
                 || (x.Ai?.Urunler.Any(u => $"{u.Uretici} {u.Urun}".Contains(terim, StringComparison.OrdinalIgnoreCase)) ?? false)
                 || (x.Ai?.Aramalar.Any(a => a.Deger.Contains(terim, StringComparison.OrdinalIgnoreCase)) ?? false)).ToList();
         }
-        var satir = hepsi.Select(x => { var e = Eslesen(x); return new GvSatir(x, Seviye(x, e), e, olay?.Invoke(x.Anahtar)); }).ToList();
+        var bant = DateTime.Now.AddHours(-Math.Clamp(S.GetValue("AlarmBantSaat", 24.0), 1, 24 * 30));
+        var satir = hepsi.Select(x =>
+        {
+            var e = Eslesen(x); var o = olay?.Invoke(x.Anahtar);
+            bool acik = o?.AcikAlarm == true;
+            return new GvSatir(x, Seviye(x, e), e, o, acik && x.Yayin >= bant, acik && x.Yayin < bant);
+        }).ToList();
         var say = satir.GroupBy(x => x.Seviye).ToDictionary(g => g.Key, g => g.Count());
-        int alarm = satir.Count(x => x.Olay?.AcikAlarm == true);
+        int alarm = satir.Count(x => x.YeniAlarm);
         if (alarm > 0) say["alarm"] = alarm;
+        if (satir.Count(x => x.EskiAlarm) is > 0 and var eskiA) say["eskiAlarm"] = eskiA;
         var sv = (seviye ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var l = satir.Where(x => sv.Count == 0 || sv.Contains(x.Seviye) || sv.Contains("alarm") && x.Olay?.AcikAlarm == true)
-            .OrderBy(x => x.Olay?.AcikAlarm == true ? -1 : Array.IndexOf(SeviyeSira, x.Seviye) is var i and >= 0 ? i : 9).ThenByDescending(x => x.Ilan.Yayin).ToList();
+        var l = satir.Where(x => sv.Count == 0 || sv.Contains(x.Seviye) || sv.Contains("alarm") && x.YeniAlarm)
+            .OrderBy(x => x.YeniAlarm ? -1 : Array.IndexOf(SeviyeSira, x.Seviye) is var i and >= 0 ? i : 9).ThenByDescending(x => x.Ilan.Yayin).ToList();
         return new GvListe(l.Take(Math.Clamp(max, 1, 5000)).ToList(), say, l.Count, Math.Min(l.Count, max), alarm);
     }
 
