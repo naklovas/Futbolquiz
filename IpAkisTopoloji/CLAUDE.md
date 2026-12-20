@@ -2170,3 +2170,12 @@ ilan seviyesi (Kritik) kartından yine listelenir. Sıralamada yeni > eski > di�
 VARSAYILAN SIRA (kullanıcı: "en yakın tarihte çıkmış en kritikten itibaren, en eski yayınlanmıştan en az kritiğe doğru"): `/api/guvenlik/ilanlar` önce yayın GÜNÜ (yeniden eskiye),
 aynı günde kritiklik (yeni açık alarm > eski açık alarm > kritik > yüksek > izle > ilgisiz > izlenmeyen > AI bekliyor / hata), sonra KEV, CVSS, yayın saati. Sayfada başlıkla sıralama
 seçilmemişse bu sıra; sayım satırında hangi sıranın kullanıldığı yazar (localStorage df.gvSira'da eski seçim varsa o geçerli — başlığa tıklayarak varsayılana dönülür).
+WAF + YAMA DURUMU OLAYDA (kullanıcı: "sunucu WAF arkasında mı, zafiyet yamanmış mı — hepsini tek yerde"; Trend Micro imzası da istendi → LOG BİÇİMİ SORULDU, yapılmadı):
+`GuvenlikTaramaService` artık `WafService`'e bağlı. Tarama sonunda (Guvenlik:WafKontrol=true) `WafService.RaporAsync` → WAF listesindeki VIP'lerin havuz üyesi IP'ler → `GvSunucu.Waf`
+("WAF VIP ip:port · kip · vs"); (Guvenlik:YamaKontrol=true) ilanların CVE'leri (`YamaMaxCve`=40) tek seferde `UpdateService.RaporAsync` → sunucu (kısa ad / IP) × CVE `GvYama`:
+yamali (KB kurulu, Nessus açık değil) | eksik | nessus-acik (KB görüldü ama son kimlikli Nessus'ta açık) | katalog-yok (KB ↔ CVE tablosunda yok, Microsoft dışı) | bilinmiyor (sunucu
+Update raporunda yok). Etkilenen sunucuda ilanın tüm CVE'leri yamalıysa ve sürüm aralığı bulgusu yoksa durum "yamali" (alarma sayılmaz; `GvOlay.Yamali`, özet / sayılar / neden).
+Alarm nedeninde "N tanesi WAF arkasında", "N sunucu yamalı". AI yorumuna WAF / yama bilgisi (WAF yamanın yerini tutmaz kuralı). Sayfada sunucu tablosunda "Dışa açıklık · WAF" ve
+"Yama" kolonları; Excel'de WAF ve YAMA DURUMU. Test DB'de (wafs + CVE-KKB + DF_UPDATE_*): zbweb31 WAF VIP 10.1.5.10:443 engelliyor; CVE-2026-145705 KB var Nessus açık, 142748 yamalı.
+TREND MICRO (bekliyor): kullanıcının ekibi "Splunk loglarında Trend Micro imza bilgisi var" dedi — index / sourcetype / olay biçimi (kural atandı mı, tetiklendi mi, CVE alanı) bilinmiyor;
+keşif SPL'leri kullanıcıya verildi. Biçim gelince sunucu × CVE "Trend imzası var / yok" kolonu eklenecek; sonra servis.

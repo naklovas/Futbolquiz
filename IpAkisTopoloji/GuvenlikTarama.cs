@@ -17,17 +17,21 @@ using System.Text.RegularExpressions;
 // YALNIZ OKUR: Splunk / Nessus / UCMDB'ye sorgu; DeltaFlow sunuculara bağlanmaz, hiçbir şeyi değiştirmez.
 // ---------------------------------------------------------------------------
 record GvBulgu(string Tur, string Deger, string Kaynak, string? Ad, string? Surum, string? Ayrinti, bool? Etkilenir, DateTime? Son);
+// Waf: sunucu WAF listesindeki bir VIP'in havuz üyesi ("WAF VIP ip:port · engelliyor"), değilse null; Yama: ilanın CVE'leri için Zafiyet vs Güncelleme sonucu
+// (kullanıcı: "sunucu WAF arkasında mı, zafiyet yamanmış mı — hepsini tek yerde")
 record GvSunucu(string Host, List<string> Ipler, string? Os, string? Segment, string? Domain, List<string> Uygulamalar, string? Muhafiz, string? Sahip,
-    string? DisAcik, bool? Dmz, string Durum, List<GvBulgu> Bulgular);
+    string? DisAcik, bool? Dmz, string Durum, List<GvBulgu> Bulgular, string? Waf = null, List<GvYama>? Yama = null);
+// Durum: yamali (KB kurulu ve Nessus'ta açık değil) | eksik (KB kurulu değil) | nessus-acik (KB görülse de son kimlikli Nessus taramasında açık) | katalog-yok (KB ↔ CVE tablosunda yok: Microsoft dışı)
+record GvYama(string Cve, string Durum, List<string> Kb, string? Not);
 record GvOlay(string Anahtar, string Baslik, string Seviye, string? Link, DateTime Tarih, string Durum, string? Neden, int Etkilenen, int Olasi, int Ioc, int Degil,
     int DisAcik, List<GvSunucu> Sunucular, List<string> Notlar, List<string> Aramalar, string? AiYorum = null, DateTime? AiTarih = null, string? AiHata = null,
     // ALARM KAPATMA (kullanıcı: "alarmları kapatma olmalı, aksiyon aldığımız şeyler var"): AlarmIlk = olayın alarma ilk düştüğü an (bant son 24 saati gösterir);
     // kapatılınca o an IOC / etkilenen sunucular (KapatmaSunucular) saklanır — sonraki taramada YENİ bir sunucu çıkarsa alarm kendiliğinden yeniden açılır
     DateTime? AlarmIlk = null, bool Kapali = false, string? Kapatan = null, DateTime? KapatmaTarih = null, string? KapatmaTur = null, string? KapatmaNot = null,
-    List<string>? KapatmaSunucular = null, List<GvIslem>? Islemler = null, DateTime? Yayin = null);
+    List<string>? KapatmaSunucular = null, List<GvIslem>? Islemler = null, DateTime? Yayin = null, int Yamali = 0);
 record GvIslem(DateTime Tarih, string? Kim, string Islem, string? Tur, string? Not);
 record GvOlayOzet(string Durum, string? Neden, int Etkilenen, int Olasi, int Ioc, int Degil, int DisAcik, DateTime Tarih,
-    DateTime? AlarmIlk = null, bool Kapali = false, string? KapatmaTur = null, string? Kapatan = null, DateTime? KapatmaTarih = null)
+    DateTime? AlarmIlk = null, bool Kapali = false, string? KapatmaTur = null, string? Kapatan = null, DateTime? KapatmaTarih = null, int Yamali = 0)
 {
     public bool AcikAlarm => Durum == "alarm" && !Kapali;
 }
@@ -41,7 +45,7 @@ record GvTaramaDurum(bool Calisiyor, string? Asama, List<string> Adimlar, DateTi
 record GvTaraIstek(List<string>? Anahtarlar, bool? Yeniden);
 
 sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factory, GuvenlikService g, SurumService surum, NessusService nessus, UcmdbService ucmdb,
-    UpdateService update, DisErisimService disErisim, IslevService islev, ILogger<GuvenlikTaramaService> log)
+    UpdateService update, DisErisimService disErisim, IslevService islev, WafService waf, ILogger<GuvenlikTaramaService> log)
 {
     IConfigurationSection S => cfg.GetSection("Guvenlik");
     string Tablo => S["OlayTablosu"] is { Length: > 0 } t ? t : "dbo.DF_GUVENLIK_OLAY";
@@ -120,7 +124,7 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
     public async Task<Func<string, GvOlayOzet?>> OzetAsync(CancellationToken ct)
     {
         var d = await OlaylarAsync(ct);
-        return a => { lock (_k) return d.TryGetValue(a, out var o) ? new GvOlayOzet(o.Durum, o.Neden, o.Etkilenen, o.Olasi, o.Ioc, o.Degil, o.DisAcik, o.Tarih, o.AlarmIlk, o.Kapali, o.KapatmaTur, o.Kapatan, o.KapatmaTarih) : null; };
+        return a => { lock (_k) return d.TryGetValue(a, out var o) ? new GvOlayOzet(o.Durum, o.Neden, o.Etkilenen, o.Olasi, o.Ioc, o.Degil, o.DisAcik, o.Tarih, o.AlarmIlk, o.Kapali, o.KapatmaTur, o.Kapatan, o.KapatmaTarih, o.Yamali) : null; };
     }
     public async Task<GvOlay?> OlayAsync(string anahtar, CancellationToken ct) { var d = await OlaylarAsync(ct); lock (_k) return d.GetValueOrDefault(anahtar); }
 
@@ -386,6 +390,44 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
         catch (Exception ex) when (ex is not OperationCanceledException) { uyari.Add("Sunucu bilgisi (ERT / MSY / ÇSY) okunamadı, yalnız bulunan ad / IP yazıldı: " + ex.Message); }
         Func<string, bool>? dmz = null;
         try { var (f, _) = await disErisim.DmzIcerirAsync(ct); dmz = f; } catch (Exception ex) when (ex is not OperationCanceledException) { uyari.Add("Nessus DMZ okunamadı: " + ex.Message); }
+        // WAF: WAF listesindeki VIP'lerin havuz üyeleri (Waf.cs raporu); IP → "WAF VIP ip:port · kip"
+        var wafIp = new Dictionary<string, string>();
+        if (S.GetValue("WafKontrol", true))
+            await Izle("WAF (VIP havuz üyeleri)", async () =>
+            {
+                var r = await waf.RaporAsync(ct);
+                foreach (var v in r.Vipler)
+                    foreach (var u in v.Uyeler)
+                        wafIp.TryAdd(u.Ip, $"WAF VIP {v.Ip}{(v.Port is { Length: > 0 } p ? ":" + p : "")}{(v.Kip is { Length: > 0 } k ? " · " + k : "")}{(v.Vs is { Length: > 0 } vs ? " · " + vs : "")}");
+                foreach (var u in r.Uyarilar.Take(3)) uyari.Add("WAF: " + u);
+            });
+        // YAMA: ilanların CVE'leri için Zafiyet vs Güncelleme (KB ↔ CVE tablosu + Windows Update logu + UCMDB + Nessus) — yalnız katalogdaki (Microsoft) CVE'ler
+        var tumCve = hedefler.SelectMany(h => h.Aramalar.Where(a => a.Tur == "cve").Select(a => a.Deger.ToUpperInvariant())).Distinct().Take(S.GetValue("YamaMaxCve", 40)).ToList();
+        UpdRapor? yama = null;
+        if (tumCve.Count > 0 && S.GetValue("YamaKontrol", true))
+            await Izle("Yama durumu (Zafiyet vs Güncelleme)", async () => { yama = await update.RaporAsync(tumCve, null, false, ct); });
+        var yamaKey = new Dictionary<string, UpdSunucu>();
+        if (yama != null)
+            foreach (var u in yama.Sunucular)
+            {
+                yamaKey.TryAdd(UpdateService.KisaAd(u.Host), u);
+                foreach (var ip in u.Ipler) yamaKey.TryAdd(ip, u);
+            }
+        var katalogCve = yama?.Ozet.Where(o => o.Kblar.Count > 0).Select(o => o.Cve).ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
+        List<GvYama>? YamaOf(string key, List<string> ipler, List<string> cveler)
+        {
+            if (yama == null || cveler.Count == 0) return null;
+            var u = yamaKey.GetValueOrDefault(key) ?? ipler.Select(ip => yamaKey.GetValueOrDefault(ip)).FirstOrDefault(x => x != null);
+            return cveler.Select(c =>
+            {
+                if (!katalogCve.Contains(c)) return new GvYama(c, "katalog-yok", [], "KB ↔ CVE tablosunda yok (Microsoft dışı ürün olabilir) — yama ürünün kendi sürümüyle doğrulanır");
+                var d = u?.Cveler.FirstOrDefault(x => x.Cve.Equals(c, StringComparison.OrdinalIgnoreCase));
+                if (d == null) return new GvYama(c, "bilinmiyor", [], u == null ? "sunucu Zafiyet vs Güncelleme raporunda yok (Windows Update logu / UCMDB kaydı yok)" : null);
+                if (d.Yamali && d.Nessus == "açık") return new GvYama(c, "nessus-acik", d.KuruluKb, "KB görüldü ama son kimlikli Nessus taramasında açık hâlâ var" + (d.NessusTarama is { } nt ? $" ({nt:dd.MM.yyyy})" : ""));
+                return d.Yamali ? new GvYama(c, "yamali", d.KuruluKb, d.Kaynak is { } k ? $"kaynak: {k}{(d.Tarih is { } t ? $", {t:dd.MM.yyyy}" : "")}" : null)
+                    : new GvYama(c, "eksik", [], d.Nessus == "açık" ? "Nessus'ta da açık" : null);
+            }).ToList();
+        }
         var ipAd = new Dictionary<string, string>();
         if (o != null) foreach (var (ad, ipl) in o.AdIp) foreach (var ip in ipl) ipAd.TryAdd(ip, ad);
         var haric = update.HaricAd;
@@ -419,19 +461,33 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
                     Birlesik(apps.Select(a => a.VarlikMuhafizi)), Birlesik(apps.Select(a => a.UygulamaVarlikSahibi)),
                     ipler.Select(ip => o.Dis.GetValueOrDefault(ip)).FirstOrDefault(x => x != null), dmz == null ? null : ipler.Any(dmz), SunucuDurum(b), b));
             }
-            string[] sira = ["ioc", "etkilenen", "olasi", "degil"];
+            // WAF + yama: etkilenen sunucuda ilanın TÜM katalog CVE'leri yamalıysa (ve IOC yoksa) durum "yamali" — alarma sayılmaz
+            var ilanCve = h.Aramalar.Where(a => a.Tur == "cve").Select(a => a.Deger.ToUpperInvariant()).Distinct().ToList();
+            for (int k = 0; k < liste.Count; k++)
+            {
+                var sv = liste[k];
+                var ym = YamaOf(UpdateService.KisaAd(sv.Host), sv.Ipler, ilanCve);
+                string? w = sv.Ipler.Select(ip => wafIp.GetValueOrDefault(ip)).FirstOrDefault(x => x != null);
+                string durum0 = sv.Durum;
+                if (durum0 == "etkilenen" && ym is { Count: > 0 } && ym.All(y => y.Durum == "yamali")
+                    && sv.Bulgular.All(b => b.Tur == "cve" || b.Etkilenir != true)) durum0 = "yamali";
+                liste[k] = sv with { Waf = w, Yama = ym, Durum = durum0 };
+            }
+            string[] sira = ["ioc", "etkilenen", "olasi", "yamali", "degil"];
             liste = [.. liste.OrderBy(s => Array.IndexOf(sira, s.Durum)).ThenBy(s => s.DisAcik == null ? 1 : 0).ThenBy(s => s.Dmz == true ? 0 : 1).ThenBy(s => s.Host, StringComparer.OrdinalIgnoreCase)];
             var ai = h.Ilan.Ai!;
-            int etk = liste.Count(s => s.Durum == "etkilenen"), ola = liste.Count(s => s.Durum == "olasi"), ioc = liste.Count(s => s.Durum == "ioc"), deg = liste.Count(s => s.Durum == "degil");
+            int etk = liste.Count(s => s.Durum == "etkilenen"), ola = liste.Count(s => s.Durum == "olasi"), ioc = liste.Count(s => s.Durum == "ioc"), deg = liste.Count(s => s.Durum == "degil"),
+                yam = liste.Count(s => s.Durum == "yamali"), wafli = liste.Count(s => s.Durum is "ioc" or "etkilenen" && s.Waf != null);
             int dis = liste.Count(s => s.Durum is "ioc" or "etkilenen" or "olasi" && (s.DisAcik != null || s.Dmz == true));
             bool agir = h.Ilan.Kev || ai.Istismar == "aktif" || ai.Cvss >= 9;
             (string durum, string neden) = ioc > 0 ? ("alarm", $"IOC {ioc} sunucuda görüldü")
-                : etk > 0 && agir ? ("alarm", $"{etk} sunucuda etkilenen sürüm / açık ve {(h.Ilan.Kev || ai.Istismar == "aktif" ? "aktif istismar" : $"CVSS {ai.Cvss}")}")
+                : etk > 0 && agir ? ("alarm", $"{etk} sunucuda etkilenen sürüm / açık ve {(h.Ilan.Kev || ai.Istismar == "aktif" ? "aktif istismar" : $"CVSS {ai.Cvss}")}"
+                    + (wafli > 0 ? $" · {wafli} tanesi WAF arkasında" : "") + (yam > 0 ? $" · {yam} sunucu yamalı" : ""))
                 : etk > 0 ? ("etkilenen", $"{etk} sunucuda etkilenen sürüm / açık")
                 : ola > 0 ? ("kontrol", $"{ola} sunucuda ürün var, sürüm aralığı doğrulanamadı{(agir ? " — istismar ağır, elle kontrol edin" : "")}")
-                : ("temiz", deg > 0 ? $"ürün {deg} sunucuda var ama sürümler etkilenmiyor" : "envanterde bulunamadı");
+                : ("temiz", yam > 0 ? $"etkilenen {yam} sunucunun hepsi yamalı (KB kurulu, Nessus'ta açık yok)" : deg > 0 ? $"ürün {deg} sunucuda var ama sürümler etkilenmiyor" : "envanterde bulunamadı");
             var olay = new GvOlay(h.Ilan.Anahtar, h.Ilan.Baslik, h.Seviye, h.Ilan.Link, DateTime.Now, durum, neden, etk, ola, ioc, deg, dis, liste,
-                [.. (notlar.GetValueOrDefault(h.Ilan.Anahtar) ?? []), .. uyari], h.Aramalar.Select(a => $"{a.Tur}: {a.Deger}{(a.Surum is { } s ? $" ({s})" : "")}").ToList());
+                [.. (notlar.GetValueOrDefault(h.Ilan.Anahtar) ?? []), .. uyari], h.Aramalar.Select(a => $"{a.Tur}: {a.Deger}{(a.Surum is { } s ? $" ({s})" : "")}").ToList()) { Yamali = yam };
             if (etk + ola + ioc > 0 && g.AiAcik && S.GetValue("OlayAiYorum", true))
             {
                 await sem.WaitAsync(ct);
@@ -637,7 +693,8 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
             Sunucu listesi kurum içi veridir.
             Türkçe, kısa maddeler halinde (en çok 10 satır) yaz:
             - Risk özeti: bu olay kurum için neden kritik ya da değil (istismar durumu, etkilenen sürüm, internete açıklık).
-            - Öncelik: önce hangi sunucular (internete açık / DMZ / IOC görülen / etkilenen sürüm), SUNUCU ADLARIYLA. Listede olmayan sunucu yazma.
+            - Öncelik: önce hangi sunucular (internete açık / DMZ / IOC görülen / etkilenen sürüm; WAF arkasında olmayan önce), SUNUCU ADLARIYLA. Listede olmayan sunucu yazma.
+              WAF yalnız web saldırılarında hafifletir, yamanın yerini tutmaz; "yamali" sunucu düşük öncelik.
             - Yapılacaklar: yama / sürüm yükseltme / geçici önlem; IOC görüldüyse izolasyon ve olay incelemesi.
             - Belirsizlikler: sürümü doğrulanamayanlar, eksik veri.
             Uydurma yapma; bilmediğini "doğrulanmalı" diye yaz. Sorgu ya da komut yazma.
@@ -649,7 +706,8 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
         sb.Append($"ENVANTER SONUCU: {o.Neden} · IOC {o.Ioc}, etkilenen {o.Etkilenen}, sürümü doğrulanamayan {o.Olasi}, etkilenmeyen sürüm {o.Degil} sunucu\n");
         foreach (var s in o.Sunucular.Where(s => s.Durum != "degil").Take(S.GetValue("YorumMaxSunucu", 40)))
             sb.Append($"- {s.Host} [{s.Durum}] {string.Join(",", s.Ipler.Take(2))} · {s.Os} · segment {s.Segment} · uygulama {string.Join(", ", s.Uygulamalar.Take(3))}"
-                + (s.DisAcik != null ? " · İNTERNETE AÇIK" : "") + (s.Dmz == true ? " · DMZ" : "")
+                + (s.DisAcik != null ? " · İNTERNETE AÇIK" : "") + (s.Dmz == true ? " · DMZ" : "") + (s.Waf != null ? $" · {s.Waf}" : " · WAF arkasında değil")
+                + (s.Yama is { Count: > 0 } ym ? " · yama: " + string.Join(", ", ym.Select(y => $"{y.Cve} {y.Durum}")) : "")
                 + " · bulgu: " + string.Join("; ", s.Bulgular.Take(3).Select(b => $"{b.Kaynak} {b.Ad ?? b.Deger} {b.Surum}".Trim())) + "\n");
         string cevap = await islev.ChatAsync(sb.ToString(), ct);
         return cevap.Length > 3000 ? cevap[..3000] : cevap;
@@ -659,11 +717,12 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
     public static byte[] Excel(GvOlay o)
     {
         var s1 = new List<object?[]> { new object?[] { "DURUM", "SUNUCU", "IP", "İŞLETİM SİSTEMİ", "SEGMENT", "KURUM", "ERT UYGULAMA", "VARLIK MUHAFIZI", "UYGULAMA VARLIK SAHİBİ",
-            "İNTERNETE AÇIK", "DMZ", "BULGU TÜRÜ", "ARANAN", "KAYNAK", "BULUNAN", "SÜRÜM", "SÜRÜM ARALIKTA", "AYRINTI", "SON GÖRÜLME" } };
+            "İNTERNETE AÇIK", "DMZ", "WAF", "YAMA DURUMU", "BULGU TÜRÜ", "ARANAN", "KAYNAK", "BULUNAN", "SÜRÜM", "SÜRÜM ARALIKTA", "AYRINTI", "SON GÖRÜLME" } };
         foreach (var s in o.Sunucular)
             foreach (var b in s.Bulgular)
                 s1.Add([DurumAd(s.Durum), s.Host, string.Join(", ", s.Ipler), s.Os, s.Segment, s.Domain, string.Join(", ", s.Uygulamalar), s.Muhafiz, s.Sahip,
-                    s.DisAcik ?? "", s.Dmz == true ? "evet" : s.Dmz == false ? "hayır" : "", b.Tur, b.Deger, b.Kaynak, b.Ad, b.Surum,
+                    s.DisAcik ?? "", s.Dmz == true ? "evet" : s.Dmz == false ? "hayır" : "", s.Waf ?? "WAF arkasında değil",
+                    s.Yama is { Count: > 0 } ym ? string.Join(" | ", ym.Select(y => $"{y.Cve}: {y.Durum}{(y.Kb.Count > 0 ? " " + string.Join(",", y.Kb) : "")}")) : "", b.Tur, b.Deger, b.Kaynak, b.Ad, b.Surum,
                     b.Etkilenir == true ? "evet" : b.Etkilenir == false ? "hayır" : "doğrulanamadı", b.Ayrinti, b.Son?.ToString("dd.MM.yyyy HH:mm")]);
         var s2 = new List<object?[]>
         {
@@ -676,7 +735,7 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
         foreach (var n in o.Notlar) s2.Add(["NOT", n]);
         return Xlsx.Yaz([("Sunucular", s1), ("Özet", s2)]);
     }
-    static string DurumAd(string d) => d switch { "ioc" => "IOC görüldü", "etkilenen" => "etkilenen", "olasi" => "sürüm doğrulanamadı", "degil" => "etkilenmeyen sürüm", _ => d };
+    static string DurumAd(string d) => d switch { "ioc" => "IOC görüldü", "etkilenen" => "etkilenen", "yamali" => "yamalı", "olasi" => "sürüm doğrulanamadı", "degil" => "etkilenmeyen sürüm", _ => d };
 }
 
 // Sürüm aralığı: "< 9.0.98", "<= 14.1-29.72", "9.0.0 - 9.0.98", "9.0.0 to 9.0.98", "before 2.4.62", "prior to 8u441", "2.4.62 and earlier", ">= 2.0, < 2.4.62",
