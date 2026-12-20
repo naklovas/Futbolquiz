@@ -702,6 +702,8 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
             {
                 var (uip, uad, yol, d) = kuyruk.Dequeue();
                 if (!gorulen.Add(uip)) continue;
+                // F5 logundaki üye IP değil ad olabilir (WafService: u.Ip ?? UnixIp ?? UyeHam; "/Common/zbweb31:443" gibi) → ad sözlüğüne
+                if (!LookupQuery.TryParseIpv4(uip, out _)) { ad.TryAdd(UpdateService.KisaAd(Regex.Replace(uip, @"^/[^/]+/|[:%].*$", "")), yol); continue; }
                 ip.TryAdd(uip, yol);
                 if (uad is { Length: > 0 }) ad.TryAdd(UpdateService.KisaAd(uad), yol);
                 if (env != null && d < 3 && env.VipMembers(uip) is { Count: > 0 } alt)
