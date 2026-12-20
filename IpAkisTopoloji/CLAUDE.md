@@ -2213,3 +2213,6 @@ Test: wafs 10.1.9.40:80 → üye 10.1.7.7 (VIP) → appx01 10.1.7.71 zincirle bu
 TREND MICRO KALDIRILDI (kullanıcı: "Trend Micro imzasını kaldıralım, hiç veri yok"): GvTrend, TrendAsync / TrendOf, TrendAiMetin / TrendDuzelt, sayfadaki "Trend IPS imzası" kolonu, Excel
 TREND IPS İMZASI sütunu ve AI prompt'undaki Trend kuralları silindi (Guvenlik:Trend* ayarları artık okunmaz). Eski olay kayıtlarındaki Trend alanı okunurken yok sayılır.
 Yukarıdaki TREND MICRO IPS İMZASI ve AI "İMZA YOK" DEMESİN bölümleri tarihçe; yeniden istenirse git geçmişinde (4f681b4, 7b8d4f4).
+KAYNAK HATASI ÖNCEKİ SONUCU SİLMESİN (kullanıcı: "Linux kernel bir ara 5 sunucu bulmuştu, şimdi yine gitmiş"): `Izle` hata verince `_hatalar`a yazar (IsAsync başında temizlenir); her olayın
+notlarına "KAYNAK HATASI — <adım>: <mesaj>"; yeni sonuç öncekinden AZ sunucu buluyorsa önceki olay korunur, başına "… taraması eksik kaldı (N kaynak hata verdi, M sunucu buldu); önceki tarama
+sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 sunucu korundu). Kod gerilemesi YOK: çekirdek yolu sahte veriyle hâlâ 2 Linux sunucu buluyor.

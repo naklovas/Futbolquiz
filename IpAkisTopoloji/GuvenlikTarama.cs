@@ -225,6 +225,7 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
     async Task IsAsync(List<string>? anahtarlar, bool yeniden, CancellationToken ct)
     {
         var olaylar = await OlaylarAsync(ct);
+        lock (_hatalar) _hatalar.Clear();
         var adaylar = await g.TaranacaklarAsync(anahtarlar, ct);
         double yenile = S.GetValue("TaramaYenileSaat", 24.0);
         var hedefler = adaylar.Where(t => anahtarlar is { Count: > 0 } || yeniden || !olaylar.TryGetValue(t.Ilan.Anahtar, out var o) || (DateTime.Now - o.Tarih).TotalHours >= yenile)
@@ -585,6 +586,21 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
             // alarm geçmişi ve kapatma önceki taramadan taşınır
             GvOlay? eski;
             lock (_k) eski = olaylar.GetValueOrDefault(h.Ilan.Anahtar);
+            // KAYNAK HATASI (kullanıcı: "Linux kernel bir ara 5 sunucu bulmuştu, şimdi yine gitmiş"): bir kaynak hata verdiyse notlara yazılır; yeni sonuç öncekinden AZ sunucu
+            // buluyorsa önceki tarama korunur (hata, iyi sonucun üzerine boş yazmasın)
+            List<string> hata;
+            lock (_hatalar) hata = [.. _hatalar];
+            if (hata.Count > 0)
+            {
+                olay = olay with { Notlar = [.. olay.Notlar, .. hata.Select(x => "KAYNAK HATASI — " + x)] };
+                if (eski != null && eski.Sunucular.Count > olay.Sunucular.Count)
+                {
+                    olay = eski with { Notlar = [$"{DateTime.Now:dd.MM.yyyy HH:mm} taraması eksik kaldı ({hata.Count} kaynak hata verdi, {olay.Sunucular.Count} sunucu buldu); önceki tarama sonucu ({eski.Tarih:dd.MM.yyyy HH:mm}, {eski.Sunucular.Count} sunucu) korunuyor",
+                        .. hata.Select(x => "KAYNAK HATASI — " + x), .. eski.Notlar.Where(n => !n.StartsWith("KAYNAK HATASI") && !n.Contains("taraması eksik kaldı"))] };
+                    await KaydetAsync(olay, ct);
+                    return;
+                }
+            }
             olay = olay with
             {
                 AlarmIlk = durum == "alarm" ? (eski is { Durum: "alarm", AlarmIlk: { } ilk } ? ilk : DateTime.Now) : eski?.AlarmIlk,
@@ -615,8 +631,14 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
         Adim(ad + "…");
         var sw = System.Diagnostics.Stopwatch.StartNew();
         try { await f(); Adim($"{ad}: tamam ({sw.Elapsed.TotalSeconds:0} sn)"); }
-        catch (Exception ex) when (ex is not OperationCanceledException) { Adim($"{ad}: HATA {ex.Message}"); log.LogWarning(ex, "Güvenlik taraması: {A}", ad); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Adim($"{ad}: HATA {ex.Message}"); log.LogWarning(ex, "Güvenlik taraması: {A}", ad);
+            lock (_hatalar) _hatalar.Add($"{ad}: {(ex.Message.Length > 200 ? ex.Message[..200] + "…" : ex.Message)}");
+        }
     }
+    // bu taramada hata veren kaynaklar (tek iş aynı anda; IsAsync başında temizlenir) — olay notlarına yazılır, önceki sonucu korumak için
+    readonly List<string> _hatalar = [];
 
     static string? Birlesik(IEnumerable<string?> l) { var x = l.OfType<string>().Select(s => s.Trim()).Where(s => s.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(4).ToList(); return x.Count == 0 ? null : string.Join(" | ", x); }
 
