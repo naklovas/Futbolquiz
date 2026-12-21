@@ -37,3 +37,22 @@ BEGIN
     );
 END
 GO
+
+-- USOM zararlı adres listesi (GuvenlikUsom.cs): T.C. Siber Güvenlik Başkanlığı API'si /api/address/index; ilk toplama günü ve sonrası (geçmiş liste alınmaz).
+-- ID = USOM kayıt numarası. TUR: ip | domain (aranır) | url | ip6 (saklanır). KATEGORI: PH, BP, MC, MD, MI, MU, CA. Tablo adı Guvenlik:Usom:Tablo ile değişebilir.
+IF OBJECT_ID('dbo.DF_GUVENLIK_IOC') IS NULL
+BEGIN
+    CREATE TABLE dbo.DF_GUVENLIK_IOC (
+        ID        BIGINT         NOT NULL PRIMARY KEY,
+        ADRES     NVARCHAR(1000) NOT NULL,
+        TUR       NVARCHAR(10)   NOT NULL,
+        KATEGORI  NVARCHAR(10)   NULL,
+        KAYNAK    NVARCHAR(10)   NULL,
+        KRITIKLIK INT            NOT NULL DEFAULT 0,
+        BAGLANTI  NVARCHAR(10)   NULL,
+        TARIH     DATETIME2      NOT NULL,              -- USOM'un listeye ekleme zamanı
+        TOPLANMA  DATETIME2      NOT NULL DEFAULT SYSDATETIME()
+    );
+    CREATE INDEX IX_DF_GUVENLIK_IOC_TARIH ON dbo.DF_GUVENLIK_IOC (TARIH DESC) INCLUDE (ADRES, TUR, KRITIKLIK);
+END
+GO

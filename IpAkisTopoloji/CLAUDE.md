@@ -2224,3 +2224,15 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
 - **WAF tanı notu** (canlı: kullanıcı WAF VIP adresini sorguladı → "0 VIP üyeliği"): `waf/tani` sorgulanan IP WAF tablosundaki bir VIP ise "sunucu değil, VIP; üyeleri …"
   yazar; ayrıca WAF tablosundaki VIP / toplam üye sayısı . VIP ADRESİNİN KENDİSİ de WAF arkasında sayılır (`WafHaritaAsync` ip sözlüğüne "· VIP adresinin kendisi" ile;
   kullanıcı: "VIP için de arkasında dememiz gerekmez mi"), taramada VIP IP'si olan kayıt da "WAF arkasında" görünür. Canlıda tabloda 2 VIP vardı: biri Entropi'de yok (0 üye), diğeri 2 üyeli.
+- **USOM zararlı adres listesi** (`GuvenlikUsom.cs`, `partial GuvenlikTaramaService`; kullanıcı: "USOM'dan da veri getirelim, swagger'ı var"; "tüm veritabanını almak ne kadar mantıklı, bugünden başlayarak alalım"):
+  T.C. Siber Güvenlik Başkanlığı API'si `siberguvenlik.gov.tr/api/openapi.yaml` → GET `/api/address/index` (anahtarsız; id, url, type domain | url | ip | ip6 | ip6net, desc kategori PH / BP / MC / MD / MI / MU / CA,
+  source, date, criticality_level 1–10, connectiontype; `page` 1 tabanlı, en yeni önce, `per-page` ≤ 9999, `date_gte`). Toplam ~513 bin kayıt (çoğu oltalama domain'i) — GEÇMİŞ ALINMAZ: ilk toplama
+  `Guvenlik:Usom:Baslangic` (boşsa o gün), sonra tablodaki en yeni kaydın gününden (`date_gte`); günde ~250 yeni. Kayıt `Guvenlik:Usom:Tablo` dbo.DF_GUVENLIK_IOC (sql/guvenlik.sql; yoksa bellek + uyarı).
+  Liste DIŞ VERİ: AI'a gitmez; `UsomDogrula` — IPv4 (özel / ayrılmış hariç), alan adı regex'i; URL / IPv6 saklanır, ARANMAZ. Eşleştirme (`UsomTaraAsync`): son `AktifGun`=14 günde listeye giren
+  IP / alan adları `Parca`=200'lük gruplarla mevcut `CbIocAsync` / `FwIocAsync` (artık `saat` parametreli) ile son `Saat`=24 saatte (CB remote_ip / domain — alt alan adı da; Palo Alto kaynak /
+  hedef IP, URL / host) + `DisErisimService.DisIplerAsync` (DF_DIS_ERISIM_KAYNAK.DIS_IP, dış → iç). Sonuç adres başına GvOlay ANAHTAR "usom-<USOM id>" (DF_GUVENLIK_OLAY) → mevcut alarm bandı,
+  kapatma / yeniden açma, geçmiş, olay paneli, Excel aynen; Yayin = SON GÖRÜLME (bant ona göre), alarm = kritiklik ≥ `AlarmKritiklik`=7 ve son görülme bant içinde, değilse "kontrol"; önceki
+  taramadaki sunucular korunur (olay birikir), kapatılmış olay yeni sunucuda kendiliğinden açılır. İş tek: `UsomBaslat` (409 çalışıyorsa), `UsomZamanlayici` `OtomatikDakika`=360 (0 kapalı;
+  açılıştan 3 dk sonra ilk). Uçlar GET `/api/guvenlik/usom` (sayılar, kategoriler, eşleşmeler, kurum taklidi), POST `/api/guvenlik/usom/calistir {topla, tara}`. Kurum adını taklit eden adresler:
+  `KurumKelimeleri` (varsayılan ["ziraat"]) geçen domain / URL'ler (yalnız liste). guvenlik.html "USOM zararlı adresler" bölümü (istatistik, eşleşme tablosu → olay paneli, alarm bandındaki usom-
+  alarmı bölümü açar). Gerçek API + sahte Splunk / test DB ile uçtan uca denendi (316 adres, CB / FW / dış erişim eşleşmeleri, alarm, kapatma düğmeleri); canlı Splunk'ta denenmedi.

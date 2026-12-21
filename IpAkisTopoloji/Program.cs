@@ -57,6 +57,7 @@ builder.Services.AddSingleton<SurumService>();
 builder.Services.AddSingleton<GuvenlikService>();
 builder.Services.AddSingleton<GuvenlikTaramaService>();
 builder.Services.AddHostedService<GuvenlikZamanlayici>();
+builder.Services.AddHostedService<UsomZamanlayici>();
 builder.Services.AddSingleton<DmzService>();
 builder.Services.AddHostedService<DisErisimRiskZamanlayici>();   // yeni gece taraması → AI risk taraması (DisErisim:RiskOtomatik)
 builder.Services.AddSingleton<FizikselService>();
@@ -1500,6 +1501,10 @@ app.MapGet("/api/guvenlik/olay/{anahtar}/excel", async (string anahtar, HttpCont
         ? Results.File(GuvenlikTaramaService.Excel(o), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"guvenlik_olay_{DateTime.Now:yyyyMMdd_HHmm}.xlsx")
         : Results.NotFound(new { error = "Bu ilan henüz envanterde taranmadı." });
 });
+// USOM zararlı adres listesi (GuvenlikUsom.cs): bugünden itibaren toplanır, Carbon Black / firewall / dış erişimde aranır, adres başına olay + alarm
+app.MapGet("/api/guvenlik/usom", async (GuvenlikTaramaService t, CancellationToken ct) => Results.Ok(await t.UsomDurumAsync(ct)));
+app.MapPost("/api/guvenlik/usom/calistir", (UsomIstek? ist, HttpContext ctx, GuvenlikTaramaService t) =>
+    t.UsomBaslat(ist?.Topla ?? true, ist?.Tara ?? true, ctx.User.Identity?.Name) ? Results.Ok(new { basladi = true }) : Results.Conflict(new { error = "USOM işi zaten çalışıyor." }));
 app.MapGet("/api/guvenlik/test", async (GuvenlikService g, CancellationToken ct) => Results.Ok(await g.TestAsync(ct)));
 app.MapPost("/api/guvenlik/topla", async (GvToplaIstek? ist, GuvenlikService g, CancellationToken ct) =>
     Results.Ok(await g.BaslatAsync(ist ?? new GvToplaIstek(true, false, null), ct)));

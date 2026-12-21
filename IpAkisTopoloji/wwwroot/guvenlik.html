@@ -110,6 +110,23 @@
       <div class="scroll" style="max-height:420px"><table><thead id="gecmisH"><tr><th data-k="durum">Durum</th><th data-k="baslik">İlan</th><th data-k="yayin">Yayın tarihi</th><th data-k="tespit">Tespit · son tarama</th><th data-k="bulgu">Bulgu</th><th data-k="kapatma">Kapatma</th><th></th></tr></thead><tbody id="gecmisT"></tbody></table></div>
     </details>
   </section>
+  <section id="usomP" class="panel" hidden>
+    <details id="usomD"><summary><b>USOM zararlı adresler</b> <span class="sub" id="usomOzet"></span></summary>
+      <div class="tools" style="margin-top:8px">
+        <button id="usomCalis" title="USOM listesindeki yeni adresleri alır, son günlerde listeye girenleri Carbon Black, firewall ve dış erişimde arar">Topla + envanterde ara</button>
+        <span class="sp"></span><span class="sub" id="usomBilgi"></span>
+      </div>
+      <div id="usomRun" class="run" hidden></div>
+      <div id="usomUyari"></div>
+      <div class="stats" id="usomStats" style="margin:8px 0"></div>
+      <div class="scroll" style="max-height:480px"><table><thead><tr><th>Durum</th><th>Zararlı adres</th><th>Kategori · kritiklik</th><th>Sunucu</th><th>Son görülme</th><th>Kapatma</th></tr></thead><tbody id="usomT"></tbody></table></div>
+      <details style="margin-top:8px"><summary class="sub">Kurum adını taklit eden adresler (<span id="taklitSay">0</span>) · kelimeler: <span id="taklitKel"></span></summary><div id="taklitL" class="scroll" style="max-height:300px;margin-top:6px"></div></details>
+      <div class="sub" style="margin-top:8px">Kaynak: T.C. Siber Güvenlik Başkanlığı (USOM) zararlı bağlantılar API'si. Geçmiş liste alınmaz; ilk toplama gününden itibaren yeni adresler kaydedilir.
+        Listeye son <b id="usomGun">14</b> günde giren IP ve alan adları; Carbon Black (sunucunun bağlandığı IP / alan adı), Palo Alto (kaynak / hedef IP, URL) ve dış erişim (bu IP'den kurum servislerine gelen) kayıtlarında
+        son <b id="usomSaat">24</b> saatte aranır. Adres listesi dış veridir, AI'a gönderilmez; yalnız biçimi doğrulanan değerler aranır (URL ve IPv6 saklanır, aranmaz).
+        <b>Alarm</b> = kritiklik ≥ <b id="usomEsik">7</b> olan adres son 24 saatte görüldü; altı "kontrol edin". "Yayın tarihi" bu kayıtlarda son görülme zamanıdır.</div>
+    </details>
+  </section>
   <dialog id="kapatD">
     <form method="dialog" style="display:grid;gap:10px;min-width:min(520px,90vw)">
       <b>Alarmı kapat</b>
@@ -176,7 +193,7 @@ const IST = { aktif: ["aktif istismar", "err"], poc: ["PoC var", "warn"], yok: [
 const OD = { alarm: ["ALARM", "err"], etkilenen: ["etkilenen var", "warn"], kontrol: ["kontrol edin", "warn"], temiz: ["bulunamadı", "ok"] };
 const SD = { ioc: ["IOC görüldü", "err"], etkilenen: ["etkilenen", "err"], olasi: ["sürüm doğrulanamadı", "warn"], yamali: ["yamalı", "ok"], degil: ["etkilenmeyen sürüm", "ok"] };
 const YD = { yamali: ["yamalı", "ok"], eksik: ["yama eksik", "err"], "nessus-acik": ["KB var · Nessus açık", "warn"], "katalog-yok": ["KB tablosunda yok", ""], bilinmiyor: ["yama bilgisi yok", ""] };
-const st = { sev: new Set(["alarm", "kritik", "yuksek"]), veri: null, acik: new Set(), olay: {}, yetki: true, disari: true, alarmlar: [], turler: {}, kapatA: null };
+const st = { usom: null, usomAcik: new Set(), sev: new Set(["alarm", "kritik", "yuksek"]), veri: null, acik: new Set(), olay: {}, yetki: true, disari: true, alarmlar: [], turler: {}, kapatA: null };
 const GRUP = { yeni: ["ALARM", "err"], eski: ["açık · eski", "err"], kapali: ["kapatıldı", "ok"], cozuldu: ["çözüldü", "ok"] };
 let izle = null, taraIzle = null;
 
@@ -309,8 +326,53 @@ function gecmisCiz() {
     <td style="white-space:nowrap">${!st.yetki ? "" : a.kapali ? `<button class="ac" data-a="${a.anahtar}">↺ Yeniden aç</button>` : ""}</td></tr>`; }).join("")
     : `<tr><td colspan="7" class="sub">Bu süzgeçte kayıt yok.</td></tr>`;
 }
+const UD = { alarm: ["ALARM", "err"], kontrol: ["kontrol edin", "warn"], etkilenen: ["görüldü", "warn"], temiz: ["görülmedi", "ok"] };
+let usomIzle = null;
+async function usomYukle() {
+  const d = await fetch("api/guvenlik/usom").then(r => r.ok ? r.json() : null).catch(() => null);
+  if (!d) return null;
+  st.usom = d; usomCiz();
+  if (d.calisiyor) usomIzle ??= setInterval(async () => { const x = await usomYukle(); if (x && !x.calisiyor) { clearInterval(usomIzle); usomIzle = null; st.olay = {}; await alarmYukle(); usomCiz(); } }, 3000);
+  return d;
+}
+function usomCiz() {
+  const d = st.usom; if (!d) return;
+  $("#usomP").hidden = !d.acik;
+  const acikAlarm = d.eslesmeler.filter(e => e.durum === "alarm" && !e.kapali).length;
+  $("#usomOzet").innerHTML = `· listede ${d.toplam} adres (son ${d.aktifGun} günde ${d.aktif}) · ${d.eslesmeler.length} adres envanterde görüldü${acikAlarm ? ` · <b class="err">${acikAlarm} açık alarm</b>` : ""}`;
+  $("#usomBilgi").textContent = [d.sonToplama && "son toplama " + tarih(d.sonToplama), d.sonTarama && "son arama " + tarih(d.sonTarama),
+    d.otomatikDakika > 0 ? `otomatik: ${d.otomatikDakika} dk'da bir` : "otomatik kapalı"].filter(Boolean).join(" · ");
+  ["#usomGun", "#usomSaat", "#usomEsik"].forEach((s, i) => $(s).textContent = [d.aktifGun, d.saat, d.alarmKritiklik][i]);
+  $("#usomCalis").disabled = d.calisiyor || !st.yetki;
+  const run = $("#usomRun");
+  run.hidden = !(d.calisiyor || d.hata || d.adimlar.length);
+  run.className = "run" + (d.hata ? " hata" : "");
+  run.innerHTML = (d.calisiyor ? `<span class="spinner"></span> ${esc(d.asama || "")}` : d.hata ? `<span class="err">${esc(d.hata)}</span>` : "")
+    + (d.adimlar.length ? `<details${d.calisiyor ? " open" : ""}><summary class="sub">Adımlar</summary><div class="sub" style="display:grid;gap:1px">${d.adimlar.map(a => `<span>${esc(a)}</span>`).join("")}</div></details>` : "");
+  $("#usomUyari").innerHTML = d.tabloUyari ? `<div class="err">${esc(d.tabloUyari)}</div>` : "";
+  const kat = Object.entries(d.kategoriler).sort((a, b) => b[1] - a[1]);
+  $("#usomStats").innerHTML = `<div class="stat"><b>${d.toplam}</b><span>listede (${d.ilkTarih ? tarih(d.ilkTarih).split(" ")[0] : d.baslangic}'den)</span></div>`
+    + `<div class="stat"><b>${d.aranan}</b><span>son aramada aranan IP / alan adı</span></div>`
+    + kat.map(([k, n]) => `<div class="stat" title="${esc(d.kategoriAdlari[k] || k)}"><b>${n}</b><span>${esc(d.kategoriAdlari[k] || k)}</span></div>`).join("");
+  $("#usomT").innerHTML = d.eslesmeler.length ? d.eslesmeler.map(e => {
+    const [t, c] = e.kapali ? ["kapatıldı", "ok"] : UD[e.durum] || [e.durum, ""];
+    const acik = st.usomAcik.has(e.anahtar);
+    return `<tr class="usomR" data-a="${e.anahtar}" style="cursor:pointer"><td><span class="r ${c}">${t}</span></td>
+      <td><b class="mono">${esc(e.adres)}</b> <span class="sub">${e.tur === "ip" ? "IP" : "alan adı"}</span></td>
+      <td>${esc(d.kategoriAdlari[e.kategori] || e.kategori || "")} <span class="r ${e.kritiklik >= d.alarmKritiklik ? "err" : ""}">${e.kritiklik}/10</span></td>
+      <td>${e.sunucu}${e.disAcik ? ` <span class="err sub">· ${e.disAcik} dışa açık</span>` : ""}<div class="sub">${esc((e.neden || "").replace(/^USOM .*? · kritiklik \d+\/10 · /, ""))}</div></td>
+      <td style="white-space:nowrap">${tarih(e.son)}</td>
+      <td style="white-space:nowrap">${!st.yetki ? "" : e.kapali ? `<button class="ac" data-a="${e.anahtar}">↺ Yeniden aç</button>` : e.durum === "alarm" ? `<button class="kapat" data-a="${e.anahtar}">✔ Kapat</button>` : ""}</td></tr>`
+      + (acik ? `<tr class="det"><td colspan="6"><div id="olay-${e.anahtar}">${st.olay[e.anahtar] ? olayHtml(st.olay[e.anahtar]) : '<span class="sub"><span class="spinner"></span> yükleniyor…</span>'}</div></td></tr>` : "");
+  }).join("") : `<tr><td colspan="6" class="sub">${d.sonTarama ? "Son aramada USOM adreslerinden hiçbiri envanterde görülmedi." : "Henüz arama yapılmadı."}</td></tr>`;
+  $("#taklitSay").textContent = d.kurumTaklidi.length; $("#taklitKel").textContent = d.kurumKelimeleri.join(", ");
+  $("#taklitL").innerHTML = d.kurumTaklidi.length ? `<table><thead><tr><th>Adres</th><th>Kategori</th><th>Kritiklik</th><th>Listeye giriş</th></tr></thead><tbody>${d.kurumTaklidi.map(a =>
+    `<tr><td class="mono">${esc(a.adres)}</td><td>${esc(d.kategoriAdlari[a.kategori] || a.kategori || "")}</td><td>${a.kritiklik}</td><td>${tarih(a.tarih)}</td></tr>`).join("")}</tbody></table>`
+    : `<span class="sub">Listede kurum adını içeren adres yok.</span>`;
+  for (const a of st.usomAcik) if (!st.olay[a]) olayYukle(a);
+}
 function kapatAc(a) {
-  const al = st.alarmlar.find(x => x.anahtar === a) || st.veri?.ilanlar.find(x => x.ilan.anahtar === a)?.ilan;
+  const al = st.alarmlar.find(x => x.anahtar === a) || st.veri?.ilanlar.find(x => x.ilan.anahtar === a)?.ilan || (u => u && { baslik: "USOM zararlı adres: " + u.adres })(st.usom?.eslesmeler.find(x => x.anahtar === a));
   st.kapatA = a; $("#kapatBaslik").textContent = al?.baslik || "";
   $("#kapatTur").innerHTML = `<option value="">— seçin —</option>` + Object.entries(st.turler).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
   $("#kapatNot").value = ""; $("#kapatHata").textContent = "";
@@ -323,7 +385,7 @@ async function kapatGonder(e) {
       body: JSON.stringify({ tur: $("#kapatTur").value || null, not: $("#kapatNot").value }) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { $("#kapatHata").textContent = d.error || `HTTP ${r.status}`; return; }
-    $("#kapatD").close(); st.olay[st.kapatA] = d; await Promise.all([alarmYukle(), liste()]);
+    $("#kapatD").close(); st.olay[st.kapatA] = d; await Promise.all([alarmYukle(), liste(), usomYukle()]);
   } catch (x) { $("#kapatHata").textContent = x.message; }
 }
 async function yenidenAc(a) {
@@ -331,7 +393,7 @@ async function yenidenAc(a) {
   const r = await fetch(`api/guvenlik/olay/${encodeURIComponent(a)}/ac`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ not }) });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) { alert(d.error || `HTTP ${r.status}`); return; }
-  st.olay[a] = d; await Promise.all([alarmYukle(), liste()]);
+  st.olay[a] = d; await Promise.all([alarmYukle(), liste(), usomYukle()]);
 }
 
 function olayHucre(x) {
@@ -475,6 +537,10 @@ document.addEventListener("click", e => {
   const g = e.target.closest("a.git"); if (g) { e.preventDefault(); git(g.dataset.a); }
 }, true);
 function git(a) {
+  if (a.startsWith("usom-")) {
+    $("#usomD").open = true; st.usomAcik.add(a); usomCiz();
+    document.querySelector(`tr.usomR[data-a="${a}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }); return;
+  }
   st.acik.add(a);
   const x = st.veri?.ilanlar.find(y => y.ilan.anahtar === a);
   if (x && !gorunur(x)) st.sev.add(x.seviye);
@@ -506,18 +572,29 @@ $("#yalnizTopla").addEventListener("click", () => baslat({ ai: false }));
 $("#yalnizAi").addEventListener("click", () => baslat({ yalnizAi: true }));
 $("#tara").addEventListener("click", () => tara({}));
 $("#test").addEventListener("click", test);
+$("#usomT").addEventListener("click", e => {
+  if (e.target.closest("button, a, .olay")) return;
+  const tr = e.target.closest("tr.usomR"); if (!tr) return;
+  const a = tr.dataset.a; if (st.usomAcik.has(a)) st.usomAcik.delete(a); else st.usomAcik.add(a); usomCiz();
+});
+$("#usomCalis").addEventListener("click", async () => {
+  const r = await fetch("api/guvenlik/usom/calistir", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { alert(d.error || `HTTP ${r.status}`); return; }
+  await usomYukle();
+});
 (async () => {
   const me = await fetch("api/me").then(r => r.ok ? r.json() : null).catch(() => null);
   $("#me").textContent = me?.name || "—";
   if (me?.yetki && !me.yetki.zafiyet) {
     st.yetki = false; $("#run").hidden = false; $("#run").className = "run hata";
     $("#run").innerHTML = `<span class="err">🔒 Bu sayfa için açıklık taraması yetkisi gerekir (Yetki:Zafiyet, DokuPanel).</span>`;
-    ["#topla", "#yalnizTopla", "#yalnizAi", "#test", "#tara"].forEach(s => $(s).disabled = true); return;
+    ["#topla", "#yalnizTopla", "#yalnizAi", "#test", "#tara", "#usomCalis"].forEach(s => $(s).disabled = true); return;
   }
   if (me?.yetki && !me.yetki.disari) st.disari = false;
   urunler();
   try {
-    const d = await durum(); await alarmYukle(); await liste();
+    const d = await durum(); await alarmYukle(); await liste(); usomYukle();
     const t = await taraDurum();
     if (d.calisiyor) izleBaslat();
     if (t?.calisiyor) taraIzleBaslat();

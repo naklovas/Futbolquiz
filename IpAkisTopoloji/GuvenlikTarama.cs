@@ -44,7 +44,7 @@ record GvTaramaDurum(bool Calisiyor, string? Asama, List<string> Adimlar, DateTi
     string? TabloUyari, int AlarmSayisi);
 record GvTaraIstek(List<string>? Anahtarlar, bool? Yeniden);
 
-sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factory, GuvenlikService g, SurumService surum, NessusService nessus, UcmdbService ucmdb,
+sealed partial class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factory, GuvenlikService g, SurumService surum, NessusService nessus, UcmdbService ucmdb,
     UpdateService update, DisErisimService disErisim, IslevService islev, WafService waf, ILogger<GuvenlikTaramaService> log)
 {
     IConfigurationSection S => cfg.GetSection("Guvenlik");
@@ -866,7 +866,7 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
     }
 
     sealed record CbIoc(string Pc, string? LocalIp, string? Yol, string? RemoteIp, string? Domain, string? Md5, string? Sha256, long Sayi, DateTime? Son);
-    async Task<List<CbIoc>> CbIocAsync(List<GvArama> ioc, CancellationToken ct)
+    async Task<List<CbIoc>> CbIocAsync(List<GvArama> ioc, CancellationToken ct, double? saat = null)
     {
         var terimler = ioc.Select(a => a.Tur == "ip" ? $"TERM({a.Deger})" : $"\"{Tirnak(a.Deger)}\"").Distinct().ToList();
         if (terimler.Count == 0) return [];
@@ -877,7 +877,7 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
             | eval pc=lower(replace(computer_name, "^.*\\\\", "")), h5=lower(coalesce(md5, process_md5, "")), h256=lower(coalesce(sha256, process_sha256, ""))
             | fillnull value="" local_ip process_path remote_ip domain
             | stats count max(_time) as son by pc local_ip process_path remote_ip domain h5 h256
-            """, new LookupQuery("0.0.0.0", simdi.AddDays(-Math.Clamp(S.GetValue("IocGun", 7), 1, 90)), simdi), cfg, factory.CreateClient("splunk"), ct,
+            """, new LookupQuery("0.0.0.0", saat is > 0 ? simdi.AddHours(-saat.Value) : simdi.AddDays(-Math.Clamp(S.GetValue("IocGun", 7), 1, 90)), simdi), cfg, factory.CreateClient("splunk"), ct,
             "Güvenlik: Carbon Black IOC", TimeSpan.FromSeconds(Math.Clamp(S.GetValue("IocSureSaniye", 300), 30, 3600)));
         string? N(Dictionary<string, string> r, string k) => r.GetValueOrDefault(k) is { Length: > 0 } v ? v : null;
         return rs.Rows.Where(r => r.GetValueOrDefault("pc") is { Length: > 0 }).Select(r => new CbIoc(r["pc"], N(r, "local_ip"), N(r, "process_path"), N(r, "remote_ip"),
@@ -892,7 +892,7 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
     };
 
     sealed record FwIoc(string Src, string Dst, string Port, string Host, string Aksiyon, long Sayi, DateTime? Son);
-    async Task<List<FwIoc>> FwIocAsync(List<GvArama> ioc, CancellationToken ct)
+    async Task<List<FwIoc>> FwIocAsync(List<GvArama> ioc, CancellationToken ct, double? saat = null)
     {
         var s = cfg.GetSection("Firewall"); var f = s.GetSection("Alanlar");
         var guv = new Regex("^[A-Za-z0-9_.:-]+$");
@@ -909,7 +909,7 @@ sealed class GuvenlikTaramaService(IConfiguration cfg, IHttpClientFactory factor
             | fillnull value="" s d p a fh
             | stats count max(_time) as son by s d p a fh
             | head 5000
-            """, new LookupQuery("0.0.0.0", simdi.AddDays(-Math.Clamp(S.GetValue("IocGun", 7), 1, 90)), simdi), cfg, factory.CreateClient("splunk"), ct,
+            """, new LookupQuery("0.0.0.0", saat is > 0 ? simdi.AddHours(-saat.Value) : simdi.AddDays(-Math.Clamp(S.GetValue("IocGun", 7), 1, 90)), simdi), cfg, factory.CreateClient("splunk"), ct,
             "Güvenlik: firewall IOC", TimeSpan.FromSeconds(Math.Clamp(S.GetValue("IocSureSaniye", 300), 30, 3600)));
         return rs.Rows.Select(r => new FwIoc(r.GetValueOrDefault("s") ?? "", r.GetValueOrDefault("d") ?? "", r.GetValueOrDefault("p") ?? "", r.GetValueOrDefault("fh") ?? "",
             r.GetValueOrDefault("a") ?? "", long.TryParse(r.GetValueOrDefault("count"), out var n) ? n : 0, Zaman(r.GetValueOrDefault("son")))).ToList();

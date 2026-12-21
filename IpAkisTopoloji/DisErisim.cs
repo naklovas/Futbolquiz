@@ -405,6 +405,21 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
         catch (SqlException ex) when (ex.Number == 207) { }
     }
 
+    // Verilen dış IP'lerin (USOM zararlı adres listesi vb.) eriştiği iç servisler; son görülme >= sinir. 500'erli parametre grupları.
+    public async Task<List<DeKaynak>> DisIplerAsync(IReadOnlyCollection<string> ipler, DateTime sinir, CancellationToken ct)
+    {
+        var sonuc = new List<DeKaynak>();
+        foreach (var grup in ipler.Distinct().Chunk(500))
+        {
+            var p = grup.Select((ip, i) => ($"@p{i}", (object)ip)).Append(("@s", sinir)).ToArray();
+            sonuc.AddRange(await OkuAsync($"""
+                SELECT IP, PORT, DIS_IP, ILK_GORULME, SON_GORULME, TOPLAM_OTURUM, GUN_SAYISI, SON_TARIH FROM {TKaynak}
+                WHERE DIS_IP IN ({string.Join(", ", grup.Select((_, i) => $"@p{i}"))}) AND SON_GORULME >= @s
+                """, r => new DeKaynak(r.GetString(0), r.GetInt32(1), r.GetString(2), Dt(r, 3), Dt(r, 4), r.GetInt64(5), r.GetInt32(6), Dt(r, 7)), ct, p));
+        }
+        return sonuc;
+    }
+
     // Dış IP (ya da "a.b.c." öneki) → hangi iç servislere erişmiş
     public async Task<object> DisIpAsync(string q, CancellationToken ct)
     {
