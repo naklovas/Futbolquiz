@@ -2256,3 +2256,6 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   kaldı): gece servisine `--engel-doldur=N` (varsayılan 30, en çok 90; `--deneme` ile yalnız ekrana) — `Tarayici.EngelDoldurAsync`: son N günün HER GÜNÜ için yalnız cihaz sorgusu
   (`stats values(izin cihazları) values(engel cihazları) by d p`), pencere boyunca birleşir; en az bir cihazda izinli ve engelleyen − izin veren boş değilse FW_ENGEL_CIHAZ'ı NULL olan
   servislere UPDATE (gece taramasının yazdığına dokunmaz; toplamlar / günlük tablolar değişmez). Sahte Splunk + test DB ile: ACCESS izin / CORE engel dolduruldu, aynı cihazda izin + engel dolmadı.
+  OTOMATİK (kullanıcı: "elle çalıştırma diyorsun, kodda düzeltme yapmadın"): servis modunda (`Zamanlayici`) ilk gece / açılış taramasından sonra işaret dosyası (exe klasöründe
+  `engel_dolduruldu.txt`) yoksa BİR KEZ `EngelDoldurAsync(DisErisim:EngelDoldurGun=30)`; başarılıysa dosya yazılır, hata olursa sonraki açılışta yeniden denenir; 0 = kapalı. Yani servisi
+  yeni sürümle kurup başlatmak yeterli (açılıştan ~2 dk sonra). Sahte Splunk + test DB ile servis modunda denendi.

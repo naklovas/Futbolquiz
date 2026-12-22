@@ -99,6 +99,19 @@ sealed class Zamanlayici(Tarayici t, IConfiguration cfg, ILogger<Zamanlayici> lo
             try { await t.EksikGunleriTaraAsync(ct); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             catch (Exception ex) { log.LogError(ex, "Gece taraması başarısız"); }
+            // İÇ FIREWALL ENGELİ geçmişi (kullanıcı: "elle çalıştırma demeyelim, kendisi düzeltsin"): servis bu sürümle ilk açıldığında BİR KEZ son DisErisim:EngelDoldurGun (30)
+            // günü doldurur (--engel-doldur ile aynı); başarılı olunca exe klasörüne işaret dosyası yazılır, bir daha çalışmaz. 0 = kapalı.
+            string isaret = Path.Combine(AppContext.BaseDirectory, "engel_dolduruldu.txt");
+            int egun = cfg.GetValue("DisErisim:EngelDoldurGun", 30);
+            if (egun > 0 && !File.Exists(isaret))
+                try
+                {
+                    log.LogInformation("İç firewall engeli: son {N} gün bir kez dolduruluyor (önceki taramalarda görülen servisler için)…", egun);
+                    await t.EngelDoldurAsync(Math.Clamp(egun, 1, 90), false, ct);
+                    File.WriteAllText(isaret, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} son {egun} gün dolduruldu");
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+                catch (Exception ex) { log.LogError(ex, "İç firewall engeli doldurulamadı (bir sonraki açılışta yeniden denenir; elle: --engel-doldur=30)"); }
             var saat = TimeSpan.TryParse(cfg["DisErisim:CalismaSaati"], out var s) ? s : new TimeSpan(2, 30, 0);
             var sonraki = DateTime.Today.Add(saat);
             if (sonraki <= DateTime.Now) sonraki = sonraki.AddDays(1);
