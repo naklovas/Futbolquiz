@@ -2259,3 +2259,7 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   OTOMATİK (kullanıcı: "elle çalıştırma diyorsun, kodda düzeltme yapmadın"): servis modunda (`Zamanlayici`) ilk gece / açılış taramasından sonra işaret dosyası (exe klasöründe
   `engel_dolduruldu.txt`) yoksa BİR KEZ `EngelDoldurAsync(DisErisim:EngelDoldurGun=30)`; başarılıysa dosya yazılır, hata olursa sonraki açılışta yeniden denenir; 0 = kapalı. Yani servisi
   yeni sürümle kurup başlatmak yeterli (açılıştan ~2 dk sonra). Sahte Splunk + test DB ile servis modunda denendi.
+  HIZ (canlıda tüm günü sormak gün başına ~20 dk / 1,8 milyon satır sürdü → 30 gün ~10 saat): artık önce DB'den ADAY servisler okunur (FW_ENGEL_CIHAZ NULL, SON_ENGEL > 0,
+  KAYNAK FW içerir, FW_SON son N gün içinde); her aday yalnız SON GÖRÜLDÜĞÜ gün (FW_SON) sorulur, IP'leri arama satırına `(dest_ip IN (...) OR dest_translated_ip IN (...))` olarak
+  (100'lük parçalar; `FwOnek(icAg, ek)` parametresi) konur, stats sonrası `where isnotnull(fw_cihaz) AND isnotnull(fw_engel_cihaz)`; dönen satırlardan yalnız aday (IP, port) alınır.
+  Sahte Splunk + test DB: 2 aday IP tek sorguda, ACCESS izin / CORE engel dolduruldu, aynı cihaz dolmadı; giden SPL'de IP süzgeci doğrulandı.

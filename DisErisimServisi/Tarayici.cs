@@ -74,33 +74,56 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
     }
 
     // GEÇMİŞİ DOLDURMA (kullanıcı: ACCESS izin / CORE engel olan servis 19.12'den beri görülmediği için FW_ENGEL_CIHAZ hiç dolmadı, alarmda kaldı): son N günün her günü için
-    // YALNIZ cihaz sorgusu (servis başına izin veren / engelleyen firewall'lar), pencere boyunca birleştirilir; engelleyen − izin veren boş değilse FW_ENGEL_CIHAZ BOŞ olan
+    // YALNIZ cihaz sorgusu (aday servislerin son görüldüğü gün, IP süzgeciyle), birleştirilir; engelleyen − izin veren boş değilse FW_ENGEL_CIHAZ BOŞ olan
     // servislere yazılır (gece taramasının yazdığına dokunulmaz). Diğer kolonlar, toplamlar, günlük tablolar değişmez. --deneme ile yalnız ekrana.
     public async Task EngelDoldurAsync(int gunSayisi, bool deneme, CancellationToken ct)
     {
+        // HIZ (canlıda tüm günü taramak gün başına ~20 dk / 1,8 milyon satır sürdü): yalnız ADAY servisler sorulur — FW_ENGEL_CIHAZ boş, engellenen oturumu olan,
+        // firewall kaynaklı, son N günde görülmüş. Her aday yalnız SON GÖRÜLDÜĞÜ gün (FW_SON) ve IP'si arama koşuluna konarak sorulur (dizinli terim, hızlı).
+        var adaylar = new List<(string Ip, int Port, DateTime Gun)>();
+        await using (var c0 = new SqlConnection(Baglanti))
+        {
+            await c0.OpenAsync(ct);
+            await using var cmd = new SqlCommand($"""
+                SELECT IP, PORT, FW_SON FROM {TAna}
+                WHERE FW_ENGEL_CIHAZ IS NULL AND ISNULL(SON_ENGEL, 0) > 0 AND KAYNAK LIKE '%FW%' AND FW_SON >= @bas
+                """, c0) { CommandTimeout = 300 };
+            cmd.Parameters.AddWithValue("@bas", DateTime.Today.AddDays(-gunSayisi));
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+                if (IPAddress.TryParse(r.GetString(0), out var a) && a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+                    adaylar.Add((a.ToString(), r.GetInt32(1), r.GetDateTime(2).Date));
+        }
+        log.LogInformation("Engel doldurma: {N} aday servis (FW_ENGEL_CIHAZ boş, engelli oturumu var, son {G} günde görülmüş)", adaylar.Count, gunSayisi);
         var mesaj = new List<string>();
         var icAg = await IcAglarAsync(mesaj, ct);
-        var (onek, izin) = FwOnek(icAg);
+        var f = cfg.GetSection("Firewall").GetSection("Alanlar");
+        string dest = Ad(f["DestIp"], "dest_ip"), natDest = Ad(f["NatDestIp"], "dest_translated_ip");
+        var aday = adaylar.Select(x => (x.Ip, x.Port)).ToHashSet();
         using var sp = new Splunk(cfg, log);
         var izinC = new Dictionary<(string, int), HashSet<string>>();
         var engelC = new Dictionary<(string, int), HashSet<string>>();
         HashSet<string> Al(Dictionary<(string, int), HashSet<string>> d, (string, int) k) { if (!d.TryGetValue(k, out var h)) d[k] = h = []; return h; }
-        for (var g = DateTime.Today.AddDays(-gunSayisi); g < DateTime.Today; g = g.AddDays(1))
-        {
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            var (l, m) = await sp.AraAsync($"""
-                {onek}
-                | eval ok=if(in(a, {izin}), 1, 0)
-                | stats values(eval(if(ok=1, fwc, null()))) as fw_cihaz, values(eval(if(ok=0, fwc, null()))) as fw_engel_cihaz by d p
-                """, g, g.AddDays(1), ct, $"Firewall cihaz sorgusu {g:dd.MM}");
-            foreach (var x in m) log.LogWarning("{G:dd.MM}: {M}", g, x);
-            foreach (var r in l)
+        foreach (var gun in adaylar.GroupBy(x => x.Gun).OrderBy(x => x.Key))
+            foreach (var parca in gun.Select(x => x.Ip).Distinct().Chunk(100))
             {
-                if (!Anahtar(r, out var ip, out int port)) continue;
-                Ekle(Al(izinC, (ip, port)), r, "fw_cihaz"); Ekle(Al(engelC, (ip, port)), r, "fw_engel_cihaz");
+                string liste = string.Join(", ", parca.Select(x => $"\"{x}\""));
+                var (onek, izin) = FwOnek(icAg, $"({dest} IN ({liste}) OR {natDest} IN ({liste}))");
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var (l, m) = await sp.AraAsync($"""
+                    {onek}
+                    | eval ok=if(in(a, {izin}), 1, 0)
+                    | stats values(eval(if(ok=1, fwc, null()))) as fw_cihaz, values(eval(if(ok=0, fwc, null()))) as fw_engel_cihaz by d p
+                    | where isnotnull(fw_cihaz) AND isnotnull(fw_engel_cihaz)
+                    """, gun.Key, gun.Key.AddDays(1), ct, $"Firewall cihaz sorgusu {gun.Key:dd.MM} ({parca.Length} IP)");
+                foreach (var x in m) log.LogWarning("{G:dd.MM}: {M}", gun.Key, x);
+                foreach (var r in l)
+                {
+                    if (!Anahtar(r, out var ip, out int port) || !aday.Contains((ip, port))) continue;
+                    Ekle(Al(izinC, (ip, port)), r, "fw_cihaz"); Ekle(Al(engelC, (ip, port)), r, "fw_engel_cihaz");
+                }
+                log.LogInformation("Engel doldurma {G:dd.MM.yyyy}: {I} IP, {N} satır, {Sn:0} sn", gun.Key, parca.Length, l.Count, sw.Elapsed.TotalSeconds);
             }
-            log.LogInformation("Engel doldurma {G:dd.MM.yyyy}: {N} servis satırı, {Sn:0} sn", g, l.Count, sw.Elapsed.TotalSeconds);
-        }
         var sonuc = engelC.Select(kv => (kv.Key, Engel: kv.Value.Except(izinC.GetValueOrDefault(kv.Key) ?? []).ToList()))
             .Where(x => x.Engel.Count > 0 && (izinC.GetValueOrDefault(x.Key)?.Count ?? 0) > 0).ToList();   // yalnız bir yerde izinli olanlar (servis olarak kayıtlı)
         log.LogInformation("Son {N} günde dış firewall izin verip iç firewall'un engellediği servis: {S}", gunSayisi, sonuc.Count);
@@ -290,7 +313,7 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
     static string OzelDegil(string f) =>
         string.Join(" ", new[] { "10.*", "192.168.*", "127.*", "169.254.*" }.Concat(Enumerable.Range(16, 16).Select(i => $"172.{i}.*")).Select(p => $"NOT {f}={p}"));
 
-    (string Onek, string Izin) FwOnek(List<string> icAg)
+    (string Onek, string Izin) FwOnek(List<string> icAg, string ek = "")
     {
         var s = cfg.GetSection("Firewall"); var f = s.GetSection("Alanlar");
         string index = Ad(s["Index"], "fw_paloalto");
@@ -309,7 +332,7 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
         var vpnZon = ZonListe("VpnZonIcerir", ["ipsec"]);
         string vpnKosul = vpnZon.Count > 0 ? string.Join(" OR ", vpnZon.Select(z => $"like(sz, \"%{z}%\")")) : "1=2";
         string onek = $"""
-            search index={index} {OzelDegil(src)} {zonSuz}
+            search index={index} {OzelDegil(src)} {zonSuz} {ek}
             | eval zad=coalesce('{zone}', ""), sz=lower(replace(zad, "[\\s_\\-]", ""))
             | eval tur=case(sz="", "internet", in(sz, {string.Join(", ", netZon.Select(z => $"\"{z}\""))}), "internet", {vpnKosul}, "vpn", true(), "ozel")
             | eval nat=if(isnull('{natDest}') OR '{natDest}'="" OR '{natDest}'="0.0.0.0", null(), '{natDest}')
