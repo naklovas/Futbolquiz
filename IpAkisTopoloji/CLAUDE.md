@@ -2263,3 +2263,7 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   KAYNAK FW içerir, FW_SON son N gün içinde); her aday yalnız SON GÖRÜLDÜĞÜ gün (FW_SON) sorulur, IP'leri arama satırına `(dest_ip IN (...) OR dest_translated_ip IN (...))` olarak
   (100'lük parçalar; `FwOnek(icAg, ek)` parametresi) konur, stats sonrası `where isnotnull(fw_cihaz) AND isnotnull(fw_engel_cihaz)`; dönen satırlardan yalnız aday (IP, port) alınır.
   Sahte Splunk + test DB: 2 aday IP tek sorguda, ACCESS izin / CORE engel dolduruldu, aynı cihaz dolmadı; giden SPL'de IP süzgeci doğrulandı.
+  LİSTEDEN ÇIKARMA (kullanıcı: "natlanmış ama kesmişiz, dışa açık bile değil; dışarıdan erişilenler listesine de girmemeli"): icEngel olan servis varsayılan olarak
+  diserisim.html listesinde ve kart sayılarında YOK (`dislamaUygula` st.ham'dan süzer); yalnız "⛔ iç firewall'da engelleniyor" kartı / Erişim süzgeci `icengel` bunları gösterir
+  (ACCESS'te kalan yarım kuralların temizliği için). AI risk taramasına da girmez (`DisErisimRisk` aday süzgecinde `x.IcEngel == null`). Excel'de satır + kolonla kalır.
+  Test DB + Playwright: varsayılan listede yok, kartla geliyor, "tüm"de yine yok, konsol hatası yok.

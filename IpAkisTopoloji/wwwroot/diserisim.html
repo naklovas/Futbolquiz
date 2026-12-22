@@ -306,11 +306,15 @@ function dislamaUygula(cizilsin = true) {
   if (!st.ham) return;
   const goster = $("#dislamaGoster").checked, n = st.ham.servisler.filter(x => x.dislama).length;
   $("#dislamaEt").hidden = n === 0 && !st.ham.engel.some(x => x.dislama); $("#dislamaSay").textContent = fmt(n);
-  st.veri.servisler = goster ? st.ham.servisler : st.ham.servisler.filter(x => !x.dislama);
+  // İÇ FIREWALL ENGELİ (kullanıcı: "natlanmış ama kesmişiz, dışarıdan erişilenler listesine de girmemeli"): internetten ulaşmayan servis listede / sayılarda yok;
+  // yalnız "⛔ iç firewall'da engelleniyor" kartı (Erişim süzgeci = icengel) bunları gösterir (ACCESS'te kalan kuralların temizliği için)
+  const ic = $("#erisimSuz").value === "icengel";
+  st.veri.servisler = st.ham.servisler.filter(x => (goster || !x.dislama) && (ic || !x.icEngel));
   st.veri.engel = goster ? st.ham.engel : st.ham.engel.filter(x => !x.dislama);
   if (cizilsin) { alarmCiz(); ciz(); }
 }
 $("#dislamaGoster").addEventListener("change", () => dislamaUygula());
+$("#erisimSuz").addEventListener("change", () => dislamaUygula(false));   // ciz() genel dinleyicide (aşağıda, sonra kaydedilir)
 
 // ---- işlem geçmişi (kim ne yaptı) ----
 const ISLEM_AD = { "inceleme-tasi": "🔎 incelemeye taşıdı", "inceleme-durum": "🔎 inceleme durumu", "inceleme-not": "🔎 inceleme notu", "inceleme-gorusme": "🔎 AI görüşmesini kaydetti",
@@ -564,7 +568,7 @@ function ustCiz() {
     + kart("servis", "vip", s.filter(x => (x.vipTur ?? "").startsWith("vip")).length, "VIP (yük dengeleyici)", "F5 sanal adresi · tıklayınca üyeleri sağ panelde")
     + kart("servis", "dogr", s.filter(yalnizCb).length, "doğrulanmamış (yalnız CB)", "firewall'da karşılığı yok · alarm / AI riske girmez")
     + kart("servis", "kk", s.filter(x => x.erisim === "vpn" || x.erisim === "ozelhat").length, "karşı kurum (VPN / özel hat)", "internet değil · alarm / AI riske girmez")
-    + (s.some(x => x.icEngel) ? kart("servis", "icengel", s.filter(x => x.icEngel).length, "⛔ iç firewall'da engelleniyor", "dış firewall izin veriyor, hedefe ulaşmıyor · alarm dışı") : "")
+    + (st.ham.servisler.some(x => x.icEngel) ? kart("servis", "icengel", st.ham.servisler.filter(x => x.icEngel && (!x.dislama || $("#dislamaGoster").checked)).length, "⛔ iç firewall'da engelleniyor", "NAT / dış firewall izinli ama iç firewall kesiyor · erişilen sayılmaz, listede yok") : "")
     + kart("engel", "", v.engel.length, "yalnız engellenen", `son gün · ${fmt(v.engel.reduce((a, x) => a + x.engel, 0))} deneme`);
 }
 $("#stats").addEventListener("click", e => {
@@ -573,7 +577,7 @@ $("#stats").addEventListener("click", e => {
   if (k.dataset.tab === "servis") {
     $("#gorulme").value = f === "son" ? "1" : "0"; $("#yalnizYeni").checked = f === "yeni"; $("#ertYok").checked = f === "ert"; $("#dmz").value = f === "dmz" ? "disi" : f === "riskli" ? "riskli" : ""; $("#nessus").value = f === "nessus" ? "disi" : ""; $("#kaynak").value = f === "dogr" ? "CBYALNIZ" : ""; $("#vipSuz").value = f === "vip" ? "vip" : ""; $("#erisimSuz").value = f === "kk" ? "kk" : f === "icengel" ? "icengel" : "";
   }
-  st.kart = f; sekme(k.dataset.tab);
+  dislamaUygula(false); st.kart = f; sekme(k.dataset.tab);
 });
 
 function sekme(t) {

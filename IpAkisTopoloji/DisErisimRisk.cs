@@ -161,7 +161,7 @@ sealed partial class DisErisimService
         bool yalnizCb = D.GetValue("RiskYalnizCb", false);
         // karşı kurum (S2S VPN / özel hat) ve VPN ağ geçidi internet erişimi değildir → sorulmaz (DisErisim:RiskKarsiKurum=true ile sorulur)
         bool karsiKurum = D.GetValue("RiskKarsiKurum", false);
-        var adayX = l.Servisler.Where(x => x.Son >= sinir && x.Dislama == null && (yalnizCb || YalnizCb(x) == false) && (karsiKurum || !KarsiKurum(x))).ToList();   // dışlananlar (disdislama.html) sorulmaz
+        var adayX = l.Servisler.Where(x => x.Son >= sinir && x.Dislama == null && (yalnizCb || YalnizCb(x) == false) && (karsiKurum || !KarsiKurum(x)) && x.IcEngel == null).ToList();   // dışlananlar (disdislama.html) ve iç firewall'da engellenenler (internetten ulaşmıyor) sorulmaz
         // SM talepleri (IP'nin rolüne göre özet) satıra ve imzaya girer: yeni talep açılınca satır yeniden değerlendirilir. DisErisim:SmKaniti=false ile kapanır.
         lock (_riskKilit) _riskIs.Mesaj = $"SM erişim talepleri okunuyor ({adayX.Select(x => x.Ip).Distinct().Count()} IP)";
         var sm = D.GetValue("SmKaniti", true) ? await SmTalepleriAsync(adayX.Select(x => x.Ip).ToList(), ct) : new();
