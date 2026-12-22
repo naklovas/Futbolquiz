@@ -13,6 +13,7 @@ using DisErisimServisi;
 //   DisErisimServisi.exe --simdi              → bir kez çalışır (eksik kalan günler, en çok DisErisim:MaxGeriGun) ve çıkar
 //   DisErisimServisi.exe --tarih=2026-11-27   → yalnız o günü (yeniden) tarar ve çıkar
 //   DisErisimServisi.exe --deneme             → Splunk'a sorar, sonucu ekrana yazar, veritabanına YAZMAZ
+//   DisErisimServisi.exe --engel-doldur=30    → geçmiş N günün firewall'unda "izin vermeyip engelleyen" cihazları bulur, FW_ENGEL_CIHAZ'ı BOŞ olan servislere yazar ve çıkar
 // Servis kurulumu (yönetici PowerShell):
 //   sc.exe create "DeltaFlowDisErisim" binPath= "D:\DeltaFlow\DisErisimServisi\DisErisimServisi.exe" start= delayed-auto obj= "DOMAIN\servis_hesabi" password= ...
 // ---------------------------------------------------------------------------
@@ -47,7 +48,7 @@ builder.Logging.AddProvider(new DosyaLog(builder.Configuration["DisErisim:LogKla
     builder.Configuration.GetValue("DisErisim:LogSaklamaGun", 30)));
 builder.Services.AddSingleton<Tarayici>();
 
-bool tekSefer = args.Any(a => a is "--simdi" or "--deneme" || a.StartsWith("--tarih"));
+bool tekSefer = args.Any(a => a is "--simdi" or "--deneme" || a.StartsWith("--tarih") || a.StartsWith("--engel-doldur"));
 if (!tekSefer) builder.Services.AddHostedService<Zamanlayici>();
 
 var host = builder.Build();
@@ -69,7 +70,12 @@ Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 try
 {
     bool deneme = args.Contains("--deneme");
-    if (args.FirstOrDefault(a => a.StartsWith("--tarih")) is { } ta)
+    if (args.FirstOrDefault(a => a.StartsWith("--engel-doldur")) is { } ed)
+    {
+        int n = int.TryParse(ed.Split('=', 2).ElementAtOrDefault(1), out var n0) ? n0 : 30;
+        await t.EngelDoldurAsync(Math.Clamp(n, 1, 90), deneme, cts.Token);
+    }
+    else if (args.FirstOrDefault(a => a.StartsWith("--tarih")) is { } ta)
     {
         if (!DateTime.TryParse(ta.Split('=', 2).ElementAtOrDefault(1), out var gun)) { log.LogError("--tarih=yyyy-aa-gg biçiminde olmalı."); Environment.ExitCode = 2; return; }
         await t.GunuTaraAsync(gun.Date, deneme, cts.Token);

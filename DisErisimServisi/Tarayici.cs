@@ -73,6 +73,64 @@ sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
         catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning("DeltaFlow AI risk taraması tetiklenemedi: {H}", ex.Message); }
     }
 
+    // GEÇMİŞİ DOLDURMA (kullanıcı: ACCESS izin / CORE engel olan servis 19.12'den beri görülmediği için FW_ENGEL_CIHAZ hiç dolmadı, alarmda kaldı): son N günün her günü için
+    // YALNIZ cihaz sorgusu (servis başına izin veren / engelleyen firewall'lar), pencere boyunca birleştirilir; engelleyen − izin veren boş değilse FW_ENGEL_CIHAZ BOŞ olan
+    // servislere yazılır (gece taramasının yazdığına dokunulmaz). Diğer kolonlar, toplamlar, günlük tablolar değişmez. --deneme ile yalnız ekrana.
+    public async Task EngelDoldurAsync(int gunSayisi, bool deneme, CancellationToken ct)
+    {
+        var mesaj = new List<string>();
+        var icAg = await IcAglarAsync(mesaj, ct);
+        var (onek, izin) = FwOnek(icAg);
+        using var sp = new Splunk(cfg, log);
+        var izinC = new Dictionary<(string, int), HashSet<string>>();
+        var engelC = new Dictionary<(string, int), HashSet<string>>();
+        HashSet<string> Al(Dictionary<(string, int), HashSet<string>> d, (string, int) k) { if (!d.TryGetValue(k, out var h)) d[k] = h = []; return h; }
+        for (var g = DateTime.Today.AddDays(-gunSayisi); g < DateTime.Today; g = g.AddDays(1))
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var (l, m) = await sp.AraAsync($"""
+                {onek}
+                | eval ok=if(in(a, {izin}), 1, 0)
+                | stats values(eval(if(ok=1, fwc, null()))) as fw_cihaz, values(eval(if(ok=0, fwc, null()))) as fw_engel_cihaz by d p
+                """, g, g.AddDays(1), ct, $"Firewall cihaz sorgusu {g:dd.MM}");
+            foreach (var x in m) log.LogWarning("{G:dd.MM}: {M}", g, x);
+            foreach (var r in l)
+            {
+                if (!Anahtar(r, out var ip, out int port)) continue;
+                Ekle(Al(izinC, (ip, port)), r, "fw_cihaz"); Ekle(Al(engelC, (ip, port)), r, "fw_engel_cihaz");
+            }
+            log.LogInformation("Engel doldurma {G:dd.MM.yyyy}: {N} servis satırı, {Sn:0} sn", g, l.Count, sw.Elapsed.TotalSeconds);
+        }
+        var sonuc = engelC.Select(kv => (kv.Key, Engel: kv.Value.Except(izinC.GetValueOrDefault(kv.Key) ?? []).ToList()))
+            .Where(x => x.Engel.Count > 0 && (izinC.GetValueOrDefault(x.Key)?.Count ?? 0) > 0).ToList();   // yalnız bir yerde izinli olanlar (servis olarak kayıtlı)
+        log.LogInformation("Son {N} günde dış firewall izin verip iç firewall'un engellediği servis: {S}", gunSayisi, sonuc.Count);
+        if (deneme)
+        {
+            foreach (var x in sonuc.Take(200)) Console.WriteLine($"  {x.Key.Item1}:{x.Key.Item2}  izin: {Birlestir(izinC[x.Key], 80)}  ENGELLEYEN: {Birlestir(x.Engel, 80)}");
+            return;
+        }
+        var dt = new DataTable();
+        dt.Columns.Add("IP", typeof(string)); dt.Columns.Add("PORT", typeof(int)); dt.Columns.Add("C", typeof(string));
+        foreach (var x in sonuc) dt.Rows.Add(x.Key.Item1, x.Key.Item2, Birlestir(x.Engel, 400));
+        await using var c = new SqlConnection(Baglanti);
+        await c.OpenAsync(ct);
+        await using var tx = (SqlTransaction)await c.BeginTransactionAsync(ct);
+        if (await KolonSayisiAsync(c, tx, TAna, ["FW_ENGEL_CIHAZ"], ct) != 1)
+            throw new InvalidOperationException("FW_ENGEL_CIHAZ kolonu yok: önce sql/dis_erisim.sql'i doku DB'de çalıştırın.");
+        await using (var cmd = new SqlCommand("CREATE TABLE #E (IP VARCHAR(45), PORT INT, C NVARCHAR(400));", c, tx)) await cmd.ExecuteNonQueryAsync(ct);
+        using (var bc = new SqlBulkCopy(c, SqlBulkCopyOptions.Default, tx) { DestinationTableName = "#E", BulkCopyTimeout = 600 })
+        {
+            foreach (DataColumn col in dt.Columns) bc.ColumnMappings.Add(col.ColumnName, col.ColumnName);
+            await bc.WriteToServerAsync(dt, ct);
+        }
+        int n;
+        await using (var cmd = new SqlCommand($"UPDATE t SET FW_ENGEL_CIHAZ = e.C FROM {TAna} t JOIN #E e ON t.IP = e.IP AND t.PORT = e.PORT WHERE t.FW_ENGEL_CIHAZ IS NULL", c, tx)
+            { CommandTimeout = 600 })
+            n = await cmd.ExecuteNonQueryAsync(ct);
+        await tx.CommitAsync(ct);
+        log.LogInformation("FW_ENGEL_CIHAZ dolduruldu: {N} servis (boş olanlar).", n);
+    }
+
     public async Task GunuTaraAsync(DateTime gun, bool deneme, CancellationToken ct)
     {
         DateTime bas = gun.Date, bit = gun.Date.AddDays(1);

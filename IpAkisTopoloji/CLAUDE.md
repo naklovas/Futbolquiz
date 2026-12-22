@@ -2252,3 +2252,7 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   kart "⛔ iç firewall'da engelleniyor" + Erişim süzgecinde "icengel", sağ panelde "İç firewall" satırı (engel / izin sayısı, izin veren cihaz), Excel "İÇ FIREWALL ENGELİ (ULAŞMIYOR OLABİLİR)".
   ESKİ VERİ: kolon gece servisinin bir sonraki çalışmasında dolar; hemen görmek için ALTER'dan sonra `DisErisimServisi.exe --tarih=<dün>` (aynı gün yeniden tarama toplamları iki kez saymaz).
   Yalnız son taramada görülen servislerde dolar; AI risk satırı değiştiği için (IMZA) bu servisler sonraki risk taramasında yeniden değerlendirilir. Test DB + Playwright (kart / süzgeç / rozet / panel); gece servisi derlendi, sahte Splunk'la çalıştırılmadı.
+  GEÇMİŞİ DOLDURMA (kullanıcı ekranı: ACCESS allow (kural 763) → CORE CLEANUP-DROP olan servis son 19.12'de görülmüştü, sonraki taramalarda görülmediği için FW_ENGEL_CIHAZ hiç dolmadı, alarmda
+  kaldı): gece servisine `--engel-doldur=N` (varsayılan 30, en çok 90; `--deneme` ile yalnız ekrana) — `Tarayici.EngelDoldurAsync`: son N günün HER GÜNÜ için yalnız cihaz sorgusu
+  (`stats values(izin cihazları) values(engel cihazları) by d p`), pencere boyunca birleşir; en az bir cihazda izinli ve engelleyen − izin veren boş değilse FW_ENGEL_CIHAZ'ı NULL olan
+  servislere UPDATE (gece taramasının yazdığına dokunmaz; toplamlar / günlük tablolar değişmez). Sahte Splunk + test DB ile: ACCESS izin / CORE engel dolduruldu, aynı cihazda izin + engel dolmadı.
