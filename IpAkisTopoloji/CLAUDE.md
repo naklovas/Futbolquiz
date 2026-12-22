@@ -2241,3 +2241,14 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   Artık sıra: IP + port > `env.Match` "vip" (ERT VIP_IP + VIP_PORT, sistem portu hariç) → "<ad> (VIP)" > havuz üyelerinin (vip_envanteri üye IP + üye portu, `Match` ip-port / vip) ERT
   uygulamaları → "<ad> (havuz üyelerinden)" > IP'nin uygulamaları "(IP)" > ERT VIP_IP başka port "(VIP, başka port)". diserisim.html VIP sütununda "▸ N üye sunucu" (üye satırında
   "▸ N VIP") → satırın ALTINDA `tr.vipAlt` içinde `vipTablo` (sağ paneldekiyle aynı tablo; sağ panel açılmaz; `st.vipAcik`, `vipAcHucre`, `data-vipac`). Test DB + Playwright'la denendi.
+- **İç firewall engeli — "core'a gelmeye çalışıyor, ulaşmıyor"** (kullanıcı: "ACCESS'te kural var, Opinnate'te de allow geliyor; ama CORE FW'ye geçmeye çalışırken hep deny yiyor; biz bunu core segment
+  olarak algılıyoruz — core'a geliyor diyemeyiz, gelmeye çalışıyor diye belirtelim; core olduğu için alarm oluyor, risk düzeyi artıyor"): aynı oturum ACCESS'te allow, CORE'da deny olarak iki kez
+  loglanıyor; servis "izinli" sayılıyordu. GECE SERVİSİ: firewall servis sorgusuna `values(eval(if(ok=0, fwc, null()))) as fw_engel_cihaz`; `Servis.EngelCihaz`; yazılan
+  FW_ENGEL_CIHAZ = engelleyen − izin veren cihazlar (bu servise hiç izin vermeyip engelleyen firewall'lar), son taramanın değeri (MERGE'de SON_TARAMA koşuluyla, COALESCE değil; kolon yoksa
+  yazılmaz + çalışma uyarısı). sql/dis_erisim.sql sonuna guarded ALTER. DELTAFLOW: `DeServis.FwEngelCihaz` (ayrı SELECT, 207 sessiz), `IcEngel = IcEngelHesapla(x)` — FW_ENGEL_CIHAZ dolu VE
+  KAYNAK = "FW" (Carbon Black hedefte gelen bağlantı gördüyse ulaşmıştır) VE son gün engel ≥ izinli oturumun yarısı. Sonuç: `RiskliDomain` IcEngel'de false (core / test zorlaması ve
+  "🚨 Core / test" kartı yok), alarm bandına düşmez (JS `!x.icEngel`), AI risk satırına "İÇ FIREWALL ENGELİ … hedefe ULAŞMIYOR", servis bağlamına satır, kanıt kuralı 6 "İç firewall engeli =
+  ulaşmıyor" (risk düşük; bulgu: dış firewall kuralı gereğinden geniş). Sayfa: kaynak hücresinde turuncu "⛔ <cihaz> engelliyor · ulaşmıyor" (`icEngelR`), DMZ hücresinde "CORE · ulaşmıyor",
+  kart "⛔ iç firewall'da engelleniyor" + Erişim süzgecinde "icengel", sağ panelde "İç firewall" satırı (engel / izin sayısı, izin veren cihaz), Excel "İÇ FIREWALL ENGELİ (ULAŞMIYOR OLABİLİR)".
+  ESKİ VERİ: kolon gece servisinin bir sonraki çalışmasında dolar; hemen görmek için ALTER'dan sonra `DisErisimServisi.exe --tarih=<dün>` (aynı gün yeniden tarama toplamları iki kez saymaz).
+  Yalnız son taramada görülen servislerde dolar; AI risk satırı değiştiği için (IMZA) bu servisler sonraki risk taramasında yeniden değerlendirilir. Test DB + Playwright (kart / süzgeç / rozet / panel); gece servisi derlendi, sahte Splunk'la çalıştırılmadı.

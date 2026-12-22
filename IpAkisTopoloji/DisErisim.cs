@@ -34,6 +34,11 @@ record DeServis(string Ip, int Port, DateTime? Ilk, DateTime? Son, DateTime? FwI
     public DateTime? KkSon { get; set; }
     public string? KkZon { get; set; }
     public DateTime? ZonTarama { get; set; }  // null = zon bilgisi olmayan eski kayıt
+    // İÇ FIREWALL ENGELİ (kullanıcı: "ACCESS'te kural var allow, ama CORE FW'ye geçerken hep deny yiyor; core'a geliyor diyemeyiz, core'a gelmeye çalışıyor diyelim —
+    // core olduğu için alarm oluyor, risk artıyor"): FwEngelCihaz = son taramada bu servise gelen oturumları engelleyip hiç izin vermeyen firewall(lar) (gece servisi
+    // FW_ENGEL_CIHAZ); IcEngel = o cihaz(lar) — yalnız firewall kanıtı varsa (Carbon Black hedefte gelen bağlantı görmediyse) ve son gün engel ≥ izinli oturumun yarısıysa.
+    public string? FwEngelCihaz { get; set; }
+    public string? IcEngel { get; set; }
     public string? FwCihaz { get; set; }      // izinli oturumların görüldüğü firewall(lar), " | " ile (gece servisi FW_CIHAZ; null = eski kayıt / yalnız CB)
     public string? Erisim { get; set; }       // internet | vpn (S2S VPN) | ozelhat (karşı kurum özel hattı) | vpngw (VPN ağ geçidi: IKE / IPsec) | null (yalnız CB)
     public string? ErisimNot { get; set; }
@@ -117,6 +122,9 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
     internal async Task<HashSet<string>> DisErisilenlerAsync(CancellationToken ct) =>
         (await OkuAsync($"SELECT IP, PORT FROM {TAna}", r => $"{Convert.ToString(r.GetValue(0))}:{Convert.ToInt32(r.GetValue(1))}", ct)).ToHashSet();
 
+    // Dış firewall izin veriyor ama iç firewall (ör. CORE) bu servise gelenleri engelliyor → hedefe ulaşmıyor olabilir. Carbon Black hedefte gelen bağlantı gördüyse ulaşmıştır.
+    internal static string? IcEngelHesapla(DeServis x) =>
+        x.FwEngelCihaz is { Length: > 0 } c && x.Kaynak == "FW" && (x.SonEngel ?? 0) > 0 && (x.SonEngel ?? 0) * 2 >= (x.SonOturum ?? 0) ? c : null;
     // Yalnız Carbon Black'te görülen servis = doğrulanmamış (firewall'da dışarıdan izinli oturum yok)
     internal static bool YalnizCb(DeServis x) => x.Kaynak == "CB";
     // Karşı kurum (S2S VPN / özel hat) ya da VPN ağ geçidi: internet erişimi sayılmaz → alarm bandına ve AI risk taramasına girmez
@@ -210,6 +218,13 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
             var fw = (await OkuAsync($"SELECT IP, PORT, FW_CIHAZ FROM {TAna} WHERE FW_CIHAZ IS NOT NULL", r => (r.GetString(0), r.GetInt32(1), St(r, 2)), ct))
                 .ToDictionary(z => (z.Item1, z.Item2), z => z.Item3);
             foreach (var x in servis) if (fw.TryGetValue((x.Ip, x.Port), out var f)) x.FwCihaz = f;
+        }
+        catch (SqlException ex) when (ex.Number == 207) { }
+        try
+        {
+            var fe = (await OkuAsync($"SELECT IP, PORT, FW_ENGEL_CIHAZ FROM {TAna} WHERE FW_ENGEL_CIHAZ IS NOT NULL", r => (r.GetString(0), r.GetInt32(1), St(r, 2)), ct))
+                .ToDictionary(z => (z.Item1, z.Item2), z => z.Item3);
+            foreach (var x in servis) if (fe.TryGetValue((x.Ip, x.Port), out var f)) { x.FwEngelCihaz = f; x.IcEngel = IcEngelHesapla(x); }
         }
         catch (SqlException ex) when (ex.Number == 207) { }
         Sure($"servis tablosu ({servis.Count:N0} satır)");
@@ -313,7 +328,8 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
     {
         "EPG" => "DMZ (EPG adında DMZ geçiyor — en net gösterge)", "domain" => "DMZ (domain'inde host / acc)", _ => "DMZ (IP aralığı 172.16 / 172.22 — zayıf gösterge)"
     } : sinif is { } s ? $"{s} domaini — iç ağ; internetten erişim CİDDİ RİSKTİR" : "belirsiz (EPG / domain / IP aralığından DMZ ya da core / test çıkmadı)";
-    internal bool RiskliDomain(DeServis x) => x.DomainSinif is { } s && s != "DMZ";
+    // core / test domaini riskli — iç firewall engelliyorsa (IcEngel) internetten ulaşmıyor, core riski sayılmaz
+    internal bool RiskliDomain(DeServis x) => x.DomainSinif is { } s && s != "DMZ" && x.IcEngel == null;
 
     DeGun Gun(SqlDataReader r) => new(r.GetDateTime(0), r.GetString(1), r.GetInt32(2), r.GetInt64(3), r.GetInt32(4), r.GetInt64(5), r.GetInt32(6), r.GetBoolean(7),
         r.GetBoolean(8), Dt(r, 9), Dt(r, 10));
@@ -470,11 +486,12 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
         static object? T(DateTime? d) => d?.ToString("dd.MM.yyyy HH:mm:ss");
         static string DmzMetin(bool? d) => d switch { true => "DMZ'de", false => "DMZ DIŞI", _ => "bilinmiyor" };
         var s1 = new List<object?[]> { new object?[] { "IP", "PORT", "NESSUS DMZ", "DMZ NOTU", "ERT UYGULAMA", "ERT SUNUCU", "MSY / ÇSY", "VM ADI", "VM İŞLETİM SİSTEMİ", "VM GÜÇ", "SEGMENT", "DOMAIN", "DMZ SINIFI", "DMZ DAYANAĞI", "EPG", "VLAN", "VIP", "VIP ÜYELERİ", "ETİKETLER",
-            "İLK GÖRÜLME", "SON GÖRÜLME", "YENİ", "SON GÜN OTURUM", "SON GÜN DIŞ IP", "SON GÜN ENGELLENEN", "TOPLAM OTURUM", "GÖRÜLDÜĞÜ GÜN", "KAYNAK", "DOĞRULAMA", "ERİŞİM TÜRÜ", "KARŞI KURUM ZONU", "FIREWALL (CİHAZ)",
+            "İLK GÖRÜLME", "SON GÖRÜLME", "YENİ", "SON GÜN OTURUM", "SON GÜN DIŞ IP", "SON GÜN ENGELLENEN", "TOPLAM OTURUM", "GÖRÜLDÜĞÜ GÜN", "KAYNAK", "DOĞRULAMA", "ERİŞİM TÜRÜ", "KARŞI KURUM ZONU", "FIREWALL (CİHAZ)", "İÇ FIREWALL ENGELİ (ULAŞMIYOR OLABİLİR)",
             "FIREWALL İLK", "FIREWALL SON", "CARBON BLACK İLK", "CARBON BLACK SON", "PUBLIC HEDEF (NAT ÖNCESİ)", "FIREWALL KURALI", "APP-ID", "EXE (CARBON BLACK)", "SUNUCU (CARBON BLACK)", "EXE YORUMU (AI)" } };
         s1.AddRange(servis.Select(x => new object?[] { x.Ip, x.Port, DmzMetin(x.Dmz), x.DmzNot, x.Uygulama, x.ErtSunucu, VmMetin(x.VmKaynak, x.VmVip), x.VmAd, x.VmOs, x.VmGuc, x.Segment, x.Kurum, x.DomainSinif, x.DmzKaynak, x.Epg, x.Vlan, x.Vip, x.VipUyeler == null ? null : string.Join(" | ", x.VipUyeler),
             x.Etiketler == null ? null : string.Join(", ", x.Etiketler), T(x.Ilk), T(x.Son),
             x.Ilk != null && sonGun != null && x.Ilk.Value.Date > sonGun.Value.Date.AddDays(-yeniGun) ? "evet" : "", x.SonOturum, x.SonDisIp, x.SonEngel, x.Toplam, x.Gun, x.Kaynak, YalnizCb(x) ? "doğrulanmamış (yalnız Carbon Black)" : "firewall kanıtlı", ErisimMetin(x), x.KkZon, x.FwCihaz,
+            x.IcEngel is { } ie ? $"{ie} engelliyor — dış firewall izin veriyor, hedefe ulaşmıyor olabilir" : null,
             T(x.FwIlk), T(x.FwSon), T(x.CbIlk), T(x.CbSon), x.DisHedef, x.Kural, x.FwUygulama, x.Exe, x.Sunucu, ExeAiMetin(x.Exe) }));
         var s2 = new List<object?[]> { new object?[] { "TARİH", "IP", "PORT", "NESSUS DMZ", "ERT UYGULAMA", "ERT SUNUCU", "MSY / ÇSY", "VM ADI", "VM İŞLETİM SİSTEMİ", "VM GÜÇ", "SEGMENT", "DOMAIN", "VIP", "ENGELLENEN OTURUM", "ENGELLENEN DIŞ IP" } };
         s2.AddRange(engel.Select(x => new object?[] { x.Tarih.ToString("dd.MM.yyyy"), x.Ip, x.Port, DmzMetin(x.Dmz), x.Uygulama, x.ErtSunucu, VmMetin(x.VmKaynak, x.VmVip), x.VmAd, x.VmOs, x.VmGuc, x.Segment, x.Kurum, x.Vip, x.Engel, x.EngelDisIp }));

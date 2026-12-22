@@ -125,3 +125,10 @@ GO
 -- ---------------------------------------------------------------------------
 IF COL_LENGTH('dbo.DF_DIS_ERISIM', 'FW_CIHAZ') IS NULL ALTER TABLE dbo.DF_DIS_ERISIM ADD FW_CIHAZ NVARCHAR(400) NULL;
 GO
+
+-- ---------------------------------------------------------------------------
+-- İÇ FIREWALL ENGELİ (22.12.2026; yeniden çalıştırmak zararsız): bu servise gelen oturumları ENGELLEYİP hiç izin vermeyen firewall(lar) — örn. ACCESS izin
+-- veriyor ama CORE FW engelliyor. Son taramanın değeri yazılır (NULL = yok / eski kayıt). DeltaFlow engel / izin oranıyla "ulaşmıyor olabilir" der.
+-- ---------------------------------------------------------------------------
+IF COL_LENGTH('dbo.DF_DIS_ERISIM', 'FW_ENGEL_CIHAZ') IS NULL ALTER TABLE dbo.DF_DIS_ERISIM ADD FW_ENGEL_CIHAZ NVARCHAR(400) NULL;
+GO

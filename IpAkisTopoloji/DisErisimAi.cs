@@ -168,6 +168,10 @@ sealed partial class DisErisimService
          "Erişim türü 'karşı kurum · S2S VPN' (kaynak zonu adında ipsec geçen) ya da 'karşı kurum · özel hat' (core-l3-sw, zone_… gibi zonlar) olan erişim İNTERNETTEN DEĞİLDİR: " +
          "tanımlı bir kurumun VPN tüneli ya da kiralık / özel hattıdır. 'İnternete açık' deme; erişimin o kuruma gerçekten gerekip gerekmediğini ve kapsamını (port, kaynak IP) sorgula. " +
          "'VPN ağ geçidi' (UDP 500 / 4500, IKE / IPsec) internete açık olması GEREKEN tünel ucudur; risk yalnız cihazın sürümü / yamasıdır."),
+        ("İç firewall engeli = ulaşmıyor",
+         "'İÇ FIREWALL ENGELİ' satırı varsa: dış firewall (ör. ACCESS) bu oturumlara izin veriyor ama içerideki bir firewall (ör. CORE) bu servise gelen oturumların hepsini engelliyor; " +
+         "internetten ERİŞİLMEYE ÇALIŞILIYOR ama hedefe ULAŞMIYOR (Carbon Black'te de hedefte gelen bağlantı yok). Core / test domaininde olsa bile 'internetten erişilen core servisi' deme; " +
+         "risk düşüktür. Bulgu: dış firewall kuralı gereğinden geniş — daraltılmalı ya da iç firewall'daki engel bilinçli mi doğrulanmalı."),
     ];
     internal static string KanitKurallariMetin => "KANIT KURALLARI:\n" + string.Join("\n", KanitKurallari.Select(k => $"- {k.Ad}: {k.Metin}"));
 
@@ -218,6 +222,7 @@ sealed partial class DisErisimService
         if (x.Etiketler is { Count: > 0 } et) sb.AppendLine($"- Etiketler: {string.Join(", ", et)}");
         if (x.Erisim != null) sb.AppendLine($"- Erişim türü (firewall kaynak zonu): {ErisimMetin(x)}");
         if (x.FwCihaz != null) sb.AppendLine($"- Görüldüğü firewall: {x.FwCihaz}");
+        if (x.IcEngel != null) sb.AppendLine($"- İÇ FIREWALL ENGELİ: {x.IcEngel} bu servise gelen oturumların hepsini engelliyor (son gün engel {x.SonEngel}, izinli {x.SonOturum}) — dış firewall izin veriyor, hedefe ULAŞMIYOR (kural 'İç firewall engeli').");
         sb.AppendLine($"- DMZ sınıfı: {SinifMetin(x.DomainSinif, x.DmzKaynak)} · EPG: {x.Epg ?? "-"} (Nessus DMZ asset'i eksik olabilir; bu sınıf esastır)");
         sb.AppendLine($"- Nessus DMZ asset'inde: {(x.Dmz == true ? "evet" : x.Dmz == false ? "HAYIR" : "bilinmiyor")}{(x.DmzNot != null ? " (" + x.DmzNot + ")" : "")}");
         foreach (var e in exeAi) sb.AppendLine($"- Exe ön yorumu ({e.Exe}): {e.Ne} · {e.Kategori} · olası yanlış alarm: {e.YanlisAlarm} · {e.Aciklama}");

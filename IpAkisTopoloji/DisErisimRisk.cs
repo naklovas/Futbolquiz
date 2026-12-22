@@ -112,6 +112,7 @@ sealed partial class DisErisimService
         string dmz = x.DomainSinif == "DMZ" ? $"EVET ({x.DmzKaynak}) · Nessus {nessus}" : x.DomainSinif is { } ds ? $"HAYIR — {ds} DOMAIN (iç ağ; dışarıdan erişim beklenmez) · Nessus {nessus}"
             : x.Dmz == true ? "EVET (Nessus)" : $"HAYIR (EPG / domain / IP aralığı DMZ değil, Nessus {nessus})";
         string kural = x.Kural == null ? "-" : x.Kural.Length > 60 ? x.Kural[..60] + "…" : x.Kural;
+        if (x.IcEngel != null) dmz += $" | İÇ FIREWALL ENGELİ: {x.IcEngel} hepsini engelliyor — hedefe ULAŞMIYOR";
         return $"{x.Ip}:{x.Port} | kaynak {kaynak} | son gün izinli oturum {Kaba(x.SonOturum)}, dış IP {Kaba(x.SonDisIp)} | engellenen {Kaba(x.SonEngel)} | " +
             $"görüldüğü gün {x.Gun} | ERT: {x.Uygulama ?? "YOK"} | segment {x.Segment ?? "-"} (EPG {x.Epg ?? "-"}) · domain {x.Kurum ?? "-"} | VIP {x.Vip ?? "-"} | DMZ {dmz} | " +
             $"exe {(exeler.Count > 0 ? string.Join(", ", exeler) : "-")} | kural {kural} | App-ID {x.FwUygulama ?? "-"}" + (sm != null ? $" | {sm}" : "");
