@@ -170,6 +170,9 @@
   details summary { cursor: pointer; font-size: 13px; }
   [hidden] { display: none !important; }
   .neYapildi { margin: 6px 0; padding-left: 18px; } .neYapildi li { margin-bottom: 5px; line-height: 1.45; }
+  tr.vipAlt > td { background: var(--bg, #f6f7f9); padding: 6px 10px 10px 28px; white-space: normal; }
+  tr.vipAlt h3 { font-size: 13px; margin: 2px 0 6px; } .vipAltIc { max-width: 1100px; }
+  a.vipAc { font-size: 11.5px; white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -670,12 +673,13 @@ function ciz() {
     bas = `<tr>${TH("servis", "Servis")}${st.risk?.acik ? TH("risk", "AI risk") : ""}${TH("dmz", "DMZ (EPG / domain)")}${TH("nessus", "Nessus DMZ")}${TH("uyg", "Uygulama (ERT)")}${TH("vm", "MSY / ÇSY")}${TH("dom", "Domain")}${TH("seg", "Segment")}<th>VIP</th>${TH("ilk", "İlk görülme")}${TH("son", "Son görülme")}
       ${TH("oturum", "Son gün oturum")}${TH("disip", "Dış IP")}${TH("engel", "Engellenen")}<th>14 gün</th>${TH("toplam", "Toplam")}${TH("gun", "Gün")}<th>Kaynak</th><th>Kural / exe</th>${st.ai?.acik ? TH("ai", "Exe yorumu (AI)") : ""}</tr>`;
     satirlar = l.slice(0, st.limit).map((x, i) => `<tr data-i="${i}" class="${st.secili === x ? "sec" : ""}"><td>${servisHucre(x)}</td>${st.risk?.acik ? `<td>${riskHucre(x)}</td>` : ""}<td>${dmzHucre(x)}</td><td>${nessusHucre(x)}</td><td>${uygHucre(x)}</td><td>${vmHucre(x)}</td><td>${domHucre(x)}</td><td>${segHucre(x)}</td>
-      <td class="small"><span class="kisa" title="${esc(x.vip ?? "")}">${esc(x.vip ?? "")}</span></td>
+      <td class="small">${vipAcHucre(x)}</td>
       <td class="small">${tarih(x.ilk)}${yeniMi(x) ? ` <span class="r yeni">yeni</span>` : ""}</td><td class="small">${tarih(x.son)}</td>
       <td class="num">${sonGunMu(x) ? fmt(x.sonOturum) : `<span class="muted">—</span>`}</td><td class="num">${sonGunMu(x) ? fmt(x.sonDisIp) : ""}</td>
       <td class="num">${x.sonEngel ? `<span class="err">${fmt(x.sonEngel)}</span>` : ""}</td>
       <td>${spark(x.seri, x.engelSeri)}</td><td class="num">${fmt(x.toplam)}</td><td class="num">${fmt(x.gun)}</td><td>${kaynakR(x.kaynak)}${erisimR(x)}${fwListe(x).length ? `<div class="small muted" title="Görüldüğü firewall: ${esc(fwListe(x).join(", "))}">${esc(fwListe(x).slice(0, 2).join(", "))}${fwListe(x).length > 2 ? ` +${fwListe(x).length - 2}` : ""}</div>` : ""}</td>
-      <td class="small kir">${esc(x.kural ?? "")}${x.exe ? `<div class="mono muted">${esc(x.exe.split(" | ").map(e => e.split("\\").pop()).join(", "))}</div>` : ""}</td>${st.ai?.acik ? `<td class="kir">${aiHucre(x)}</td>` : ""}</tr>`);
+      <td class="small kir">${esc(x.kural ?? "")}${x.exe ? `<div class="mono muted">${esc(x.exe.split(" | ").map(e => e.split("\\").pop()).join(", "))}</div>` : ""}</td>${st.ai?.acik ? `<td class="kir">${aiHucre(x)}</td>` : ""}</tr>`
+      + (vipAcik(x) ? `<tr class="vipAlt"><td colspan="40"><div class="vipAltIc">${vipTablo(x)}</div></td></tr>` : ""));
     bos = st.veri.servisler.length ? "Süzgece uyan servis yok." : "Henüz internetten erişilen servis kaydı yok.";
   } else if (st.tab === "engel") {
     const q = $("#q").value.trim().toLocaleLowerCase("tr"), kur = $("#kurum").value;
@@ -737,6 +741,9 @@ $("#head").addEventListener("click", e => {
   st.sira = { k: th.dataset.s, y: st.sira.k === th.dataset.s ? -st.sira.y : (["servis", "uyg", "seg", "dom", "dmz", "nessus", "ai", "risk"].includes(th.dataset.s) ? 1 : -1) }; ciz();
 });
 $("#body").addEventListener("click", e => {
+  const va = e.target.closest("[data-vipac]");
+  if (va) { e.preventDefault(); e.stopPropagation(); st.vipAcik ??= new Set(); const k = va.dataset.vipac; if (st.vipAcik.has(k)) st.vipAcik.delete(k); else st.vipAcik.add(k); ciz(); return; }
+  if (e.target.closest("tr.vipAlt") && !e.target.closest("[data-acsrv]")) return;
   const sv = e.target.closest("[data-acsrv]");
   if (sv) { e.preventDefault(); const x = (st.ham?.servisler ?? st.veri.servisler).find(s => `${s.ip}:${s.port}` === sv.dataset.acsrv); if (x) ac(x); else alert("Bu servis artık listede yok."); return; }
   const tr = e.target.closest("tr[data-i]");
@@ -766,6 +773,11 @@ function islemPanelHtml(d) {
     ${l.length ? `<ul class="neYapildi">${l.slice(0, 50).map(x => { const c = islemCumle(x);
       return `<li><b>${esc(c.cumle)}</b> — ${esc(c.kim)} <span class="sub">· ${tarih(x.tarih)}</span>${x.islem !== "inceleme-durum" && x.detay ? `<div class="small muted">${x.islem === "gece" ? x.detay : esc(x.detay)}</div>` : ""}</li>`; }).join("")}</ul>` : `<div class="sub">Bu servis için kayıtlı işlem yok.</div>`}</details>`;
 }
+// GRID'DE VIP ÜYELERİ (kullanıcı: "VIP olanların alttaki sunucularını tıklayınca alta getir"): VIP sütunundaki "▸ N üye" satırın altına havuz üyelerini açar
+// (üye satırında "▸ N VIP" üyesi olunan VIP'leri); sağ panel açılmaz. Açık olanlar st.vipAcik (ip:port).
+const vipAcik = x => (x.vipUyeDetay ?? []).length > 0 && (st.vipAcik ??= new Set()).has(`${x.ip}:${x.port}`);
+const vipAcHucre = x => { const n = (x.vipUyeDetay ?? []).length, v = (x.vipTur ?? "").startsWith("vip");
+  return `<span class="kisa" title="${esc(x.vip ?? "")}">${esc(x.vip ?? "")}</span>${n ? `<div><a href="#" class="vipAc" data-vipac="${esc(x.ip)}:${x.port}">${vipAcik(x) ? "▾" : "▸"} ${fmt(n)} ${v ? "üye sunucu" : "VIP"}</a></div>` : ""}`; };
 function vipTablo(x) {
   const l = x.vipUyeDetay ?? []; if (!l.length) return "";
   const vip = (x.vipTur ?? "").startsWith("vip");

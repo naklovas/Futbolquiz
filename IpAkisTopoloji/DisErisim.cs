@@ -325,15 +325,23 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
         string p = port.ToString();
         var apps = env.AppsOnIp(ip);
         var portAd = apps.Where(h => h.Port == p).Select(h => h.AppName).OfType<string>().Distinct().ToList();
-        var vipAd = apps.Where(h => h.VipIp == ip && h.VipPort == p).Select(h => h.AppName).OfType<string>().Distinct().ToList();
+        // VIP UYGULAMASI (kullanıcı: "VIP'lerde uygulama ilişkisi var, onları getirmiyoruz, yalnız sunuculara geliyor"): eskiden AppsOnIp (ERT IPADDRESS) içinde VIP_IP aranıyordu —
+        // VIP adresi IPADDRESS'te olmadığından hep boştu. Sıra: IP + port > ERT VIP_IP + VIP_PORT > havuz üyelerinin (üye IP + üye port) ERT uygulaması > IP'nin uygulamaları > ERT VIP_IP (her port)
+        var mt = env.Match(ip, p);
+        var vipAd = mt.Kind == "vip" ? mt.Apps.Select(h => h.AppName).OfType<string>().Where(a => a.Length > 0 && !env.IsSystemApp(a)).Distinct().ToList() : [];
         var ipAd = env.AppNamesOnIp(ip);
-        uyg(portAd.Count > 0 ? string.Join(" | ", portAd) : vipAd.Count > 0 ? string.Join(" | ", vipAd) : ipAd.Count > 0 ? string.Join(" | ", ipAd.Take(4)) + " (IP)" : null);
+        var uyeler = env.VipMembers(ip, p);
+        var uyeAd = vipAd.Count > 0 || portAd.Count > 0 ? [] : uyeler.Select(u => env.Match(u.Ip, u.Port) is { Kind: "ip-port" or "vip" } um ? um.Apps.Select(h => h.AppName).FirstOrDefault(a => !string.IsNullOrEmpty(a) && !env.IsSystemApp(a)) : null)
+            .OfType<string>().Distinct().ToList();
+        var vipIpAd = mt.Kind == "vip-ip" ? mt.Apps.Select(h => h.AppName).OfType<string>().Where(a => a.Length > 0).Distinct().ToList() : [];
+        uyg(portAd.Count > 0 ? string.Join(" | ", portAd) : vipAd.Count > 0 ? string.Join(" | ", vipAd) + " (VIP)"
+            : uyeAd.Count > 0 ? string.Join(" | ", uyeAd.Take(4)) + " (havuz üyelerinden)"
+            : ipAd.Count > 0 ? string.Join(" | ", ipAd.Take(4)) + " (IP)" : vipIpAd.Count > 0 ? string.Join(" | ", vipIpAd.Take(4)) + " (VIP, başka port)" : null);
         sunucu(apps.Select(h => h.UnixName).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)));
         var s = env.FindSegment(ip);
         seg(s?.Label, s?.Domain, s?.Vlan);
         // Kullanıcı: "bir IP VIP mi değil mi, VIP envanterinde var zaten — VIP olanları belirtelim". VipMembers port envanterde yoksa IP'nin TÜM üyelerine düşer:
         // o durumda "vip-port" (IP bir VIP, ama bu port envanterde tanımlı değil).
-        var uyeler = env.VipMembers(ip, p);
         if (uyeler.Count > 0)
         {
             var havuz = uyeler.Select(u => u.Pool).FirstOrDefault(x => !string.IsNullOrEmpty(x))?.Replace("/Common/", "");

@@ -2236,3 +2236,8 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   açılıştan 3 dk sonra ilk). Uçlar GET `/api/guvenlik/usom` (sayılar, kategoriler, eşleşmeler, kurum taklidi), POST `/api/guvenlik/usom/calistir {topla, tara}`. Kurum adını taklit eden adresler:
   `KurumKelimeleri` (varsayılan ["ziraat"]) geçen domain / URL'ler (yalnız liste). guvenlik.html "USOM zararlı adresler" bölümü (istatistik, eşleşme tablosu → olay paneli, alarm bandındaki usom-
   alarmı bölümü açar). Gerçek API + sahte Splunk / test DB ile uçtan uca denendi (316 adres, CB / FW / dış erişim eşleşmeleri, alarm, kapatma düğmeleri); canlı Splunk'ta denenmedi.
+- **Dış erişim · VIP uygulaması + grid'de üyeler** (kullanıcı: "VIP olanların alttaki sunucularını tıklayınca alta getir"; "VIP'lerde uygulama ilişkisi var, onları getirmiyoruz, yalnız sunuculara geliyor"):
+  HATA: `DisErisimService.Zengin` VIP uygulamasını `AppsOnIp(ip)` (ERT IPADDRESS dizini) içinde `VipIp == ip` diye arıyordu — VIP adresi IPADDRESS'te olmadığından VIP satırlarında hep boştu.
+  Artık sıra: IP + port > `env.Match` "vip" (ERT VIP_IP + VIP_PORT, sistem portu hariç) → "<ad> (VIP)" > havuz üyelerinin (vip_envanteri üye IP + üye portu, `Match` ip-port / vip) ERT
+  uygulamaları → "<ad> (havuz üyelerinden)" > IP'nin uygulamaları "(IP)" > ERT VIP_IP başka port "(VIP, başka port)". diserisim.html VIP sütununda "▸ N üye sunucu" (üye satırında
+  "▸ N VIP") → satırın ALTINDA `tr.vipAlt` içinde `vipTablo` (sağ paneldekiyle aynı tablo; sağ panel açılmaz; `st.vipAcik`, `vipAcHucre`, `data-vipac`). Test DB + Playwright'la denendi.
