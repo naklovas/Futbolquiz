@@ -2293,3 +2293,7 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   yoksa sonraki argümanı değer sanır). Bağlantı hataları (HttpRequestException / zaman aşımı, "AG " önekli) KAYDEDİLMEZ, arka arkaya 5'te tur durur (ağ yokken tüm IP'ler 7 gün
   kilitlenmesin); yalnız RDAP'ın verdiği HTTP hataları (404…) HATA satırı. DeltaFlow `IpKurumService` artık YALNIZ OKUR (10 dk'da bir yeniden yükler; zamanlayıcı ve "rdap"
   HttpClient kaldırıldı). Sahte RDAP + test DB: deneme 9 bekliyor, doldurma 7 sorgu / 6 blok / 1 hata / 2 aynı blok, tekrar 0; ağ yokken tabloya hiçbir şey yazılmadı.
+  CANLI: servis "RDAP'a ulaşılamıyor (… rdap.db.ripe.net:443 zaman aşımı)" — PowerShell (kullanıcı oturumu, sistem proxy'si) çıkıyor, servis (LocalSystem, proxy ayarı yok) çıkamıyor →
+  `IpKurum:Proxy` ("http://adres:port", WebProxy) + `ProxyKimlik`=true (servis hesabının Windows kimliği); Proxy boşsa HttpClient.DefaultProxy. Kullanıcı: "RDAP job'u başlarda olsun" →
+  tarama sonrasından çıkarıldı, ayrı `IpKurumZamanlayici` (servis açılıştan `IpKurum:IlkDakika`=1 dk sonra, her `Saat`=6 saatte; taramayı beklemez), `SemaphoreSlim` ile tek tur.
+  Test: tarama 100 dk bekletilirken RDAP 40 sn'de 6 blok doldurdu, istekler sahte proxy'den (mutlak URI) geçti.

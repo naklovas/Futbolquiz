@@ -49,7 +49,29 @@ sealed partial class Tarayici
     }
 
     // Bir tur: sorulmamış dış IP'ler sırayla (IpKurum:AralikMs=1000 aralıkla, en çok IpKurum:TurMax=3000)
+    // PROXY (kullanıcı: "PowerShell'den gidiyor, servisten gitmiyor"): servis hesabının (LocalSystem) kullanıcı proxy ayarı yok → IpKurum:Proxy ("http://adres:port")
+    // verilirse o; IpKurum:ProxyKimlik=true → proxy'ye servis hesabının Windows kimliği; Proxy boşsa sistem varsayılanı (WinHTTP / ortam değişkeni).
+    HttpClientHandler Handler()
+    {
+        var h = new HttpClientHandler();
+        if (K["Proxy"] is { Length: > 0 } px)
+        {
+            h.Proxy = new WebProxy(px) { UseDefaultCredentials = K.GetValue("ProxyKimlik", true) };
+            h.UseProxy = true;
+        }
+        else if (K.GetValue("ProxyKimlik", true) && HttpClient.DefaultProxy is { } dp) { dp.Credentials = CredentialCache.DefaultCredentials; }
+        return h;
+    }
+
+    static readonly SemaphoreSlim _tek = new(1, 1);   // zamanlayıcı ile elle çalıştırma çakışmasın
+
     public async Task IpKurumDoldurAsync(bool deneme, CancellationToken ct)
+    {
+        if (!await _tek.WaitAsync(0, ct)) { log.LogInformation("IP kurum (RDAP): başka bir tur sürüyor, atlandı"); return; }
+        try { await IpKurumDoldur0Async(deneme, ct); } finally { _tek.Release(); }
+    }
+
+    async Task IpKurumDoldur0Async(bool deneme, CancellationToken ct)
     {
         if (!await YukleAsync(ct)) return;
         int gun = K.GetValue("Gun", 30), hataGun = K.GetValue("HataGun", 7), max = K.GetValue("TurMax", 20000), aralik = Math.Max(200, K.GetValue("AralikMs", 1000));
@@ -66,7 +88,7 @@ sealed partial class Tarayici
         int sorulan = 0, bulunan = 0, hata = 0, ayniBlok = 0, agHata = 0;
         KDurum = $"tur sürüyor: {bekleyen.Count} IP bekliyor";
         if (deneme) { log.LogInformation("IP kurum (RDAP): {N} IP sorulmayı bekliyor (deneme: sorulmadı)", bekleyen.Count); return; }
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        using var http = new HttpClient(Handler()) { Timeout = TimeSpan.FromSeconds(30) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("DeltaFlow-RDAP/1.0");
         foreach (var n in bekleyen)
         {
@@ -89,7 +111,7 @@ sealed partial class Tarayici
         }
         var sonTur = DateTime.Now;
         if (!KDurum.StartsWith("RDAP")) KDurum = $"{sonTur:dd.MM HH:mm} turu: {sorulan} soruldu, {bulunan} blok bulundu, {hata} hata, {ayniBlok} IP aynı bloktan; {Math.Max(0, bekleyen.Count - sorulan - ayniBlok)} IP sonraki turlara kaldı";
-        log.LogInformation("IP kurum (RDAP): {D}", KDurum);
+        log.LogInformation("IP kurum (RDAP): {D}{P}", KDurum, K["Proxy"] is { Length: > 0 } px0 ? $" · proxy {px0}" : "");
     }
 
     async Task<(Blok, bool)> SorAsync(HttpClient http, long n, CancellationToken ct)
@@ -139,5 +161,23 @@ sealed partial class Tarayici
         cmd.Parameters.AddWithValue("@n", (object?)b.Netname ?? DBNull.Value); cmd.Parameters.AddWithValue("@k", (object?)b.Kurum ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@u", (object?)b.Ulke ?? DBNull.Value); cmd.Parameters.AddWithValue("@h", (object?)b.Hata ?? DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct);
+    }
+}
+
+// RDAP İŞİ TARAMADAN BAĞIMSIZ (kullanıcı: "RDAP job'u başlarda olsun"): servis açılıştan IpKurum:IlkDakika=1 dk sonra, sonra her IpKurum:Saat=6 saatte bir;
+// gece taramasını beklemez, tarama da onu beklemez (aynı anda iki tur çalışmaz). IpKurum:Acik=false kapatır.
+sealed class IpKurumZamanlayici(Tarayici t, IConfiguration cfg, ILogger<IpKurumZamanlayici> log) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        try { await Task.Delay(TimeSpan.FromMinutes(cfg.GetValue("IpKurum:IlkDakika", 1.0)), ct); } catch (OperationCanceledException) { return; }
+        while (!ct.IsCancellationRequested)
+        {
+            if (t.IpKurumAcik)
+                try { await t.IpKurumDoldurAsync(false, ct); }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+                catch (Exception ex) { log.LogError(ex, "IP kurum (RDAP) doldurulamadı (sonraki turda yeniden denenir; elle: --ipkurum)"); }
+            try { await Task.Delay(TimeSpan.FromHours(Math.Max(0.5, cfg.GetValue("IpKurum:Saat", 6.0))), ct); } catch (OperationCanceledException) { return; }
+        }
     }
 }

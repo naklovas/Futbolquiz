@@ -51,6 +51,7 @@ builder.Services.AddSingleton<Tarayici>();
 
 bool tekSefer = args.Any(a => a is "--simdi" or "--deneme" || a.StartsWith("--tarih") || a.StartsWith("--engel-doldur") || a == "--ipkurum");
 if (!tekSefer) builder.Services.AddHostedService<Zamanlayici>();
+if (!tekSefer) builder.Services.AddHostedService<IpKurumZamanlayici>();
 
 var host = builder.Build();
 {
@@ -114,11 +115,7 @@ sealed class Zamanlayici(Tarayici t, IConfiguration cfg, ILogger<Zamanlayici> lo
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
                 catch (Exception ex) { log.LogError(ex, "İç firewall engeli doldurulamadı (bir sonraki açılışta yeniden denenir; elle: --engel-doldur=30)"); }
-            // DIŞ IP NETNAME / KURUM / ÜLKE (RDAP): her taramadan sonra (ilk açılışta da) henüz sorulmamış dış IP'ler; IpKurum:Acik=false kapatır
-            if (t.IpKurumAcik)
-                try { await t.IpKurumDoldurAsync(false, ct); }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
-                catch (Exception ex) { log.LogError(ex, "IP kurum (RDAP) doldurulamadı (sonraki taramadan sonra yeniden denenir; elle: --ipkurum)"); }
+            // DIŞ IP NETNAME / KURUM / ÜLKE (RDAP) artık ayrı zamanlayıcıda (IpKurumZamanlayici, IpKurum.cs): taramayı beklemez
             var saat = TimeSpan.TryParse(cfg["DisErisim:CalismaSaati"], out var s) ? s : new TimeSpan(2, 30, 0);
             var sonraki = DateTime.Today.Add(saat);
             if (sonraki <= DateTime.Now) sonraki = sonraki.AddDays(1);
