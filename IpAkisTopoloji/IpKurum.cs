@@ -14,7 +14,7 @@ using Microsoft.Data.SqlClient;
 sealed class IpKurumService(IConfiguration cfg)
 {
     public sealed record Blok(long Bas, long Bit, string? Netname, string? Kurum, string? Ulke, string? Hata, DateTime Tarih);
-    public sealed record Sonuc(string? Netname, string? Kurum, string? Ulke, string? Aralik, string? Hata = null);
+    public sealed record Sonuc(string? Netname, string? Kurum, string? Ulke, string? Aralik, string? Hata = null, int? Asn = null, string? AsnAd = null, string? AsnUlke = null);
 
     IConfigurationSection K => cfg.GetSection("IpKurum");
     public bool Acik => K.GetValue("Acik", true);
@@ -43,8 +43,14 @@ sealed class IpKurumService(IConfiguration cfg)
     {
         if (DateTime.Now - _yukleme > TimeSpan.FromMinutes(10)) await YukleAsync(ct);
         var d = new Dictionary<string, Sonuc?>();
-        foreach (var ip in ipler.Distinct().Take(2000))
-            d[ip] = Sayi(ip) is { } n && Bul(n) is { } b ? (b.Hata == null ? new Sonuc(b.Netname, b.Kurum, b.Ulke, $"{Ip(b.Bas)} - {Ip(b.Bit)}") : new Sonuc(null, null, null, null, b.Hata)) : null;
+        var liste = ipler.Distinct().Take(2000).ToList();
+        var asn = await AsnAsync(liste, ct);
+        foreach (var ip in liste)
+        {
+            var r = Sayi(ip) is { } n && Bul(n) is { } b ? (b.Hata == null ? new Sonuc(b.Netname, b.Kurum, b.Ulke, $"{Ip(b.Bas)} - {Ip(b.Bit)}") : new Sonuc(null, null, null, null, b.Hata)) : null;
+            if (asn.TryGetValue(ip, out var a)) r = (r ?? new Sonuc(null, null, null, null)) with { Asn = a.Asn, AsnAd = a.Ad, AsnUlke = a.Ulke };
+            d[ip] = r;
+        }
         return d;
     }
 
@@ -157,6 +163,33 @@ sealed class IpKurumService(IConfiguration cfg)
         cmd.Parameters.AddWithValue("@n", (object?)b.Netname ?? DBNull.Value); cmd.Parameters.AddWithValue("@k", (object?)b.Kurum ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@u", (object?)b.Ulke ?? DBNull.Value); cmd.Parameters.AddWithValue("@h", (object?)b.Hata ?? DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    // IP → ASN (DF_IP_ASN, gece servisi her gün iptoasn dosyasından yükler): 300'lük parçalarla tek sorgu, BAS <= ip en yakın aralık (PK seek) ve BIT >= ip
+    string AsnTablo => T("AsnTablo", "dbo.DF_IP_ASN");
+    bool _asnYok;
+    async Task<Dictionary<string, (int Asn, string? Ad, string? Ulke)>> AsnAsync(List<string> ipler, CancellationToken ct)
+    {
+        var d = new Dictionary<string, (int, string?, string?)>();
+        if (_asnYok) return d;
+        var sayilar = ipler.Select(ip => (ip, n: Sayi(ip))).Where(x => x.n != null).ToList();
+        try
+        {
+            await using var c = new SqlConnection(Baglanti);
+            await c.OpenAsync(ct);
+            foreach (var grup in sayilar.Chunk(300))
+            {
+                await using var cmd = new SqlCommand($"""
+                    SELECT v.IP, a.ASN, a.AD, a.ULKE FROM (VALUES {string.Join(", ", grup.Select((_, i) => $"(@i{i}, @n{i})"))}) v(IP, N)
+                    CROSS APPLY (SELECT TOP 1 ASN, AD, ULKE, BIT FROM {AsnTablo} WHERE BAS <= v.N ORDER BY BAS DESC) a WHERE a.BIT >= v.N
+                    """, c) { CommandTimeout = 60 };
+                for (int i = 0; i < grup.Length; i++) { cmd.Parameters.AddWithValue($"@i{i}", grup[i].ip); cmd.Parameters.AddWithValue($"@n{i}", grup[i].n!.Value); }
+                await using var r = await cmd.ExecuteReaderAsync(ct);
+                while (await r.ReadAsync(ct)) d[r.GetString(0)] = (r.GetInt32(1), r.IsDBNull(2) ? null : r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3));
+            }
+        }
+        catch (SqlException ex) when (ex.Number == 208) { _asnYok = true; }   // tablo yok (sql/ip_asn.sql çalışmamış): sessizce yalnız RDAP
+        return d;
     }
 }
 

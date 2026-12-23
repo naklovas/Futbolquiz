@@ -2302,4 +2302,9 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   verilen IP'lerden bloğu bilinmeyenler (hata satırı HataGun'den eskiyse yeniden), /24 başına tek IP, en çok `IpKurum:SorMax`=200, aynı anda `Paralel`=3, DeltaFlow'un appsettings'indeki
   `IpKurum:Proxy` / `ProxyKimlik` (IIS havuz hesabı); 429 ya da 3 bağlantı hatasında durur (Durum "RDAP…"). Panelde "Dış kaynak IP'leri" başlığında "🔎 Netname getir (N)" (bilgisi
   olmayan IP sayısı; 20'şerli parçalar, hücreler parça parça dolar, bitince gizlenir); boş hücre "— (Netname getir)". Sahte proxy + RDAP: 3 IP → 2 sorgu, hücreler doldu, 404 "kayıt yok".
-  ASN TOPLU VERİ önerildi, YAPILMADI (iptoasn.com ip2asn-v4.tsv.gz, ~500 bin aralık: IP aralığı → AS no, ülke, AS adı; tüm IP'ler için anında, dışarı sorgusuz).
+  ASN TOPLU VERİ (kullanıcı: "dosyayı alalım, çok iyi fikir"): `DisErisimServisi/IpAsn.cs` (`partial Tarayici.AsnYukleAsync`, `AsnZamanlayici`): `IpKurum:AsnUrl` (varsayılan
+  https://iptoasn.com/data/ip2asn-v4.tsv.gz; sekmeli: başlangıç, bitiş, AS, ülke, AS adı) proxy'yle (RDAP Handler'ı) indirilir, gzip açılır, AS 0 ("Not routed") atılır, tek transaction'da
+  TRUNCATE + SqlBulkCopy (50 bin'lik) → `sql/ip_asn.sql` dbo.DF_IP_ASN (BAS PK, BIT, ASN, ULKE, AD, YUKLEME); 1000'den az geçerli satırda geri alınır. Servis açılıştan `AsnIlkDakika`=1 dk sonra
+  tablo boş / `AsnGun`=1 günden eskiyse, sonra her `AsnSaat`=24 saatte; `AsnAcik`=false kapatır; elle `--asn` (her durumda indirir). DeltaFlow `IpKurumService.AsnAsync`: 300'lük
+  parçalarla `VALUES … CROSS APPLY (TOP 1 … WHERE BAS <= n ORDER BY BAS DESC) WHERE BIT >= n` (tablo yoksa sessiz) → `Sonuc.Asn / AsnAd / AsnUlke`; panel hücresi: netname (RDAP,
+  kalın) varsa o + altta AS adı · ülke, yoksa yalnız AS adı · ülke (`rdapVar`); "Netname getir" sayacı RDAP bilgisi olmayanlar. Sahte dosya (1503 satır) + test DB + Playwright doğrulandı.

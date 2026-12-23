@@ -13,6 +13,7 @@ using DisErisimServisi;
 //   DisErisimServisi.exe --simdi              → bir kez çalışır (eksik kalan günler, en çok DisErisim:MaxGeriGun) ve çıkar
 //   DisErisimServisi.exe --tarih=2026-11-27   → yalnız o günü (yeniden) tarar ve çıkar
 //   DisErisimServisi.exe --deneme             → Splunk'a sorar, sonucu ekrana yazar, veritabanına YAZMAZ
+//   DisErisimServisi.exe --asn                → IP → ASN toplu dosyasını (iptoasn) indirip DF_IP_ASN'a yükler (günde bir kendiliğinden de yapılır)
 //   DisErisimServisi.exe --ipkurum            → dış IP'lerin netname / kurum / ülke bilgisini RDAP'tan DF_IP_KURUM'a doldurur (--deneme ile yalnız bekleyen sayısı)
 //   DisErisimServisi.exe --engel-doldur=30    → geçmiş N günün firewall'unda "izin vermeyip engelleyen" cihazları bulur, FW_ENGEL_CIHAZ'ı BOŞ olan servislere yazar ve çıkar
 // Servis kurulumu (yönetici PowerShell):
@@ -49,9 +50,10 @@ builder.Logging.AddProvider(new DosyaLog(builder.Configuration["DisErisim:LogKla
     builder.Configuration.GetValue("DisErisim:LogSaklamaGun", 30)));
 builder.Services.AddSingleton<Tarayici>();
 
-bool tekSefer = args.Any(a => a is "--simdi" or "--deneme" || a.StartsWith("--tarih") || a.StartsWith("--engel-doldur") || a == "--ipkurum");
+bool tekSefer = args.Any(a => a is "--simdi" or "--deneme" || a.StartsWith("--tarih") || a.StartsWith("--engel-doldur") || a == "--ipkurum" || a == "--asn");
 if (!tekSefer) builder.Services.AddHostedService<Zamanlayici>();
 if (!tekSefer) builder.Services.AddHostedService<IpKurumZamanlayici>();
+if (!tekSefer) builder.Services.AddHostedService<AsnZamanlayici>();
 
 var host = builder.Build();
 {
@@ -72,7 +74,8 @@ Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 try
 {
     bool deneme = args.Contains("--deneme");
-    if (args.Contains("--ipkurum")) await t.IpKurumDoldurAsync(deneme, cts.Token);
+    if (args.Contains("--asn")) await t.AsnYukleAsync(true, cts.Token);
+    else if (args.Contains("--ipkurum")) await t.IpKurumDoldurAsync(deneme, cts.Token);
     else if (args.FirstOrDefault(a => a.StartsWith("--engel-doldur")) is { } ed)
     {
         int n = int.TryParse(ed.Split('=', 2).ElementAtOrDefault(1), out var n0) ? n0 : 30;

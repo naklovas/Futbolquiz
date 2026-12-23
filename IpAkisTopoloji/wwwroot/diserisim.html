@@ -886,17 +886,21 @@ async function ac(x, gun) {
 // DIŞ IP NETNAME / ÜLKE (RDAP; arka plan işi DF_IP_KURUM'a doldurur, burada yalnız okunur): hücre data-kurum, sayfada önbellek st.kurum
 st.kurum = {};
 const kurumTd = ip => `<td class="small" data-kurum="${esc(ip)}">${kurumHucre(ip)}</td>`;
+// RDAP (netname, düğmeyle) varsa o; yoksa ASN (toplu dosya, her IP için hazır) — ikisi de varsa ASN alt satırda
+const rdapVar = k => !!(k && (k.netname || k.kurum || k.hata));
 function kurumHucre(ip) {
   if (!(ip in st.kurum)) return `<span class="muted">…</span>`;
   const k = st.kurum[ip];
-  if (!k) return `<span class="muted" title="${esc(st.kurumDurum ?? "")}">— (Netname getir)</span>`;
-  if (k.hata) return `<span class="muted" title="RDAP: ${esc(k.hata)} (birkaç gün sonra yeniden denenir)">kayıt yok</span>`;
-  return `<span title="${esc([k.kurum, k.aralik].filter(Boolean).join(" · "))}">${esc(k.netname ?? k.kurum ?? "?")}${k.ulke ? ` <span class="muted">· ${esc(k.ulke)}</span>` : ""}</span>`;
+  const asn = k?.asn ? `<span title="AS${k.asn} (iptoasn toplu verisi)">${esc(k.asnAd ?? "AS" + k.asn)}${k.asnUlke ? ` <span class="muted">· ${esc(k.asnUlke)}</span>` : ""}</span>` : "";
+  if (!rdapVar(k)) return asn || `<span class="muted" title="${esc(st.kurumDurum ?? "")}">— (Netname getir)</span>`;
+  if (k.hata) return (asn ? asn + "<br>" : "") + `<span class="muted" title="RDAP: ${esc(k.hata)} (birkaç gün sonra yeniden denenir)">netname: kayıt yok</span>`;
+  return `<span title="${esc([k.kurum, k.aralik].filter(Boolean).join(" · "))}"><b>${esc(k.netname ?? k.kurum ?? "?")}</b>${k.ulke ? ` <span class="muted">· ${esc(k.ulke)}</span>` : ""}</span>`
+    + (asn ? `<div class="muted small">${asn}</div>` : "");
 }
 // "Netname getir" düğmesi: bilgisi olmayan IP'ler 20'şerli parçalarla POST api/ipkurum/sor; her parçada hücreler dolar
 async function kurumSor() {
   const b = $("#kurumSor"); if (!b) return;
-  const ipler = [...new Set([...document.querySelectorAll("#dGovde [data-kurum]")].map(h => h.dataset.kurum).filter(ip => !st.kurum[ip]))];
+  const ipler = [...new Set([...document.querySelectorAll("#dGovde [data-kurum]")].map(h => h.dataset.kurum).filter(ip => !rdapVar(st.kurum[ip])))];
   if (!ipler.length) return;
   b.disabled = true;
   try {
@@ -914,7 +918,7 @@ async function kurumSor() {
 }
 function kurumDugme() {
   const b = $("#kurumSor"); if (!b) return;
-  const n = new Set([...document.querySelectorAll("#dGovde [data-kurum]")].map(h => h.dataset.kurum).filter(ip => ip in st.kurum && !st.kurum[ip])).size;
+  const n = new Set([...document.querySelectorAll("#dGovde [data-kurum]")].map(h => h.dataset.kurum).filter(ip => ip in st.kurum && !rdapVar(st.kurum[ip]))).size;
   b.hidden = n === 0; b.disabled = false; b.textContent = `🔎 Netname getir (${n})`;
 }
 async function kurumDoldur() {
