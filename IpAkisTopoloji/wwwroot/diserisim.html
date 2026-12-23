@@ -865,21 +865,44 @@ async function ac(x, gun) {
   const gunSec = `<select id="dGun"><option value="">tüm günler (kümülatif)</option>${[...g].reverse().filter(r => r.izin > 0).map(r =>
     `<option value="${r.tarih.slice(0, 10)}" ${gun === r.tarih.slice(0, 10) ? "selected" : ""}>${gunAd(r.tarih)} · ${fmt(r.izinDisIp)} dış IP</option>`).join("")}</select>`;
   const tablo = gun && d.detay
-    ? `<table><thead><tr><th>Dış IP</th><th>Kaynak</th><th>Oturum</th><th>İlk</th><th>Son</th></tr></thead><tbody>${d.detay.map(r =>
-        `<tr><td class="mono">${disLink(r.disIp, x)}${zonR(r.zon)}</td><td>${kaynakR(r.kaynak)}</td><td class="num">${fmt(r.oturum)}</td><td class="small">${tarih(r.ilk)}</td><td class="small">${tarih(r.son)}</td></tr>`).join("")
-        || `<tr><td colspan="5" class="empty">Bu gün için kaynak kaydı yok.</td></tr>`}</tbody></table>`
-    : `<table><thead><tr><th>Dış IP</th><th>İlk görülme</th><th>Son görülme</th><th>Toplam oturum</th><th>Gün</th></tr></thead><tbody>${d.kaynak.map(r =>
-        `<tr><td class="mono">${disLink(r.disIp, x)}${zonR(r.zon)}</td><td class="small">${tarih(r.ilk)}</td><td class="small">${tarih(r.son)}</td><td class="num">${fmt(r.toplam)}</td><td class="num">${fmt(r.gun)}</td></tr>`).join("")
-        || `<tr><td colspan="5" class="empty">Dış kaynak kaydı yok (yalnız engellenmiş ya da yalnız özet).</td></tr>`}</tbody></table>`;
+    ? `<table><thead><tr><th>Dış IP</th><th>Netname · ülke</th><th>Kaynak</th><th>Oturum</th><th>İlk</th><th>Son</th></tr></thead><tbody>${d.detay.map(r =>
+        `<tr><td class="mono">${disLink(r.disIp, x)}${zonR(r.zon)}</td>${kurumTd(r.disIp)}<td>${kaynakR(r.kaynak)}</td><td class="num">${fmt(r.oturum)}</td><td class="small">${tarih(r.ilk)}</td><td class="small">${tarih(r.son)}</td></tr>`).join("")
+        || `<tr><td colspan="6" class="empty">Bu gün için kaynak kaydı yok.</td></tr>`}</tbody></table>`
+    : `<table><thead><tr><th>Dış IP</th><th>Netname · ülke</th><th>İlk görülme</th><th>Son görülme</th><th>Toplam oturum</th><th>Gün</th></tr></thead><tbody>${d.kaynak.map(r =>
+        `<tr><td class="mono">${disLink(r.disIp, x)}${zonR(r.zon)}</td>${kurumTd(r.disIp)}<td class="small">${tarih(r.ilk)}</td><td class="small">${tarih(r.son)}</td><td class="num">${fmt(r.toplam)}</td><td class="num">${fmt(r.gun)}</td></tr>`).join("")
+        || `<tr><td colspan="6" class="empty">Dış kaynak kaydı yok (yalnız engellenmiş ya da yalnız özet).</td></tr>`}</tbody></table>`;
   $("#dGovde").innerHTML = ust + `<div><h3>Günlük eğilim <span class="sub">mavi izinli · kırmızı engellenen (son 90 gün)</span></h3>${trend}</div>
     <div><div class="tools"><h3 style="margin:0">Dış kaynak IP'leri</h3><span class="sp"></span>${gunSec}</div>
       <div class="sub" style="margin:4px 0 6px">${gun ? `${gunAd(gun)} günü · ${fmt(d.detay?.length)} IP` : `${fmt(d.toplamKaynak)} farklı dış IP${d.kesik ? ` · ilk ${fmt(d.kaynak.length)} gösteriliyor` : ""}`}
         · servis başına günde en çok DisErisim:MaxKaynakIp IP kaydedilir (en çok oturum açanlar)</div>
       <div class="grid" style="max-height:none">${tablo}</div></div>`;
   $("#dGun").onchange = e => ac(x, e.target.value || null);
+  kurumDoldur();
   dAiCiz();
   if (st.smOnbellek?.[`${x.ip}:${x.port}`] && $("#dSm")) $("#dSm").innerHTML = smHtml(st.smOnbellek[`${x.ip}:${x.port}`], x.port);   // panel yeniden çizildi: SM sonucu kaybolmasın
   if (st.islemOnbellek?.[`${x.ip}:${x.port}`] && $("#dIslem")) $("#dIslem").innerHTML = islemPanelHtml(st.islemOnbellek[`${x.ip}:${x.port}`]);
+}
+// DIŞ IP NETNAME / ÜLKE (RDAP; arka plan işi DF_IP_KURUM'a doldurur, burada yalnız okunur): hücre data-kurum, sayfada önbellek st.kurum
+st.kurum = {};
+const kurumTd = ip => `<td class="small" data-kurum="${esc(ip)}">${kurumHucre(ip)}</td>`;
+function kurumHucre(ip) {
+  if (!(ip in st.kurum)) return `<span class="muted">…</span>`;
+  const k = st.kurum[ip];
+  if (!k) return `<span class="muted" title="${esc(st.kurumDurum ?? "")}">henüz sorulmadı</span>`;
+  if (k.hata) return `<span class="muted" title="RDAP: ${esc(k.hata)} (birkaç gün sonra yeniden denenir)">kayıt yok</span>`;
+  return `<span title="${esc([k.kurum, k.aralik].filter(Boolean).join(" · "))}">${esc(k.netname ?? k.kurum ?? "?")}${k.ulke ? ` <span class="muted">· ${esc(k.ulke)}</span>` : ""}</span>`;
+}
+async function kurumDoldur() {
+  const hucre = [...document.querySelectorAll("#dGovde [data-kurum]")], eksik = [...new Set(hucre.map(h => h.dataset.kurum).filter(ip => !(ip in st.kurum)))];
+  if (eksik.length) {
+    try {
+      for (let i = 0; i < eksik.length; i += 300) {
+        const j = await getJson("api/ipkurum?ip=" + encodeURIComponent(eksik.slice(i, i + 300).join(",")));
+        st.kurumDurum = j.durum; Object.assign(st.kurum, j.bilgi ?? {});
+      }
+    } catch { hucre.forEach(h => { h.innerHTML = `<span class="muted">—</span>`; }); return; }   // uç yok (eski DLL) ya da hata: sessiz
+  }
+  hucre.forEach(h => { h.innerHTML = kurumHucre(h.dataset.kurum); });
 }
 // ---- AI görüşmesi (POST api/diserisim/ai/sohbet): bağlam = sağ panelde açık servis, yoksa ekrandaki (süzülmüş) liste ----
 // Model hatırlamaz: her soruda bağlam + o bağlamdaki tüm geçmiş gönderilir. Görüşmeler bağlam başına sayfada tutulur (servis değişince kendi görüşmesine geçer).

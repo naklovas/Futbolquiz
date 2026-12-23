@@ -58,6 +58,10 @@ builder.Services.AddSingleton<GuvenlikService>();
 builder.Services.AddSingleton<GuvenlikTaramaService>();
 builder.Services.AddHostedService<GuvenlikZamanlayici>();
 builder.Services.AddHostedService<UsomZamanlayici>();
+// Dış IP → netname / kurum / ülke (RDAP), arka plan; DF_IP_KURUM
+builder.Services.AddHttpClient("rdap", c => { c.Timeout = TimeSpan.FromSeconds(30); c.DefaultRequestHeaders.UserAgent.ParseAdd("DeltaFlow-RDAP/1.0"); });
+builder.Services.AddSingleton<IpKurumService>();
+builder.Services.AddHostedService<IpKurumZamanlayici>();
 builder.Services.AddSingleton<DmzService>();
 builder.Services.AddHostedService<DisErisimRiskZamanlayici>();   // yeni gece taraması → AI risk taraması (DisErisim:RiskOtomatik)
 builder.Services.AddSingleton<FizikselService>();
@@ -1282,6 +1286,13 @@ app.MapGet("/api/ipbilgi", async (string? ip, int? disIp, DisErisimService d, Ca
         return Results.BadRequest(new { error = "Geçerli bir IPv4 adresi verin: /api/ipbilgi?ip=10.1.2.3" });
     try { return Results.Ok(await d.IpBilgiAsync(a.ToString(), disIp ?? 100, ct)); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+    catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
+});
+// Dış IP'lerin netname / kurum / ülke bilgisi (yalnız DF_IP_KURUM önbelleğinden; arka plan işi doldurur): ?ip=a,b,c
+app.MapGet("/api/ipkurum", async (string? ip, IpKurumService k, CancellationToken ct) =>
+{
+    try { return Results.Ok(new { durum = k.Durum, bilgi = await k.BulAsync((ip ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), ct) }); }
+    catch (InvalidOperationException ex) { return Results.Ok(new { durum = ex.Message, bilgi = new Dictionary<string, object?>() }); }
     catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
 });
 app.MapGet("/api/diserisim", async (int? seri, DisErisimService d, CancellationToken ct) =>

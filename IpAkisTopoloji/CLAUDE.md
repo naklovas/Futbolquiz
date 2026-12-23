@@ -2279,3 +2279,11 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   ERT_APPLICATIONDETAIL, yoksa ERT satırı; sistem uygulamaları hariç], `disErisim`), `portsuzUygulamalar`. disErisim: disaAcik (DF_DIS_ERISIM'de var VE iç firewall engeli yok — DeltaFlow
   ile aynı kural), durum, ilk / son görülme, son gün oturum, engelleyen iç firewall, dış IP sayısı + en çok oturum açan ilk `disIp` dış IP (DF_DIS_ERISIM_KAYNAK, ROW_NUMBER).
   FW_ENGEL_CIHAZ kolonu yoksa (207) onsuz okunur. Test DB: VIP 10.1.5.10 (havuz, üyeler, muhafız / sahip, dış IP'ler) ve 10.1.6.6 (iç firewall engeli → disaAcik false) doğru.
+- **Dış IP netname / kurum / ülke (RDAP)** (`IpKurum.cs`; kullanıcı: "IP atıp kurum adı alacağım, whois gibi; netname daha iyi, person gereksiz"; karar: YALNIZ ARKA PLAN,
+  YALNIZ dış erişim paneli; sunucu RDAP'a doğrudan çıkıyor): `IpKurumService` + `IpKurumZamanlayici` (açılıştan `IpKurum:IlkDakika`=5 dk sonra, her `Dakika`=60 dk; `Acik`=false kapatır).
+  Tur: DF_DIS_ERISIM_KAYNAK.DIS_IP (son `Gun`=30 gün, özel / ayrılmış adresler hariç) içinde DF_IP_KURUM'daki bloklara düşmeyenler sırayla `RdapUrl` (varsayılan https://rdap.db.ripe.net/ip;
+  RIPE dışını yönlendirir) `AralikMs`=1000 aralıkla, tur başına en çok `TurMax`=3000; 429 → tur durur. Yanıttan name (netname), country, start/endAddress (blok; 2^24'ten geniş ya da IP'yi
+  kapsamayan aralık → yalnız IP), kurum = kind "org" varlığın fn'i (kişi / individual alınmaz); metinler kısaltılarak saklanır. Blok MERGE ile `sql/ip_kurum.sql` dbo.DF_IP_KURUM'a
+  (BAS / BIT BIGINT, NETNAME, KURUM, ULKE, HATA, TARIH) → aynı bloktaki IP bir daha sorulmaz; hata (404 vb.) IP'ye satır, `HataGun`=7 gün sonra yeniden. `GET /api/ipkurum?ip=a,b`
+  yalnız önbellekten (en dar blok), `durum` = son tur özeti. diserisim.html panelde "Dış kaynak IP'leri" tablolarına "Netname · ülke" kolonu (`kurumTd` / `kurumDoldur`, ipucunda kurum
+  + aralık; "henüz sorulmadı" / "kayıt yok"). Sahte RDAP + test DB: 7 sorgu, aynı /24'teki ikinci IP sorulmadı, kişi değil kurum seçildi, 404 "kayıt yok", Playwright'ta kolon doğru.
