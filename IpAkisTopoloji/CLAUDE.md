@@ -2308,3 +2308,5 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   tablo boş / `AsnGun`=1 günden eskiyse, sonra her `AsnSaat`=24 saatte; `AsnAcik`=false kapatır; elle `--asn` (her durumda indirir). DeltaFlow `IpKurumService.AsnAsync`: 300'lük
   parçalarla `VALUES … CROSS APPLY (TOP 1 … WHERE BAS <= n ORDER BY BAS DESC) WHERE BIT >= n` (tablo yoksa sessiz) → `Sonuc.Asn / AsnAd / AsnUlke`; panel hücresi: netname (RDAP,
   kalın) varsa o + altta AS adı · ülke, yoksa yalnız AS adı · ülke (`rdapVar`); "Netname getir" sayacı RDAP bilgisi olmayanlar. Sahte dosya (1503 satır) + test DB + Playwright doğrulandı.
+  DOSYA YOLU (kullanıcı: "prod'dan çıkamıyorum, testte çıktım"): `AsnUrl` http(s) değilse yerel / paylaşım yolu (C:\Veri\ip2asn-v4.tsv.gz, \\sunucu\pay\…) okunur (.gz ise açılır;
+  yoksa FileNotFoundException → log). İnternete çıkan makinede indirilip oraya konur. Proxy ayarı uygulama başına: servisin appsettings'i (ASN, --ipkurum) ve DeltaFlow'unki (Netname getir) ayrı.

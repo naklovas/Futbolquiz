@@ -33,12 +33,23 @@ sealed partial class Tarayici
         }
         string url = K["AsnUrl"] is { Length: > 0 } u ? u : "https://iptoasn.com/data/ip2asn-v4.tsv.gz";
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        using var http = new HttpClient(Handler()) { Timeout = TimeSpan.FromMinutes(10) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("DeltaFlow-ASN/1.0");
-        log.LogInformation("IP ASN: indiriliyor {U}{P}", url, K["Proxy"] is { Length: > 0 } px ? $" · proxy {px}" : "");
-        using var yanit = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
-        yanit.EnsureSuccessStatusCode();
-        await using var ham = await yanit.Content.ReadAsStreamAsync(ct);
+        // DOSYA YOLU (kullanıcı: "prod'dan çıkamıyorum"): AsnUrl http(s) değilse yerel / paylaşım yolu (C:\Veri\ip2asn-v4.tsv.gz, \\sunucu\pay\…) — dosyayı
+        // internete çıkan bir makinede indirip oraya koymak yeterli; tablo güncelliği (AsnGun) yine kontrol edilir, dosya tarihi logda
+        bool dosya = !url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        using var http = dosya ? null : new HttpClient(Handler()) { Timeout = TimeSpan.FromMinutes(10) };
+        http?.DefaultRequestHeaders.UserAgent.ParseAdd("DeltaFlow-ASN/1.0");
+        using var yanit = dosya ? null : await http!.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (dosya)
+        {
+            if (!File.Exists(url)) throw new FileNotFoundException($"IP ASN dosyası bulunamadı: {url}");
+            log.LogInformation("IP ASN: dosyadan okunuyor {U} (dosya tarihi {T:dd.MM.yyyy HH:mm})", url, File.GetLastWriteTime(url));
+        }
+        else
+        {
+            log.LogInformation("IP ASN: indiriliyor {U}{P}", url, K["Proxy"] is { Length: > 0 } px ? $" · proxy {px}" : "");
+            yanit!.EnsureSuccessStatusCode();
+        }
+        await using var ham = dosya ? File.OpenRead(url) : await yanit!.Content.ReadAsStreamAsync(ct);
         Stream akis = url.EndsWith(".gz", StringComparison.OrdinalIgnoreCase) ? new GZipStream(ham, CompressionMode.Decompress) : ham;
         using var okuyucu = new StreamReader(akis, System.Text.Encoding.UTF8);
 
