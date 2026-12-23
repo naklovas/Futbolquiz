@@ -1275,6 +1275,15 @@ app.MapGet("/api/ucmdb/dokum", async (string? tablo, string? ip, int? ornek, boo
     return Results.Text(metin, "text/plain; charset=utf-8");
 });
 // İnternetten erişilen servisler (wwwroot/diserisim.html): DisErisimServisi'nin (Windows servisi) yazdığı DF_DIS_ERISIM* tablolarını okur
+// IP BİLGİ API'Sİ: IP → VIP mi; VIP ise adı + havuz sunucuları; her sunucunun portları, uygulamaları, varlık muhafızı / sahibi, segment, domain, dışa açık mı, dış IP'ler
+app.MapGet("/api/ipbilgi", async (string? ip, int? disIp, DisErisimService d, CancellationToken ct) =>
+{
+    if (!System.Net.IPAddress.TryParse(ip?.Trim(), out var a) || a.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
+        return Results.BadRequest(new { error = "Geçerli bir IPv4 adresi verin: /api/ipbilgi?ip=10.1.2.3" });
+    try { return Results.Ok(await d.IpBilgiAsync(a.ToString(), disIp ?? 100, ct)); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+    catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
+});
 app.MapGet("/api/diserisim", async (int? seri, DisErisimService d, CancellationToken ct) =>
 {
     try { return Results.Ok(await d.ListeAsync(Math.Clamp(seri ?? 14, 1, 60), ct)); }

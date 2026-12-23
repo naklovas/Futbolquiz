@@ -2272,3 +2272,10 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   IP:PORT olarak gönderir. Sayfa adı: kart seçilip süzgeçlere dokunulmadıysa kartın adı (emoji atılır), süzgeç değiştiyse "Süzülmüş liste", hiç süzgeç yoksa "İnternetten erişilen"
   (31 karakter, yasak karakterler boşluk). Servis sekmesinde ikinci sayfa bu servislerin son gün dış kaynakları; engel sekmesinde tek sayfa. Diğer sekmelerde ve
   `GET /api/diserisim/excel` eski tam Excel (4 sayfa). Test DB + Playwright: ⛔ kartı / VIP kartı / VIP + arama → doğru sayfa adı ve satırlar.
+- **IP bilgi API'si** (`IpBilgi.cs`, `partial DisErisimService`; kullanıcı, acil: başka sisteme servis): `GET /api/ipbilgi?ip=&disIp=100` (Windows auth, ek yetki yok).
+  VIP mi = `env.VipMembers(ip)` dolu. VIP ise `vipAdi` (F5 havuz adları, yoksa ERT VIP uygulamaları; F5 virtual server adı envanterde yok), `vipPortlari` (port, havuz, ERT VIP_IP +
+  VIP_PORT uygulamaları + WEBSITE, üyeler, VIP ip:port'un dış erişimi) ve `sunucular` = havuz üyeleri; değilse sunucular = IP'nin kendisi. Sunucu: ip, hostname (ERT UNIXNAME,
+  yoksa vip_envanteri hostname), segment / domain / vlan, `portlar` (ERT portları ∪ üye portları ∪ DF_DIS_ERISIM portları; her port: uygulamalar [ad, varlikMuhafizi, varlikSahibi —
+  ERT_APPLICATIONDETAIL, yoksa ERT satırı; sistem uygulamaları hariç], `disErisim`), `portsuzUygulamalar`. disErisim: disaAcik (DF_DIS_ERISIM'de var VE iç firewall engeli yok — DeltaFlow
+  ile aynı kural), durum, ilk / son görülme, son gün oturum, engelleyen iç firewall, dış IP sayısı + en çok oturum açan ilk `disIp` dış IP (DF_DIS_ERISIM_KAYNAK, ROW_NUMBER).
+  FW_ENGEL_CIHAZ kolonu yoksa (207) onsuz okunur. Test DB: VIP 10.1.5.10 (havuz, üyeler, muhafız / sahip, dış IP'ler) ve 10.1.6.6 (iç firewall engeli → disaAcik false) doğru.
