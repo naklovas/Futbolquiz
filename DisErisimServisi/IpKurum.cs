@@ -87,6 +87,7 @@ sealed partial class Tarayici
         var bekleyen = adaylar.Where(n => Bul(n) is not { } b || (b.Hata != null && b.Tarih < DateTime.Now.AddDays(-hataGun))).ToList();
         int sorulan = 0, bulunan = 0, hata = 0, ayniBlok = 0, agHata = 0;
         KDurum = $"tur sürüyor: {bekleyen.Count} IP bekliyor";
+        log.LogInformation("IP kurum (RDAP): {B} dış IP içinde {N} IP sorulmayı bekliyor ({K} blok kayıtlı){P}", adaylar.Count, bekleyen.Count, _kBloklar.Count, K["Proxy"] is { Length: > 0 } px1 ? $" · proxy {px1}" : " · proxy ayarı yok (sistem varsayılanı)");
         if (deneme) { log.LogInformation("IP kurum (RDAP): {N} IP sorulmayı bekliyor (deneme: sorulmadı)", bekleyen.Count); return; }
         using var http = new HttpClient(Handler()) { Timeout = TimeSpan.FromSeconds(30) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("DeltaFlow-RDAP/1.0");
@@ -95,6 +96,7 @@ sealed partial class Tarayici
             if (sorulan >= max || ct.IsCancellationRequested) break;
             if (Bul(n) is { Hata: null }) { ayniBlok++; continue; }   // bu turda aynı bloktan başka bir IP sorulup bulundu
             sorulan++;
+            if (sorulan % 100 == 0) log.LogInformation("IP kurum (RDAP): {S} / {N} soruldu · {B} blok bulundu, {H} hata", sorulan, bekleyen.Count, bulunan, hata);
             var (b, dur) = await SorAsync(http, n, ct);
             if (dur) { KDurum = "RDAP sorgu sınırı (429): tur durduruldu, sonraki turda devam"; break; }
             // BAĞLANTI HATASI (ağ / proxy / zaman aşımı) kaydedilmez: ağ yokken tüm IP'ler 7 gün "hata" diye kilitlenmesin; arka arkaya 5'te tur durur
