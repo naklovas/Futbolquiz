@@ -14,7 +14,7 @@ sealed partial class Tarayici
 {
     sealed record Blok(long Bas, long Bit, string? Netname, string? Kurum, string? Ulke, string? Hata, DateTime Tarih);
     IConfigurationSection K => cfg.GetSection("IpKurum");
-    public bool IpKurumAcik => K.GetValue("Acik", true);
+    public bool IpKurumAcik => K.GetValue("Acik", false);   // varsayılan KAPALI: 30 günde ~4 milyon dış IP, toplu doldurma bitmez (DeltaFlow panel düğmesiyle sorulur)
     string KTablo => K["Tablo"] is { Length: > 0 } x && Regex.IsMatch(x, @"^[A-Za-z0-9_.\[\]]+$") ? x : "dbo.DF_IP_KURUM";
     List<Blok> _kBloklar = [];
     string KDurum = "";

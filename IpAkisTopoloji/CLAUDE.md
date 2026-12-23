@@ -2297,3 +2297,9 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   `IpKurum:Proxy` ("http://adres:port", WebProxy) + `ProxyKimlik`=true (servis hesabının Windows kimliği); Proxy boşsa HttpClient.DefaultProxy. Kullanıcı: "RDAP job'u başlarda olsun" →
   tarama sonrasından çıkarıldı, ayrı `IpKurumZamanlayici` (servis açılıştan `IpKurum:IlkDakika`=1 dk sonra, her `Saat`=6 saatte; taramayı beklemez), `SemaphoreSlim` ile tek tur.
   Test: tarama 100 dk bekletilirken RDAP 40 sn'de 6 blok doldurdu, istekler sahte proxy'den (mutlak URI) geçti.
+  PANEL DÜĞMESİNE DÖNÜLDÜ (canlı: proxy'yle elle --ipkurum 615 blok yazdı, ama 30 günde 4.085.578 farklı dış IP — kullanıcı: "bu bitmez, panelde tuş olsun basalım"):
+  gece servisinin toplu doldurması varsayılan KAPALI (`IpKurum:Acik`=false; --ipkurum elle duruyor). DeltaFlow `IpKurumService.SorgulaAsync` + `POST /api/ipkurum/sor {ipler}`:
+  verilen IP'lerden bloğu bilinmeyenler (hata satırı HataGun'den eskiyse yeniden), /24 başına tek IP, en çok `IpKurum:SorMax`=200, aynı anda `Paralel`=3, DeltaFlow'un appsettings'indeki
+  `IpKurum:Proxy` / `ProxyKimlik` (IIS havuz hesabı); 429 ya da 3 bağlantı hatasında durur (Durum "RDAP…"). Panelde "Dış kaynak IP'leri" başlığında "🔎 Netname getir (N)" (bilgisi
+  olmayan IP sayısı; 20'şerli parçalar, hücreler parça parça dolar, bitince gizlenir); boş hücre "— (Netname getir)". Sahte proxy + RDAP: 3 IP → 2 sorgu, hücreler doldu, 404 "kayıt yok".
+  ASN TOPLU VERİ önerildi, YAPILMADI (iptoasn.com ip2asn-v4.tsv.gz, ~500 bin aralık: IP aralığı → AS no, ülke, AS adı; tüm IP'ler için anında, dışarı sorgusuz).

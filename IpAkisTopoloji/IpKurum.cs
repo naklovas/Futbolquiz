@@ -3,7 +3,9 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
 
-// DOLDURMA GECE SERVİSİNDE (DisErisimServisi/IpKurum.cs; kullanıcı: "dış erişim servisi yapacak diye anlamıştım"): DeltaFlow YALNIZ OKUR, 10 dk'da bir yeniden yükler.
+// PANELDEKİ DÜĞMEYLE (kullanıcı: 30 günde 4 milyon farklı dış IP — "bu bitmez, panelde tuş olsun basalım öyle gelsin"): POST /api/ipkurum/sor → yalnız verilen IP'ler
+// (en çok IpKurum:SorMax=200, aynı anda IpKurum:Paralel=3) RDAP'a sorulur, DF_IP_KURUM'a yazılır. Proxy IpKurum:Proxy / ProxyKimlik (DeltaFlow'un appsettings'i; IIS havuz hesabı).
+// Gece servisinin toplu doldurması varsayılan KAPALI (DisErisimServisi IpKurum:Acik=false). Tablo 10 dk'da bir yeniden yüklenir.
 // DIŞ IP → NETNAME / KURUM / ÜLKE (kullanıcı: "IP atıp kurum adı alacağım, whois gibi; netname alanı daha iyi, person bilgisi gereksiz"; "dışarıdan gelen IP'ler
 // için bu bilgiyi çekmemiz lazım" → yalnız arka plan, yalnız dış erişim paneli; sunucu RDAP'a doğrudan çıkıyor). RDAP (WHOIS'in JSON hâli, anahtarsız):
 // IpKurum:RdapUrl (varsayılan RIPE; RIPE dışı bloklarda ilgili kayıt kuruluşuna yönlendirir). Kişi (individual) kayıtları alınmaz; kurum yalnız kind=org varlığın fn'i.
@@ -24,7 +26,7 @@ sealed class IpKurumService(IConfiguration cfg)
 
     volatile List<Blok> _bloklar = [];
     DateTime _yukleme = DateTime.MinValue;
-    public string Durum { get; private set; } = "gece servisi (DisErisimServisi) doldurur";
+    public string Durum { get; private set; } = "panelde \"Netname getir\" ile sorulur";
 
     static long? Sayi(string? ip) => IPAddress.TryParse(ip?.Trim(), out var a) && a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
         ? a.GetAddressBytes().Aggregate(0L, (s, b) => s * 256 + b) : null;
@@ -58,8 +60,104 @@ sealed class IpKurumService(IConfiguration cfg)
             string? S(int i) => r.IsDBNull(i) ? null : r.GetString(i);
             while (await r.ReadAsync(ct)) l.Add(new Blok(r.GetInt64(0), r.GetInt64(1), S(2), S(3), S(4), S(5), r.GetDateTime(6)));
             _bloklar = l; _yukleme = DateTime.Now;
-            Durum = $"{l.Count(b => b.Hata == null)} blok kayıtlı · gece servisi doldurur";
+            if (!Durum.StartsWith("RDAP")) Durum = $"{l.Count(b => b.Hata == null)} blok kayıtlı";
         }
         catch (SqlException ex) when (ex.Number == 208) { _yukleme = DateTime.Now; Durum = $"{Tablo} yok: sql/ip_kurum.sql betiğini çalıştırın"; throw new InvalidOperationException(Durum); }
     }
+
+    // Paneldeki düğme: verilen IP'lerden bloğu bilinmeyenleri (hata satırı HataGun'den eskiyse yeniden) sorar; sonuç BulAsync biçiminde
+    public async Task<Dictionary<string, Sonuc?>> SorgulaAsync(IEnumerable<string> ipler, CancellationToken ct)
+    {
+        if (DateTime.Now - _yukleme > TimeSpan.FromMinutes(10)) await YukleAsync(ct);
+        int hataGun = K.GetValue("HataGun", 7), max = Math.Clamp(K.GetValue("SorMax", 200), 1, 1000), par = Math.Clamp(K.GetValue("Paralel", 3), 1, 8);
+        var liste = ipler.Distinct().Select(Sayi).OfType<long>().Where(n => !OzelIp(n)).Take(max).ToList();
+        using var http = new HttpClient(Handler()) { Timeout = TimeSpan.FromSeconds(30) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("DeltaFlow-RDAP/1.0");
+        using var sinir = new SemaphoreSlim(par, par);
+        var kilit = new object();
+        bool dur = false; int agHata = 0;
+        await Task.WhenAll(liste.GroupBy(n => n >> 8).Select(g => g.First()).Select(async n =>   // aynı /24'ten tek IP (blok genelde onu kapsar)
+        {
+            await sinir.WaitAsync(ct);
+            try
+            {
+                if (dur) return;
+                if (Bul(n) is { } b0 && (b0.Hata == null || b0.Tarih >= DateTime.Now.AddDays(-hataGun))) return;   // bilinen blok ya da yeni hata
+                var (b, d) = await SorAsync(http, n, ct);
+                if (d) { dur = true; Durum = "RDAP sorgu sınırı (429): biraz sonra yeniden deneyin"; return; }
+                if (b.Hata?.StartsWith("AG ") == true) { lock (kilit) if (++agHata >= 3) { dur = true; Durum = "RDAP'a ulaşılamıyor: " + b.Hata[3..]; } return; }
+                await YazAsync(b, ct);
+                lock (kilit) _bloklar = [.. _bloklar.Where(x => !(x.Bas == b.Bas && x.Bit == b.Bit)), b];
+            }
+            finally { sinir.Release(); }
+        }));
+        return await BulAsync(liste.Select(Ip), ct);
+    }
+
+    static bool OzelIp(long n) => (n >> 24) is 10 or 127 or 0 || (n >> 20) == (172L << 4 | 1) || (n >> 16) == (192L << 8 | 168) || (n >> 16) == (169L << 8 | 254) || (n >> 22) == (100L << 2 | 1) || (n >> 28) >= 14;
+
+    // PROXY (kullanıcı: "PowerShell'den gidiyor, servisten gitmiyor"): servis hesabının (LocalSystem) kullanıcı proxy ayarı yok → IpKurum:Proxy ("http://adres:port")
+    // verilirse o; IpKurum:ProxyKimlik=true → proxy'ye servis hesabının Windows kimliği; Proxy boşsa sistem varsayılanı (WinHTTP / ortam değişkeni).
+    HttpClientHandler Handler()
+    {
+        var h = new HttpClientHandler();
+        if (K["Proxy"] is { Length: > 0 } px)
+        {
+            h.Proxy = new WebProxy(px) { UseDefaultCredentials = K.GetValue("ProxyKimlik", true) };
+            h.UseProxy = true;
+        }
+        else if (K.GetValue("ProxyKimlik", true) && HttpClient.DefaultProxy is { } dp) { dp.Credentials = CredentialCache.DefaultCredentials; }
+        return h;
+    }
+
+    async Task<(Blok, bool)> SorAsync(HttpClient http, long n, CancellationToken ct)
+    {
+        string url = (K["RdapUrl"] is { Length: > 0 } u ? u.TrimEnd('/') : "https://rdap.db.ripe.net/ip") + "/" + Ip(n);
+        static string? Kes(string? s, int m) => s is null ? null : (s = s.Trim()).Length > m ? s[..m] : s.Length == 0 ? null : s;
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.Accept.ParseAdd("application/rdap+json");
+            using var r = await http.SendAsync(req, ct);
+            if ((int)r.StatusCode == 429) return (new Blok(n, n, null, null, null, "429", DateTime.Now), true);
+            if (!r.IsSuccessStatusCode) return (new Blok(n, n, null, null, null, $"HTTP {(int)r.StatusCode}", DateTime.Now), false);
+            using var doc = JsonDocument.Parse(await r.Content.ReadAsStreamAsync(ct));
+            var k = doc.RootElement;
+            string? Str(JsonElement e, string ad) => e.TryGetProperty(ad, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            long bas = Sayi(Str(k, "startAddress")) ?? n, bit = Sayi(Str(k, "endAddress")) ?? n;
+            if (bas > n || bit < n || bit - bas > (1L << 24)) (bas, bit) = (n, n);   // anlamsız / çok geniş aralık: yalnız bu IP
+            string? kurum = null;
+            if (k.TryGetProperty("entities", out var ents) && ents.ValueKind == JsonValueKind.Array)
+                foreach (var e in ents.EnumerateArray())
+                {
+                    if (!e.TryGetProperty("vcardArray", out var vc) || vc.ValueKind != JsonValueKind.Array || vc.GetArrayLength() < 2) continue;
+                    string? tur = null, fn = null;
+                    foreach (var p in vc[1].EnumerateArray())
+                        if (p.ValueKind == JsonValueKind.Array && p.GetArrayLength() >= 4 && p[3].ValueKind == JsonValueKind.String)
+                        { if (p[0].GetString() == "kind") tur = p[3].GetString(); else if (p[0].GetString() == "fn") fn = p[3].GetString(); }
+                    if (tur == "org" && fn != null) { kurum = fn; break; }
+                }
+            return (new Blok(bas, bit, Kes(Str(k, "name"), 200), Kes(kurum, 300), Kes(Str(k, "country"), 10), null, DateTime.Now), false);
+        }
+        catch (JsonException ex) { return (new Blok(n, n, null, null, null, Kes("JSON: " + ex.Message, 400), DateTime.Now), false); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        { return (new Blok(n, n, null, null, null, Kes("AG " + ex.GetType().Name + ": " + ex.Message, 400), DateTime.Now), false); }
+    }
+
+    async Task YazAsync(Blok b, CancellationToken ct)
+    {
+        await using var c = new SqlConnection(Baglanti);
+        await c.OpenAsync(ct);
+        await using var cmd = new SqlCommand($"""
+            MERGE {Tablo} t USING (SELECT @b AS BAS, @e AS BIT) s ON t.BAS = s.BAS AND t.BIT = s.BIT
+            WHEN MATCHED THEN UPDATE SET NETNAME = @n, KURUM = @k, ULKE = @u, HATA = @h, TARIH = SYSDATETIME()
+            WHEN NOT MATCHED THEN INSERT (BAS, BIT, NETNAME, KURUM, ULKE, HATA, TARIH) VALUES (@b, @e, @n, @k, @u, @h, SYSDATETIME());
+            """, c);
+        cmd.Parameters.AddWithValue("@b", b.Bas); cmd.Parameters.AddWithValue("@e", b.Bit);
+        cmd.Parameters.AddWithValue("@n", (object?)b.Netname ?? DBNull.Value); cmd.Parameters.AddWithValue("@k", (object?)b.Kurum ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@u", (object?)b.Ulke ?? DBNull.Value); cmd.Parameters.AddWithValue("@h", (object?)b.Hata ?? DBNull.Value);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
 }
+
+record IpKurumIstek(List<string>? Ipler);

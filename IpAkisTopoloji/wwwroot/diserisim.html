@@ -872,12 +872,13 @@ async function ac(x, gun) {
         `<tr><td class="mono">${disLink(r.disIp, x)}${zonR(r.zon)}</td>${kurumTd(r.disIp)}<td class="small">${tarih(r.ilk)}</td><td class="small">${tarih(r.son)}</td><td class="num">${fmt(r.toplam)}</td><td class="num">${fmt(r.gun)}</td></tr>`).join("")
         || `<tr><td colspan="6" class="empty">Dış kaynak kaydı yok (yalnız engellenmiş ya da yalnız özet).</td></tr>`}</tbody></table>`;
   $("#dGovde").innerHTML = ust + `<div><h3>Günlük eğilim <span class="sub">mavi izinli · kırmızı engellenen (son 90 gün)</span></h3>${trend}</div>
-    <div><div class="tools"><h3 style="margin:0">Dış kaynak IP'leri</h3><span class="sp"></span>${gunSec}</div>
+    <div><div class="tools"><h3 style="margin:0">Dış kaynak IP'leri</h3><button type="button" id="kurumSor" hidden title="Tablodaki dış IP'lerin netname / kurum / ülke bilgisini RDAP'tan (RIPE) sorgular; aynı bloktakiler bir kez sorulur, sonuç kaydedilir">🔎 Netname getir</button><span class="sp"></span>${gunSec}</div>
       <div class="sub" style="margin:4px 0 6px">${gun ? `${gunAd(gun)} günü · ${fmt(d.detay?.length)} IP` : `${fmt(d.toplamKaynak)} farklı dış IP${d.kesik ? ` · ilk ${fmt(d.kaynak.length)} gösteriliyor` : ""}`}
         · servis başına günde en çok DisErisim:MaxKaynakIp IP kaydedilir (en çok oturum açanlar)</div>
       <div class="grid" style="max-height:none">${tablo}</div></div>`;
   $("#dGun").onchange = e => ac(x, e.target.value || null);
   kurumDoldur();
+  $("#kurumSor").onclick = kurumSor;
   dAiCiz();
   if (st.smOnbellek?.[`${x.ip}:${x.port}`] && $("#dSm")) $("#dSm").innerHTML = smHtml(st.smOnbellek[`${x.ip}:${x.port}`], x.port);   // panel yeniden çizildi: SM sonucu kaybolmasın
   if (st.islemOnbellek?.[`${x.ip}:${x.port}`] && $("#dIslem")) $("#dIslem").innerHTML = islemPanelHtml(st.islemOnbellek[`${x.ip}:${x.port}`]);
@@ -888,9 +889,33 @@ const kurumTd = ip => `<td class="small" data-kurum="${esc(ip)}">${kurumHucre(ip
 function kurumHucre(ip) {
   if (!(ip in st.kurum)) return `<span class="muted">…</span>`;
   const k = st.kurum[ip];
-  if (!k) return `<span class="muted" title="${esc(st.kurumDurum ?? "")}">henüz sorulmadı</span>`;
+  if (!k) return `<span class="muted" title="${esc(st.kurumDurum ?? "")}">— (Netname getir)</span>`;
   if (k.hata) return `<span class="muted" title="RDAP: ${esc(k.hata)} (birkaç gün sonra yeniden denenir)">kayıt yok</span>`;
   return `<span title="${esc([k.kurum, k.aralik].filter(Boolean).join(" · "))}">${esc(k.netname ?? k.kurum ?? "?")}${k.ulke ? ` <span class="muted">· ${esc(k.ulke)}</span>` : ""}</span>`;
+}
+// "Netname getir" düğmesi: bilgisi olmayan IP'ler 20'şerli parçalarla POST api/ipkurum/sor; her parçada hücreler dolar
+async function kurumSor() {
+  const b = $("#kurumSor"); if (!b) return;
+  const ipler = [...new Set([...document.querySelectorAll("#dGovde [data-kurum]")].map(h => h.dataset.kurum).filter(ip => !st.kurum[ip]))];
+  if (!ipler.length) return;
+  b.disabled = true;
+  try {
+    for (let i = 0; i < ipler.length; i += 20) {
+      b.textContent = `⏳ ${Math.min(i + 20, ipler.length)} / ${ipler.length}`;
+      const r = await fetch("api/ipkurum/sor", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ipler: ipler.slice(i, i + 20) }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+      st.kurumDurum = j.durum; Object.assign(st.kurum, j.bilgi ?? {});
+      document.querySelectorAll("#dGovde [data-kurum]").forEach(h => { h.innerHTML = kurumHucre(h.dataset.kurum); });
+      if (/^RDAP/.test(j.durum ?? "")) { alert(j.durum); break; }
+    }
+  } catch (err) { alert("Netname alınamadı: " + err.message); }
+  kurumDugme();
+}
+function kurumDugme() {
+  const b = $("#kurumSor"); if (!b) return;
+  const n = new Set([...document.querySelectorAll("#dGovde [data-kurum]")].map(h => h.dataset.kurum).filter(ip => ip in st.kurum && !st.kurum[ip])).size;
+  b.hidden = n === 0; b.disabled = false; b.textContent = `🔎 Netname getir (${n})`;
 }
 async function kurumDoldur() {
   const hucre = [...document.querySelectorAll("#dGovde [data-kurum]")], eksik = [...new Set(hucre.map(h => h.dataset.kurum).filter(ip => !(ip in st.kurum)))];
@@ -903,6 +928,7 @@ async function kurumDoldur() {
     } catch { hucre.forEach(h => { h.innerHTML = `<span class="muted">—</span>`; }); return; }   // uç yok (eski DLL) ya da hata: sessiz
   }
   hucre.forEach(h => { h.innerHTML = kurumHucre(h.dataset.kurum); });
+  kurumDugme();
 }
 // ---- AI görüşmesi (POST api/diserisim/ai/sohbet): bağlam = sağ panelde açık servis, yoksa ekrandaki (süzülmüş) liste ----
 // Model hatırlamaz: her soruda bağlam + o bağlamdaki tüm geçmiş gönderilir. Görüşmeler bağlam başına sayfada tutulur (servis değişince kendi görüşmesine geçer).
