@@ -1398,6 +1398,20 @@ app.MapPost("/api/diserisim/inceleme/{id:int}/olay", async (int id, DeOlayIstek 
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
     catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
 });
+// Griddeki süzülmüş liste (sayfa IP:PORT'ları sırayla gönderir); sayfa adı kart adı ya da "Süzülmüş liste"
+app.MapPost("/api/diserisim/excel", async (DeExcelIstek r, HttpContext ctx, IConfiguration cfg, DisErisimService d, CancellationToken ct) =>
+{
+    if (!Yetki.Var(cfg, ctx, Yetki.Disari)) return Yetki.Red(ctx, "Dışa aktarma");
+    if (r.Anahtarlar is not { Count: > 0 }) return Results.BadRequest(new { error = "Listede satır yok." });
+    try
+    {
+        var dosya = await d.ExcelAsync(ct, r);
+        await d.IslemYazAsync(ctx.User?.Identity?.Name ?? "?", "excel", "tum", $"Excel indirildi ({r.Ad ?? "süzülmüş"} · {r.Anahtarlar.Count} satır)", ct);
+        return Results.File(dosya, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"internetten_erisilen_{DateTime.Now:yyyyMMdd_HHmm}.xlsx");
+    }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+    catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
+});
 app.MapGet("/api/diserisim/excel", async (HttpContext ctx, IConfiguration cfg, DisErisimService d, CancellationToken ct) =>
 {
     if (!Yetki.Var(cfg, ctx, Yetki.Disari)) return Yetki.Red(ctx, "Dışa aktarma");

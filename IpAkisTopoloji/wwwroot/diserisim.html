@@ -209,7 +209,7 @@
       <span id="aiBant" class="sub" hidden></span>
       <button type="button" id="aiExe" hidden title="Listedeki farklı exe'leri kurumun AI'ına sorar (DeltaFlow'un mevcut AI bağlantısı): ne olduğu, olası yanlış alarm mı (ajan / tünel trafiği). Satır gizlenmez.">🤖 Exe'leri AI'a yorumlat</button>
       <button type="button" id="ozetBtn" title="Üstteki özet kartlarını gizle / göster (grid büyür)">▲ özeti gizle</button>
-      <button type="button" class="primary" id="xlsx" hidden title="Servisler, yalnız engellenenler, son günün dış kaynak IP'leri, çalışmalar">📊 Excel</button>
+      <button type="button" class="primary" id="xlsx" hidden title="Griddeki liste (süzgeçlerle, griddeki sırayla); sayfa adı seçili kart. Dış IP / işlem geçmişi sekmesinde tam Excel">📊 Excel</button>
     </div>
     <div class="tools" id="suzgec" style="margin-bottom:10px">
       <input type="search" id="q" placeholder="süz: IP, port, uygulama, sunucu, segment, domain, etiket, kural, exe…" style="min-width:220px;flex:1">
@@ -692,7 +692,7 @@ function ciz() {
   } else if (st.tab === "engel") {
     const q = $("#q").value.trim().toLocaleLowerCase("tr"), kur = $("#kurum").value;
     const l = st.veri.engel.filter(x => domUyar(x, kur) && dmzUyar(x) && nessusUyar(x) && vmUyar(x, $("#vmSuz").value) && (!q || [x.ip, `${x.ip}:${x.port}`, x.port, x.uygulama, x.ertSunucu, x.vmAd, x.segment, x.kurum, x.vip].some(v => String(v ?? "").toLocaleLowerCase("tr").includes(q))));
-    toplam = l.length;
+    toplam = l.length; st.engelListe = l;
     bas = `<tr><th>Servis</th><th>DMZ (EPG / domain)</th><th>Nessus DMZ</th><th>Uygulama (ERT)</th><th>MSY / ÇSY</th><th>Domain</th><th>Segment</th><th>VIP</th><th>Engellenen oturum</th><th>Engellenen dış IP</th><th>Gün</th></tr>`;
     satirlar = l.slice(0, st.limit).map(x => `<tr><td>${servisHucre(x)}</td><td>${dmzHucre(x)}</td><td>${nessusHucre(x)}</td><td>${uygHucre(x)}</td><td>${vmHucre(x)}</td><td>${domHucre(x)}</td><td>${segHucre(x)}</td><td class="small">${esc(x.vip ?? "")}</td>
       <td class="num err">${fmt(x.engel)}</td><td class="num">${fmt(x.engelDisIp)}</td><td class="small">${gunAd(x.tarih)}</td></tr>`);
@@ -1004,7 +1004,34 @@ $("#dGovde").addEventListener("keydown", e => { if (e.target.id === "dSoru" && e
 $("#dGovde").addEventListener("input", e => { if (e.target.id === "dSoru") { e.target.style.height = "34px"; e.target.style.height = Math.min(120, e.target.scrollHeight) + "px"; } });
 $("#dKapat").addEventListener("click", () => { $("#drawer").hidden = true; document.body.classList.remove("drawerAcik"); st.secili = null; ciz(); sBaglamCiz(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#drawer").hidden) $("#dKapat").click(); });
-$("#xlsx").addEventListener("click", () => { location.href = "api/diserisim/excel"; });
+// EXCEL GRİDDEKİ GİBİ (kullanıcı: "filtrelediğim şekilde insin; hazır filtreyse sheet adı o olsun"): servis / yalnız engellenen sekmesinde griddeki satırlar (tümü,
+// ekranda gösterilen 500 sınırı değil) griddeki sırayla gönderilir. Sayfa adı: kart seçilip süzgeçler ona dokunulmadan duruyorsa kartın adı; elle süzgeç değiştiyse
+// "Süzülmüş liste"; hiç süzgeç yoksa "İnternetten erişilen". Diğer sekmelerde (dış IP, işlem geçmişi…) eski tam Excel.
+const SUZ = ["#q", "#gorulme", "#kaynak", "#vipSuz", "#erisimSuz", "#fwSuz", "#kurum", "#vmSuz", "#dmz", "#nessus", "#riskSuz", "#aiSuz", "#yalnizYeni", "#ertYok", "#dislamaGoster"];
+const suzDurum = () => SUZ.map(s => { const e = $(s); return !e ? "" : e.type === "checkbox" ? (e.checked ? "1" : "") : e.value; }).join("|");
+const SUZ_BOS = suzDurum();
+$("#stats").addEventListener("click", () => { st.kartSuz = suzDurum(); });   // kart dinleyicisinden sonra çalışır: kartın kurduğu süzgeçler
+function excelAd() {
+  if (st.tab === "engel") return suzDurum() === SUZ_BOS ? "Yalnız engellenen" : "Yalnız engellenen (süzülmüş)";
+  const kart = st.kart && st.kart !== "tum" ? $(`#stats [data-kart="${st.kart}"] span`)?.textContent : null;
+  if (kart && st.kartSuz === suzDurum()) return kart.replace(/[🚨⚠⛔]/gu, "").trim();
+  return suzDurum() === SUZ_BOS ? "İnternetten erişilen" : "Süzülmüş liste";
+}
+$("#xlsx").addEventListener("click", async () => {
+  const l = st.tab === "servis" ? st.liste : st.tab === "engel" ? st.engelListe : null;
+  if (!l) { location.href = "api/diserisim/excel"; return; }
+  if (!l.length) { alert("Listede satır yok."); return; }
+  const b = $("#xlsx"), eski = b.textContent; b.disabled = true; b.textContent = "⏳ Excel hazırlanıyor…";
+  try {
+    const r = await fetch("api/diserisim/excel", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ anahtarlar: l.map(x => `${x.ip}:${x.port}`), ad: excelAd(), sekme: st.tab }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+    const a = document.createElement("a"); a.href = URL.createObjectURL(await r.blob());
+    a.download = (r.headers.get("Content-Disposition")?.match(/filename="?([^";]+)"?/)?.[1]) ?? "internetten_erisilen.xlsx";
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  } catch (err) { alert("Excel indirilemedi: " + err.message); }
+  finally { b.disabled = false; b.textContent = eski; }
+});
 
 async function acilis() {
   const me = await fetch("api/me").then(r => r.ok ? r.json() : null).catch(() => null);

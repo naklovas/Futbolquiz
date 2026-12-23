@@ -2267,3 +2267,8 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   diserisim.html listesinde ve kart sayılarında YOK (`dislamaUygula` st.ham'dan süzer); yalnız "⛔ iç firewall'da engelleniyor" kartı / Erişim süzgeci `icengel` bunları gösterir
   (ACCESS'te kalan yarım kuralların temizliği için). AI risk taramasına da girmez (`DisErisimRisk` aday süzgecinde `x.IcEngel == null`). Excel'de satır + kolonla kalır.
   Test DB + Playwright: varsayılan listede yok, kartla geliyor, "tüm"de yine yok, konsol hatası yok.
+- **Dış erişim Excel griddeki gibi** (kullanıcı: "Excel filtrelediğim şekilde insin, gridde ne varsa o gelsin; hazır filtreyse sheet adı o olsun"): `POST /api/diserisim/excel`
+  (`DeExcelIstek(Anahtarlar, Ad, Sekme)`, yetki Disari): sayfa servis / yalnız engellenen sekmesinde griddeki TÜM satırları (ekrandaki 500 sınırı değil) griddeki sırayla
+  IP:PORT olarak gönderir. Sayfa adı: kart seçilip süzgeçlere dokunulmadıysa kartın adı (emoji atılır), süzgeç değiştiyse "Süzülmüş liste", hiç süzgeç yoksa "İnternetten erişilen"
+  (31 karakter, yasak karakterler boşluk). Servis sekmesinde ikinci sayfa bu servislerin son gün dış kaynakları; engel sekmesinde tek sayfa. Diğer sekmelerde ve
+  `GET /api/diserisim/excel` eski tam Excel (4 sayfa). Test DB + Playwright: ⛔ kartı / VIP kartı / VIP + arama → doğru sayfa adı ve satırlar.

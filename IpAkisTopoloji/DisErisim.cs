@@ -479,10 +479,19 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
     static string? VmMetin(string? k, bool vip) => k == null ? "yok" : vip ? k + " (VIP üyesi)" : k;
 
     // Excel: servisler, yalnız engellenen (son gün), son günün dış kaynakları, çalışmalar
-    public async Task<byte[]> ExcelAsync(CancellationToken ct)
+    // GRİDDEKİ GİBİ (kullanıcı: "Excel filtrelediğim şekilde insin, gridde ne varsa o gelsin; hazır filtreyse sayfa adı o olsun"): istek varsa yalnız sayfanın gönderdiği
+    // servisler (IP:PORT, griddeki sırayla) tek sayfada, adı istekteki (kart adı / "Süzülmüş liste"); servis sekmesinde yanına bu servislerin son gün dış kaynakları.
+    // İstek yoksa (GET) eski tam Excel: tüm servisler, yalnız engellenen, son günün dış kaynakları, çalışmalar.
+    public async Task<byte[]> ExcelAsync(CancellationToken ct, DeExcelIstek? f = null)
     {
         var l = await ListeAsync(14, ct);
         var (servis, engel, cal, sonGun, yeniGun) = (l.Servisler, l.Engel, l.Calismalar, l.SonGun, l.YeniGun);
+        Dictionary<string, int>? sira = f?.Anahtarlar is { } an ? an.Select((k, i) => (k, i)).GroupBy(x => x.k).ToDictionary(g => g.Key, g => g.First().i) : null;
+        if (sira != null)
+        {
+            servis = servis.Where(x => sira.ContainsKey($"{x.Ip}:{x.Port}")).OrderBy(x => sira[$"{x.Ip}:{x.Port}"]).ToList();
+            engel = engel.Where(x => sira.ContainsKey($"{x.Ip}:{x.Port}")).OrderBy(x => sira[$"{x.Ip}:{x.Port}"]).ToList();
+        }
         static object? T(DateTime? d) => d?.ToString("dd.MM.yyyy HH:mm:ss");
         static string DmzMetin(bool? d) => d switch { true => "DMZ'de", false => "DMZ DIŞI", _ => "bilinmiyor" };
         var s1 = new List<object?[]> { new object?[] { "IP", "PORT", "NESSUS DMZ", "DMZ NOTU", "ERT UYGULAMA", "ERT SUNUCU", "MSY / ÇSY", "VM ADI", "VM İŞLETİM SİSTEMİ", "VM GÜÇ", "SEGMENT", "DOMAIN", "DMZ SINIFI", "DMZ DAYANAĞI", "EPG", "VLAN", "VIP", "VIP ÜYELERİ", "ETİKETLER",
@@ -503,6 +512,15 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
                 ct, ("@n", D.GetValue("ExcelMaxDetay", 500000)), ("@t", sonGun.Value.Date))));
         var s4 = new List<object?[]> { new object?[] { "ID", "BAŞLANGIÇ", "BİTİŞ", "TARANAN GÜN", "DURUM", "SERVİS", "YENİ", "KAYNAK SATIRI", "KAYNAK SINIRINA TAKILAN", "MAKİNE", "MESAJ" } };
         s4.AddRange(cal.Select(c => new object?[] { c.Id, T(c.Baslangic), T(c.Bitis), c.AralikBas.ToString("dd.MM.yyyy"), c.Durum, c.Servis, c.Yeni, c.Detay, c.Kesik, c.Makine, c.Mesaj }));
-        return Xlsx.Yaz([("İnternetten erişilen", s1), ("Yalnız engellenen", s2), ($"Dış kaynaklar {sonGun:dd.MM}", s3), ("Çalışmalar", s4)]);
+        if (sira == null) return Xlsx.Yaz([("İnternetten erişilen", s1), ("Yalnız engellenen", s2), ($"Dış kaynaklar {sonGun:dd.MM}", s3), ("Çalışmalar", s4)]);
+        // sayfa adı: Excel en çok 31 karakter, : \ / ? * [ ] yasak
+        string ad = Regex.Replace(f!.Ad ?? "", @"[:\\/?*\[\]]", " ").Trim();
+        if (ad.Length == 0) ad = f.Sekme == "engel" ? "Yalnız engellenen" : "Süzülmüş liste";
+        if (ad.Length > 31) ad = ad[..31].TrimEnd();
+        if (f.Sekme == "engel") return Xlsx.Yaz([(ad, s2)]);
+        var s3s = s3.Take(1).Concat(s3.Skip(1).Where(r => sira.ContainsKey($"{r[1]}:{r[2]}"))).ToList();
+        return Xlsx.Yaz([(ad, s1), ($"Dış kaynaklar {sonGun:dd.MM}", s3s)]);
     }
 }
+
+record DeExcelIstek(List<string>? Anahtarlar, string? Ad, string? Sekme);
