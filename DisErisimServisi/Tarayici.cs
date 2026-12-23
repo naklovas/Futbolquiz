@@ -13,7 +13,7 @@ namespace DisErisimServisi;
 // "İç" = RFC1918 / özel aralıklar + segment tablosundaki (Envanter:SegmentTablosu) public CIDR'lar + DisErisim:IcAglar.
 // Yazılanlar: DF_DIS_ERISIM (servis başına kümülatif ilk / son görülme), _GUN (gün × servis özet, izinli + engel), _DETAY (gün × servis × dış IP,
 // yalnız izinli; servis başına en çok DisErisim:MaxKaynakIp), _KAYNAK (servis × dış IP kümülatif ilk / son), _CALISMA (çalışma kaydı).
-sealed class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
+sealed partial class Tarayici(IConfiguration cfg, ILogger<Tarayici> log)
 {
     static readonly Regex Guvenli = new("^[A-Za-z0-9_.:-]+$");
     static readonly string[] Ozel = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16", "100.64.0.0/10", "0.0.0.0/8", "224.0.0.0/3"];

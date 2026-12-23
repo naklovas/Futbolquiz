@@ -58,10 +58,8 @@ builder.Services.AddSingleton<GuvenlikService>();
 builder.Services.AddSingleton<GuvenlikTaramaService>();
 builder.Services.AddHostedService<GuvenlikZamanlayici>();
 builder.Services.AddHostedService<UsomZamanlayici>();
-// Dış IP → netname / kurum / ülke (RDAP), arka plan; DF_IP_KURUM
-builder.Services.AddHttpClient("rdap", c => { c.Timeout = TimeSpan.FromSeconds(30); c.DefaultRequestHeaders.UserAgent.ParseAdd("DeltaFlow-RDAP/1.0"); });
+// Dış IP → netname / kurum / ülke: DF_IP_KURUM'u gece servisi (DisErisimServisi) doldurur, DeltaFlow yalnız okur
 builder.Services.AddSingleton<IpKurumService>();
-builder.Services.AddHostedService<IpKurumZamanlayici>();
 builder.Services.AddSingleton<DmzService>();
 builder.Services.AddHostedService<DisErisimRiskZamanlayici>();   // yeni gece taraması → AI risk taraması (DisErisim:RiskOtomatik)
 builder.Services.AddSingleton<FizikselService>();

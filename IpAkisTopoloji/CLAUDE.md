@@ -2287,3 +2287,9 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   (BAS / BIT BIGINT, NETNAME, KURUM, ULKE, HATA, TARIH) → aynı bloktaki IP bir daha sorulmaz; hata (404 vb.) IP'ye satır, `HataGun`=7 gün sonra yeniden. `GET /api/ipkurum?ip=a,b`
   yalnız önbellekten (en dar blok), `durum` = son tur özeti. diserisim.html panelde "Dış kaynak IP'leri" tablolarına "Netname · ülke" kolonu (`kurumTd` / `kurumDoldur`, ipucunda kurum
   + aralık; "henüz sorulmadı" / "kayıt yok"). Sahte RDAP + test DB: 7 sorgu, aynı /24'teki ikinci IP sorulmadı, kişi değil kurum seçildi, 404 "kayıt yok", Playwright'ta kolon doğru.
+  GECE SERVİSİNE TAŞINDI (kullanıcı: "dış erişim servisi yapacak diye anlamıştım"; IIS havuzu boşta kapanır / recycle olur → DeltaFlow'da arka plan işi güvenilmez):
+  doldurma `DisErisimServisi/IpKurum.cs` (`partial Tarayici.IpKurumDoldurAsync`; ayarlar servisin appsettings'inde `IpKurum:*`, `TurMax` varsayılanı 20000) — Zamanlayici'da her tarama
+  turundan sonra (ilk açılış dahil), elle `--ipkurum` (`--deneme` ile yalnız bekleyen sayısı; `--ipkurum` değersiz anahtar olduğundan komut satırı yapılandırmasında SONDA yazılmalı,
+  yoksa sonraki argümanı değer sanır). Bağlantı hataları (HttpRequestException / zaman aşımı, "AG " önekli) KAYDEDİLMEZ, arka arkaya 5'te tur durur (ağ yokken tüm IP'ler 7 gün
+  kilitlenmesin); yalnız RDAP'ın verdiği HTTP hataları (404…) HATA satırı. DeltaFlow `IpKurumService` artık YALNIZ OKUR (10 dk'da bir yeniden yükler; zamanlayıcı ve "rdap"
+  HttpClient kaldırıldı). Sahte RDAP + test DB: deneme 9 bekliyor, doldurma 7 sorgu / 6 blok / 1 hata / 2 aynı blok, tekrar 0; ağ yokken tabloya hiçbir şey yazılmadı.
