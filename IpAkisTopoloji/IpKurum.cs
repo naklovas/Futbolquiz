@@ -91,7 +91,7 @@ sealed class IpKurumService(IConfiguration cfg)
                 if (Bul(n) is { } b0 && (b0.Hata == null || b0.Tarih >= DateTime.Now.AddDays(-hataGun))) return;   // bilinen blok ya da yeni hata
                 var (b, d) = await SorAsync(http, n, ct);
                 if (d) { dur = true; Durum = "RDAP sorgu sınırı (429): biraz sonra yeniden deneyin"; return; }
-                if (b.Hata?.StartsWith("AG ") == true) { lock (kilit) if (++agHata >= 3) { dur = true; Durum = "RDAP'a ulaşılamıyor: " + b.Hata[3..]; } return; }
+                if (b.Hata?.StartsWith("AG ") == true) { lock (kilit) if (++agHata >= 3) { dur = true; Durum = "RDAP'a ulaşılamıyor: " + b.Hata[3..] + (K["Proxy"] is { Length: > 0 } px ? $" · kullanılan proxy: {px}" : " · DeltaFlow'da IpKurum:Proxy ayarı YOK (doğrudan çıkmaya çalıştı)"); } return; }
                 await YazAsync(b, ct);
                 lock (kilit) _bloklar = [.. _bloklar.Where(x => !(x.Bas == b.Bas && x.Bit == b.Bit)), b];
             }
