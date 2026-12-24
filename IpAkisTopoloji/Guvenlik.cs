@@ -486,7 +486,7 @@ sealed class GuvenlikService(IConfiguration cfg, IHttpClientFactory factory, Isl
             catch (Exception ex) { log.LogWarning(ex, "Güvenlik: otomatik envanter taraması başlatılamadı"); }
     }
 
-    static string Hata(Exception ex) => ex switch
+    internal static string Hata(Exception ex) => ex switch
     {
         TaskCanceledException => "zaman aşımı (kaynağa ulaşılamadı — internet erişimi / vekil sunucu: Guvenlik:Proxy)",
         HttpRequestException h when h.InnerException is System.Net.Sockets.SocketException s => $"bağlantı kurulamadı ({s.SocketErrorCode}) — internet erişimi / Guvenlik:Proxy",

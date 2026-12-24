@@ -220,7 +220,7 @@ sealed partial class GuvenlikTaramaService
                 if (topla) await UsomToplaAsync(cts.Token);
                 if (tara) await UsomTaraAsync(cts.Token);
             }
-            catch (Exception ex) { log.LogWarning(ex, "USOM işi"); lock (_uk) _uHata = ex is OperationCanceledException ? "süre doldu (Guvenlik:Usom:Dakika)" : ex.Message; }
+            catch (Exception ex) { log.LogWarning(ex, "USOM işi"); lock (_uk) _uHata = ex is OperationCanceledException ? "süre doldu (Guvenlik:Usom:Dakika)" : GuvenlikService.Hata(ex); }   // SSL vb. iç nedenle
             finally { lock (_uk) { _uCalisiyor = false; _uAsama = null; } }
         });
         return true;
