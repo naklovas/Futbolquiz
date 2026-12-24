@@ -2321,3 +2321,6 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
 - **Dış IP aramada önek** (kullanıcı: "illa tüm IP istiyor; ilk 3 oktetle de arayabileyim, like olsun"): `DisIpAsync` önek kararını `IPAddress.TryParse`'la veriyordu — .NET "31.10.0"ı
   31.10.0.0 diye GEÇERLİ IP sayıyor → hep tam eşleşme. Artık tam 4 oktet = tam eşleşme; 1–3 oktet ya da sonda nokta = oktet sınırında önek (31.10.0 → LIKE '31.10.0.%');
   `*` joker (31.10.*.5 → '31.10.%.5'). Test DB: 31.10.0.1 / 31.10.0 / 31.10 / 31.10.0. / 31.10.*.2 / 31 doğru, "abc" hata.
+- **Opinnate /devices** (canlı 400: `"path":"query.virtualAreaID"` — parametre adı büyük "ID"): `CihazlarAsync` önce `?virtualAreaID={area}` (ve `&page=1&per_page=1000`) dener, sonra eskiler.
+  NAT NOTU (canlı örnek 10.75.20.37:21648 ← public 194.24.225.180, kural CAK8): Opinnate NAT'ı modellemiyor — iç IP ile sorunca CLEANUP-DROP, public IP ile "yol yok" ({"policyResultData":[]});
+  NAT'lı servislerde kanıt firewall logu (kural, NAT kolonları).

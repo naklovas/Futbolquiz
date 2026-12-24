@@ -368,7 +368,8 @@ static class OpinnateService
         string area = cfg.GetValue("Opinnate:VirtualAreaId", 1).ToString();
         var queries = new List<string>();
         if (cfg["Opinnate:CihazSorgusu"] is { Length: > 0 } cq) queries.Add(cq.StartsWith('?') ? cq : "?" + cq);
-        queries.AddRange(["", $"?virtualAreaId={area}", $"?virtual_area_id={area}", "?page=1&per_page=1000", $"?virtualAreaId={area}&page=1&per_page=1000",
+        // canlı (400): "path":"query.virtualAreaID" — parametre adı büyük ID ile; önce o denenir
+        queries.AddRange([$"?virtualAreaID={area}", $"?virtualAreaID={area}&page=1&per_page=1000", "", $"?virtualAreaId={area}", $"?virtual_area_id={area}", "?page=1&per_page=1000", $"?virtualAreaId={area}&page=1&per_page=1000",
             "?page=1&page_size=1000", "?limit=1000"]);
         return queries.Distinct().ToArray();
     }
