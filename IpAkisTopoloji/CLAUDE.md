@@ -2339,3 +2339,6 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
 - **RDAP 302** (canlı: "baya istek attıktan sonra RDAP'a ulaşılamıyor: HTTP 302 Moved Temporarily · proxy …"): RIPE kendi bölgesi dışını başka RIR'a yönlendirir; proxy o adresi (ya da
   istek sıklığını) engellerse kendi sayfasına 302 döner (https→http yönlendirme takip edilmez). Hata mesajına `Location` eklendi ("→ yönlendirme: …", DeltaFlow + servis). Düğme varsayılan
   tek tek (`IpKurum:Paralel`=1) ve `SorAralikMs`=500 arayla. Sahte 302 proxy ile mesaj doğrulandı.
+- **Güvenlik ilanları SSL hatası** (canlı: dev appsettings prod'a kopyalanınca tüm kaynaklar "The SSL connection could not be established, see inner exception"): `Guvenlik.Hata` artık
+  AuthenticationException'ın iç nedenini (ve diğer HttpRequestException'larda iç hatayı) yazar + yol gösterir (proxy TLS denetimi → kök sertifika / Guvenlik:IgnoreSslErrors, Guvenlik:Proxy).
+  Prod'a özel ayarlar (DokuPanel https adresi, Guvenlik:Proxy / IgnoreSslErrors, IpKurum:Proxy, ApiAnahtarlari) appsettings.Production.json'da tutulmalı — kopyalamada kaybolmasın.

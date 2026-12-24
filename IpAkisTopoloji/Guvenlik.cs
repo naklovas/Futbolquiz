@@ -490,6 +490,10 @@ sealed class GuvenlikService(IConfiguration cfg, IHttpClientFactory factory, Isl
     {
         TaskCanceledException => "zaman aşımı (kaynağa ulaşılamadı — internet erişimi / vekil sunucu: Guvenlik:Proxy)",
         HttpRequestException h when h.InnerException is System.Net.Sockets.SocketException s => $"bağlantı kurulamadı ({s.SocketErrorCode}) — internet erişimi / Guvenlik:Proxy",
+        // canlı: hepsi "The SSL connection could not be established, see inner exception" → asıl neden iç hatada (çoğunlukla kurum proxy'sinin TLS denetimi sertifikası)
+        HttpRequestException h when h.InnerException is System.Security.Authentication.AuthenticationException a =>
+            $"SSL bağlantısı kurulamadı: {a.Message}{(a.InnerException != null ? " ← " + a.InnerException.Message : "")} — proxy TLS denetimi yapıyorsa kök sertifikası sunucuya yüklenmeli ya da Guvenlik:IgnoreSslErrors; vekil: Guvenlik:Proxy",
+        HttpRequestException h when h.InnerException != null => $"{h.Message} ← {h.InnerException.Message}",
         _ => ex.Message
     };
 
