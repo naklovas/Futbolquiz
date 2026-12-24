@@ -1288,6 +1288,8 @@ app.MapGet("/api/ipbilgi", async (string? ip, int? disIp, DisErisimService d, Ca
 });
 // Dış IP'lerin netname / kurum / ülke bilgisi (yalnız DF_IP_KURUM önbelleğinden; arka plan işi doldurur): ?ip=a,b,c
 // Paneldeki "Netname getir" düğmesi: verilen dış IP'leri RDAP'a sorar (bilinmeyen bloklar), DF_IP_KURUM'a yazar
+// RDAP / proxy tanısı (düz metin): DeltaFlow'un kendi hesabıyla bağlantı denemeleri
+app.MapGet("/api/ipkurum/tani", async (IpKurumService k, CancellationToken ct) => Results.Text(await k.TaniAsync(ct), "text/plain; charset=utf-8"));
 app.MapPost("/api/ipkurum/sor", async (IpKurumIstek r, IpKurumService k, CancellationToken ct) =>
 {
     try { var bilgi = await k.SorgulaAsync(r.Ipler ?? [], ct); return Results.Ok(new { durum = k.Durum, bilgi }); }   // durum sorgudan SONRA okunur (önceki isteğin durumu değil)

@@ -2313,3 +2313,7 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   İKİ HATA DÜZELTİLDİ (canlı: proxy eklendiği hâlde "RDAP'a ulaşılamıyor … (rdap.db.ripe.net:443)"): (1) `Durum` bir kez "RDAP…" olunca hiç temizlenmiyordu (YukleAsync
   koşullu yazıyordu) → her istekte sıfırlanır, sonda yeniden hesaplanır; (2) `/api/ipkurum/sor` `durum`'u sorgudan ÖNCE okuyordu (önceki isteğin durumu) → sonra okunur. Ayrıca bağlantı hatası
   olup hiç başarı yoksa tek IP'de de mesaj (eskiden 3 hata gerekiyordu); mesajın sonunda "kullanılan proxy: …" ya da "IpKurum:Proxy ayarı YOK".
+  TANI (kullanıcı: "gerçek sebebe odaklanalım, prod'da VS yok"): `GET /api/ipkurum/tani` düz metin (`IpKurumService.TaniAsync`, DeltaFlow'un kendi hesabıyla): makine, çalışan Windows
+  hesabı, ASPNETCORE_ENVIRONMENT, klasör, ayar kaynakları (JSON dosyaları + var mı), gördüğü IpKurum:* değerleri, sistem varsayılan proxy'si, proxy host:port'a TCP (10 sn), RDAP
+  (…/8.8.8.8) için 5 deneme (15 sn): doğrudan, ayardaki proxy + Windows kimliği, ayardaki proxy kimliksiz, sistem varsayılan proxy, uygulamanın Handler'ı → HTTP kodu ya da hata (+ iç hata).
+  Tabloya yazmaz. Test ortamında 2 / 3 / 5 başarılı, 1 / 4 ad çözümleme hatası.

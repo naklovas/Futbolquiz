@@ -197,6 +197,59 @@ sealed class IpKurumService(IConfiguration cfg)
         catch (SqlException ex) when (ex.Number == 208) { _asnYok = true; }   // tablo yok (sql/ip_asn.sql çalışmamış): sessizce yalnız RDAP
         return d;
     }
+
+    // TANI (kullanıcı: "gerçek sebebe odaklanalım, prod'da Visual Studio yok"): DeltaFlow'un KENDİ hesabıyla (IIS havuzu) — kimlik, yüklenen ayar dosyaları, gördüğü IpKurum
+    // ayarları, proxy portuna TCP, RDAP'a doğrudan / ayardaki proxy / sistem varsayılan proxy ile istek (her biri 15 sn) → düz metin. Yalnız okur, tabloya yazmaz.
+    public async Task<string> TaniAsync(CancellationToken ct)
+    {
+        var sb = new System.Text.StringBuilder();
+        void Y(string s) => sb.AppendLine(s);
+        Y($"Zaman: {DateTime.Now:yyyy-MM-dd HH:mm:ss} · Makine: {Environment.MachineName}");
+        try { Y($"Çalışan hesap: {System.Security.Principal.WindowsIdentity.GetCurrent().Name}"); } catch (Exception ex) { Y("Çalışan hesap: ? " + ex.Message); }
+        Y($"Ortam (ASPNETCORE_ENVIRONMENT): {Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "(yok → Production)"} · Klasör: {AppContext.BaseDirectory}");
+        if (cfg is IConfigurationRoot kok)
+            foreach (var pr in kok.Providers)
+                Y("Ayar kaynağı: " + (pr is Microsoft.Extensions.Configuration.Json.JsonConfigurationProvider j ? $"JSON {j.Source.Path} (var: {File.Exists(Path.Combine(AppContext.BaseDirectory, j.Source.Path ?? ""))})" : pr.GetType().Name));
+        string url = (K["RdapUrl"] is { Length: > 0 } u ? u.TrimEnd('/') : "https://rdap.db.ripe.net/ip") + "/8.8.8.8";
+        string? px = K["Proxy"];
+        Y($"IpKurum:Proxy = {(string.IsNullOrEmpty(px) ? "(BOŞ — ayar okunmuyor ya da yok)" : px)} · ProxyKimlik = {K.GetValue("ProxyKimlik", true)} · RdapUrl = {url}");
+        foreach (var c in K.GetChildren()) Y($"  IpKurum:{c.Key} = {c.Value}");
+        try { Y($"Sistem varsayılan proxy (bu hesap için) {url} → {HttpClient.DefaultProxy.GetProxy(new Uri(url))?.ToString() ?? "(doğrudan)"}"); } catch (Exception ex) { Y("Sistem varsayılan proxy: ? " + ex.Message); }
+        if (!string.IsNullOrEmpty(px) && Uri.TryCreate(px, UriKind.Absolute, out var pu))
+        {
+            try
+            {
+                using var tcp = new System.Net.Sockets.TcpClient();
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                using var zc = CancellationTokenSource.CreateLinkedTokenSource(ct); zc.CancelAfter(10000);
+                await tcp.ConnectAsync(pu.Host, pu.Port, zc.Token);
+                Y($"TCP {pu.Host}:{pu.Port} → BAĞLANDI ({sw.ElapsedMilliseconds} ms)");
+            }
+            catch (Exception ex) { Y($"TCP {pu.Host}:{pu.Port} → BAĞLANAMADI: {ex.GetType().Name}: {ex.Message}"); }
+        }
+        async Task Dene(string ad, HttpClientHandler h)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                using var http = new HttpClient(h) { Timeout = TimeSpan.FromSeconds(15) };
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("DeltaFlow-RDAP/1.0");
+                using var r = await http.GetAsync(url, ct);
+                string govde = await r.Content.ReadAsStringAsync(ct);
+                Y($"{ad} → HTTP {(int)r.StatusCode} {r.ReasonPhrase} ({sw.ElapsedMilliseconds} ms) · {govde[..Math.Min(120, govde.Length)].Replace('\n', ' ')}");
+            }
+            catch (Exception ex) { Y($"{ad} → HATA ({sw.ElapsedMilliseconds} ms): {ex.GetType().Name}: {ex.Message}{(ex.InnerException != null ? " ← " + ex.InnerException.Message : "")}"); }
+        }
+        await Dene("1) Doğrudan (proxy yok)", new HttpClientHandler { UseProxy = false });
+        if (!string.IsNullOrEmpty(px))
+        {
+            await Dene("2) Ayardaki proxy, Windows kimliğiyle", new HttpClientHandler { Proxy = new WebProxy(px) { UseDefaultCredentials = true }, UseProxy = true });
+            await Dene("3) Ayardaki proxy, kimliksiz", new HttpClientHandler { Proxy = new WebProxy(px), UseProxy = true });
+        }
+        await Dene("4) Sistem varsayılan proxy", new HttpClientHandler { UseProxy = true, DefaultProxyCredentials = CredentialCache.DefaultCredentials });
+        await Dene("5) Uygulamanın kullandığı yol (Handler)", Handler());
+        return sb.ToString();
+    }
 }
 
 record IpKurumIstek(List<string>? Ipler);
