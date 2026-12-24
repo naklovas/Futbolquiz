@@ -128,7 +128,7 @@ sealed partial class Tarayici
             if ((int)r.StatusCode == 429) return (new Blok(n, n, null, null, null, "429", DateTime.Now), true);
             // YALNIZ 404 = gerçekten kayıt yok (kaydedilir). Diğerleri (proxy 407 / 403, 5xx…) bağlantı sorunu sayılır, KAYDEDİLMEZ (canlı: hepsi "kayıt yok" oldu)
             if ((int)r.StatusCode == 404) return (new Blok(n, n, null, null, null, "HTTP 404", DateTime.Now), false);
-            if (!r.IsSuccessStatusCode) return (new Blok(n, n, null, null, null, $"AG HTTP {(int)r.StatusCode} {r.ReasonPhrase}{((int)r.StatusCode == 407 ? " (proxy kimlik istiyor / hesap yetkisiz)" : (int)r.StatusCode == 403 ? " (proxy ya da RDAP engelledi)" : "")}", DateTime.Now), false);
+            if (!r.IsSuccessStatusCode) return (new Blok(n, n, null, null, null, $"AG HTTP {(int)r.StatusCode} {r.ReasonPhrase}{((int)r.StatusCode == 407 ? " (proxy kimlik istiyor / hesap yetkisiz)" : (int)r.StatusCode == 403 ? " (proxy ya da RDAP engelledi)" : "")}{(r.Headers.Location is { } yer ? $" → yönlendirme: {yer}" : "")}", DateTime.Now), false);
             using var doc = JsonDocument.Parse(await r.Content.ReadAsStreamAsync(ct));
             var k = doc.RootElement;
             string? Str(JsonElement e, string ad) => e.TryGetProperty(ad, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

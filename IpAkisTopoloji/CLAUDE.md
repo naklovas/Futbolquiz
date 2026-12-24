@@ -2336,3 +2336,6 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   — sabit zamanlı karşılaştırma, üçü birden şart; başarılı / başarısız her deneme loglanır, başarısızda 401 + neden. Birden çok anahtar, anahtar başına farklı yollar. Ayar yalnız sunucudaki
   appsettings'te (repoda yok). IIS'te bu yollar için anonim kimlik doğrulama açılmalı (yoksa IIS 401'i uygulamaya varmadan verir): appcmd ile applicationHost'a location.
   Test (Auth açık, Kestrel): anahtarsız 401 Negotiate, doğru anahtar 200, yanlış / izinsiz yol / izinsiz IP 401 + neden, CIDR 127.0.0.0/8 geçti.
+- **RDAP 302** (canlı: "baya istek attıktan sonra RDAP'a ulaşılamıyor: HTTP 302 Moved Temporarily · proxy …"): RIPE kendi bölgesi dışını başka RIR'a yönlendirir; proxy o adresi (ya da
+  istek sıklığını) engellerse kendi sayfasına 302 döner (https→http yönlendirme takip edilmez). Hata mesajına `Location` eklendi ("→ yönlendirme: …", DeltaFlow + servis). Düğme varsayılan
+  tek tek (`IpKurum:Paralel`=1) ve `SorAralikMs`=500 arayla. Sahte 302 proxy ile mesaj doğrulandı.

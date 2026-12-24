@@ -77,7 +77,7 @@ sealed class IpKurumService(IConfiguration cfg)
         if (DateTime.Now - _yukleme > TimeSpan.FromMinutes(10)) await YukleAsync(ct);
         // HATA DÜZELTİLDİ (canlı: proxy eklendikten sonra da "RDAP'a ulaşılamıyor" görünüyordu): Durum bir kez "RDAP…" olunca hiç temizlenmiyordu → her istekte sıfırlanır
         Durum = $"{_bloklar.Count(b => b.Hata == null)} blok kayıtlı";
-        int hataGun = K.GetValue("HataGun", 7), max = Math.Clamp(K.GetValue("SorMax", 200), 1, 1000), par = Math.Clamp(K.GetValue("Paralel", 3), 1, 8);
+        int hataGun = K.GetValue("HataGun", 7), max = Math.Clamp(K.GetValue("SorMax", 200), 1, 1000), par = Math.Clamp(K.GetValue("Paralel", 1), 1, 8), sorAralik = Math.Clamp(K.GetValue("SorAralikMs", 500), 0, 5000);   // canlı: "baya istek attıktan sonra" 302 → varsayılan tek tek, 0,5 sn arayla
         var liste = ipler.Distinct().Select(Sayi).OfType<long>().Where(n => !OzelIp(n)).Take(max).ToList();
         using var http = new HttpClient(Handler()) { Timeout = TimeSpan.FromSeconds(30) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("DeltaFlow-RDAP/1.0");
@@ -96,6 +96,7 @@ sealed class IpKurumService(IConfiguration cfg)
                 if (b.Hata?.StartsWith("AG ") == true) { lock (kilit) { sonAg = b.Hata; if (++agHata >= 3) { dur = true; } } return; }
                 await YazAsync(b, ct);
                 Interlocked.Increment(ref basari);
+                if (sorAralik > 0) await Task.Delay(sorAralik, ct);
                 lock (kilit) _bloklar = [.. _bloklar.Where(x => !(x.Bas == b.Bas && x.Bit == b.Bit)), b];
             }
             finally { sinir.Release(); }
@@ -134,7 +135,7 @@ sealed class IpKurumService(IConfiguration cfg)
             if ((int)r.StatusCode == 429) return (new Blok(n, n, null, null, null, "429", DateTime.Now), true);
             // YALNIZ 404 = gerçekten kayıt yok (kaydedilir). Diğerleri (proxy 407 / 403, 5xx…) bağlantı sorunu sayılır, KAYDEDİLMEZ (canlı: hepsi "kayıt yok" oldu)
             if ((int)r.StatusCode == 404) return (new Blok(n, n, null, null, null, "HTTP 404", DateTime.Now), false);
-            if (!r.IsSuccessStatusCode) return (new Blok(n, n, null, null, null, $"AG HTTP {(int)r.StatusCode} {r.ReasonPhrase}{((int)r.StatusCode == 407 ? " (proxy kimlik istiyor / hesap yetkisiz)" : (int)r.StatusCode == 403 ? " (proxy ya da RDAP engelledi)" : "")}", DateTime.Now), false);
+            if (!r.IsSuccessStatusCode) return (new Blok(n, n, null, null, null, $"AG HTTP {(int)r.StatusCode} {r.ReasonPhrase}{((int)r.StatusCode == 407 ? " (proxy kimlik istiyor / hesap yetkisiz)" : (int)r.StatusCode == 403 ? " (proxy ya da RDAP engelledi)" : "")}{(r.Headers.Location is { } yer ? $" → yönlendirme: {yer}" : "")}", DateTime.Now), false);
             using var doc = JsonDocument.Parse(await r.Content.ReadAsStreamAsync(ct));
             var k = doc.RootElement;
             string? Str(JsonElement e, string ad) => e.TryGetProperty(ad, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
