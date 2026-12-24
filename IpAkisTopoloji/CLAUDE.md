@@ -2327,3 +2327,4 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
 - **Netname düğmesi kayboldu** (canlı, ASN güncellemesinden sonra): `/api/ipkurum` hata verince `kurumDoldur` sessizce dönüyor, düğme hiç açılmıyordu. Artık ASN okuma hatası (208 dışı)
   yutulur (`IpKurumService.AsnHata`, yanıtta `asnHata`, ipucunda), netname / düğme etkilenmez; okuma tümden hata verirse hücrede "— (okunamadı)" (ipucunda neden) ve düğme yine görünür.
   Test: AsnTablo yanlış tabloya yönlendirildi → 200 + asnHata, düğme "Netname getir (3)".
+  Kullanıcı: "buton yine gitti" — hepsi alınınca gizleniyordu → düğme tabloda dış IP varken HEP görünür; sorulacak kalmayınca pasif "✓ Netname'ler alındı" (`kurumDugme`).

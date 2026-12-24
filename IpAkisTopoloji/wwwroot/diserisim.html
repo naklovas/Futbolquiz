@@ -919,7 +919,11 @@ async function kurumSor() {
 function kurumDugme() {
   const b = $("#kurumSor"); if (!b) return;
   const n = new Set([...document.querySelectorAll("#dGovde [data-kurum]")].map(h => h.dataset.kurum).filter(ip => ip in st.kurum && !rdapVar(st.kurum[ip]))).size;
-  b.hidden = n === 0; b.disabled = false; b.textContent = `🔎 Netname getir (${n})`;
+  // HEP GÖRÜNÜR (kullanıcı: "buton yine gitti" — hepsi alınınca gizleniyordu): sorulacak kalmayınca pasif + "alındı"
+  const hucreVar = document.querySelector("#dGovde [data-kurum]") != null;
+  b.hidden = !hucreVar; b.disabled = n === 0;
+  b.textContent = n ? `🔎 Netname getir (${n})` : "✓ Netname'ler alındı";
+  b.title = n ? "Tablodaki dış IP'lerin netname / kurum / ülke bilgisini RDAP'tan (RIPE) sorgular; aynı bloktakiler bir kez sorulur, sonuç kaydedilir" : "Bu tablodaki tüm dış IP'ler için netname bilgisi alındı (ya da RDAP'ta kaydı yok)";
 }
 async function kurumDoldur() {
   const hucre = [...document.querySelectorAll("#dGovde [data-kurum]")], eksik = [...new Set(hucre.map(h => h.dataset.kurum).filter(ip => !(ip in st.kurum)))];
