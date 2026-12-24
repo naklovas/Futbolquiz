@@ -2342,3 +2342,5 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
 - **Güvenlik ilanları SSL hatası** (canlı: dev appsettings prod'a kopyalanınca tüm kaynaklar "The SSL connection could not be established, see inner exception"): `Guvenlik.Hata` artık
   AuthenticationException'ın iç nedenini (ve diğer HttpRequestException'larda iç hatayı) yazar + yol gösterir (proxy TLS denetimi → kök sertifika / Guvenlik:IgnoreSslErrors, Guvenlik:Proxy).
   Prod'a özel ayarlar (DokuPanel https adresi, Guvenlik:Proxy / IgnoreSslErrors, IpKurum:Proxy, ApiAnahtarlari) appsettings.Production.json'da tutulmalı — kopyalamada kaybolmasın.
+  TANI: `GET /api/guvenlik/tani?url=` (`GuvenlikService.TaniAsync`): makine / OS / hesap, ayar dosyaları, gördüğü Guvenlik:Proxy / IgnoreSslErrors, IpKurum:Proxy; adrese (varsayılan CISA RSS)
+  3 yol: uygulamanın "guvenlik" handler'ı, doğrudan, IpKurum:Proxy — her hata iç hata zinciriyle. Canlı: tüm kaynaklar "SSL ← forcibly closed", aynı sunucuda PowerShell + proxy 200.

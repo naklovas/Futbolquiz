@@ -99,6 +99,44 @@ sealed class GuvenlikService(IConfiguration cfg, IHttpClientFactory factory, Isl
         return h;
     }
 
+    // TANI (canlı: prod'da tüm kaynaklar "SSL … forcibly closed by the remote host"): DeltaFlow'un gördüğü Guvenlik ayarları + aynı adrese 3 yoldan (uygulamanın kullandığı
+    // "guvenlik" handler'ı, doğrudan, IpKurum:Proxy) istek, her biri 20 sn → düz metin. GET /api/guvenlik/tani?url=
+    public static async Task<string> TaniAsync(IConfiguration cfg, string? url, CancellationToken ct)
+    {
+        url = url is { Length: > 0 } u && u.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? u : "https://www.cisa.gov/cybersecurity-advisories/all.xml";
+        var sb = new System.Text.StringBuilder();
+        void Y(string x) => sb.AppendLine(x);
+        Y($"Zaman: {DateTime.Now:yyyy-MM-dd HH:mm:ss} · Makine: {Environment.MachineName} · OS: {Environment.OSVersion}");
+        try { Y($"Çalışan hesap: {System.Security.Principal.WindowsIdentity.GetCurrent().Name}"); } catch { }
+        if (cfg is IConfigurationRoot kok)
+            foreach (var pr in kok.Providers.OfType<Microsoft.Extensions.Configuration.Json.JsonConfigurationProvider>())
+                Y($"Ayar dosyası: {pr.Source.Path} (var: {File.Exists(Path.Combine(AppContext.BaseDirectory, pr.Source.Path ?? ""))})");
+        var g = cfg.GetSection("Guvenlik");
+        Y($"Guvenlik:Proxy = {(g["Proxy"] is { Length: > 0 } p ? p : "(BOŞ — doğrudan / sistem varsayılanı)")} · IgnoreSslErrors = {g.GetValue("IgnoreSslErrors", false)} · ProxyVarsayilanKimlik = {g.GetValue("ProxyVarsayilanKimlik", true)}");
+        Y($"IpKurum:Proxy = {cfg["IpKurum:Proxy"] ?? "(boş)"} · Adres: {url}");
+        async Task Dene(string ad, HttpMessageHandler h)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                using var http = new HttpClient(h) { Timeout = TimeSpan.FromSeconds(20) };
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 DeltaFlow");
+                using var r = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+                Y($"{ad} → HTTP {(int)r.StatusCode} {r.ReasonPhrase} ({sw.ElapsedMilliseconds} ms)");
+            }
+            catch (Exception ex)
+            {
+                var m = new List<string>(); for (var e = ex; e != null; e = e.InnerException) m.Add($"{e.GetType().Name}: {e.Message}");
+                Y($"{ad} → HATA ({sw.ElapsedMilliseconds} ms): {string.Join(" ← ", m)}");
+            }
+        }
+        await Dene("1) Uygulamanın kullandığı yol (Guvenlik ayarları)", Handler(cfg));
+        await Dene("2) Doğrudan (proxy yok)", new HttpClientHandler { UseProxy = false });
+        if (cfg["IpKurum:Proxy"] is { Length: > 0 } ip)
+            await Dene("3) IpKurum:Proxy (Netname düğmesinin yolu)", new HttpClientHandler { Proxy = new WebProxy(ip) { UseDefaultCredentials = true }, UseProxy = true });
+        return sb.ToString();
+    }
+
     // ---------------- bellek + tablo ----------------
     readonly object _k = new();
     Dictionary<string, GvIlan>? _ilan;
