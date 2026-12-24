@@ -2310,3 +2310,6 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   kalın) varsa o + altta AS adı · ülke, yoksa yalnız AS adı · ülke (`rdapVar`); "Netname getir" sayacı RDAP bilgisi olmayanlar. Sahte dosya (1503 satır) + test DB + Playwright doğrulandı.
   DOSYA YOLU (kullanıcı: "prod'dan çıkamıyorum, testte çıktım"): `AsnUrl` http(s) değilse yerel / paylaşım yolu (C:\Veri\ip2asn-v4.tsv.gz, \\sunucu\pay\…) okunur (.gz ise açılır;
   yoksa FileNotFoundException → log). İnternete çıkan makinede indirilip oraya konur. Proxy ayarı uygulama başına: servisin appsettings'i (ASN, --ipkurum) ve DeltaFlow'unki (Netname getir) ayrı.
+  İKİ HATA DÜZELTİLDİ (canlı: proxy eklendiği hâlde "RDAP'a ulaşılamıyor … (rdap.db.ripe.net:443)"): (1) `Durum` bir kez "RDAP…" olunca hiç temizlenmiyordu (YukleAsync
+  koşullu yazıyordu) → her istekte sıfırlanır, sonda yeniden hesaplanır; (2) `/api/ipkurum/sor` `durum`'u sorgudan ÖNCE okuyordu (önceki isteğin durumu) → sonra okunur. Ayrıca bağlantı hatası
+  olup hiç başarı yoksa tek IP'de de mesaj (eskiden 3 hata gerekiyordu); mesajın sonunda "kullanılan proxy: …" ya da "IpKurum:Proxy ayarı YOK".

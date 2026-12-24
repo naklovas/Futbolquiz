@@ -1290,7 +1290,7 @@ app.MapGet("/api/ipbilgi", async (string? ip, int? disIp, DisErisimService d, Ca
 // Paneldeki "Netname getir" düğmesi: verilen dış IP'leri RDAP'a sorar (bilinmeyen bloklar), DF_IP_KURUM'a yazar
 app.MapPost("/api/ipkurum/sor", async (IpKurumIstek r, IpKurumService k, CancellationToken ct) =>
 {
-    try { return Results.Ok(new { durum = k.Durum, bilgi = await k.SorgulaAsync(r.Ipler ?? [], ct) }); }
+    try { var bilgi = await k.SorgulaAsync(r.Ipler ?? [], ct); return Results.Ok(new { durum = k.Durum, bilgi }); }   // durum sorgudan SONRA okunur (önceki isteğin durumu değil)
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
     catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
 });

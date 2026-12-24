@@ -66,7 +66,7 @@ sealed class IpKurumService(IConfiguration cfg)
             string? S(int i) => r.IsDBNull(i) ? null : r.GetString(i);
             while (await r.ReadAsync(ct)) l.Add(new Blok(r.GetInt64(0), r.GetInt64(1), S(2), S(3), S(4), S(5), r.GetDateTime(6)));
             _bloklar = l; _yukleme = DateTime.Now;
-            if (!Durum.StartsWith("RDAP")) Durum = $"{l.Count(b => b.Hata == null)} blok kayıtlı";
+            Durum = $"{l.Count(b => b.Hata == null)} blok kayıtlı";
         }
         catch (SqlException ex) when (ex.Number == 208) { _yukleme = DateTime.Now; Durum = $"{Tablo} yok: sql/ip_kurum.sql betiğini çalıştırın"; throw new InvalidOperationException(Durum); }
     }
@@ -75,13 +75,15 @@ sealed class IpKurumService(IConfiguration cfg)
     public async Task<Dictionary<string, Sonuc?>> SorgulaAsync(IEnumerable<string> ipler, CancellationToken ct)
     {
         if (DateTime.Now - _yukleme > TimeSpan.FromMinutes(10)) await YukleAsync(ct);
+        // HATA DÜZELTİLDİ (canlı: proxy eklendikten sonra da "RDAP'a ulaşılamıyor" görünüyordu): Durum bir kez "RDAP…" olunca hiç temizlenmiyordu → her istekte sıfırlanır
+        Durum = $"{_bloklar.Count(b => b.Hata == null)} blok kayıtlı";
         int hataGun = K.GetValue("HataGun", 7), max = Math.Clamp(K.GetValue("SorMax", 200), 1, 1000), par = Math.Clamp(K.GetValue("Paralel", 3), 1, 8);
         var liste = ipler.Distinct().Select(Sayi).OfType<long>().Where(n => !OzelIp(n)).Take(max).ToList();
         using var http = new HttpClient(Handler()) { Timeout = TimeSpan.FromSeconds(30) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("DeltaFlow-RDAP/1.0");
         using var sinir = new SemaphoreSlim(par, par);
         var kilit = new object();
-        bool dur = false; int agHata = 0;
+        bool dur = false; int agHata = 0, basari = 0; string? sonAg = null;
         await Task.WhenAll(liste.GroupBy(n => n >> 8).Select(g => g.First()).Select(async n =>   // aynı /24'ten tek IP (blok genelde onu kapsar)
         {
             await sinir.WaitAsync(ct);
@@ -91,12 +93,16 @@ sealed class IpKurumService(IConfiguration cfg)
                 if (Bul(n) is { } b0 && (b0.Hata == null || b0.Tarih >= DateTime.Now.AddDays(-hataGun))) return;   // bilinen blok ya da yeni hata
                 var (b, d) = await SorAsync(http, n, ct);
                 if (d) { dur = true; Durum = "RDAP sorgu sınırı (429): biraz sonra yeniden deneyin"; return; }
-                if (b.Hata?.StartsWith("AG ") == true) { lock (kilit) if (++agHata >= 3) { dur = true; Durum = "RDAP'a ulaşılamıyor: " + b.Hata[3..] + (K["Proxy"] is { Length: > 0 } px ? $" · kullanılan proxy: {px}" : " · DeltaFlow'da IpKurum:Proxy ayarı YOK (doğrudan çıkmaya çalıştı)"); } return; }
+                if (b.Hata?.StartsWith("AG ") == true) { lock (kilit) { sonAg = b.Hata; if (++agHata >= 3) { dur = true; } } return; }
                 await YazAsync(b, ct);
+                Interlocked.Increment(ref basari);
                 lock (kilit) _bloklar = [.. _bloklar.Where(x => !(x.Bas == b.Bas && x.Bit == b.Bit)), b];
             }
             finally { sinir.Release(); }
         }));
+        // bağlantı hatası olup hiç başarı yoksa (tek IP'de de) mesaj; değilse güncel blok sayısı
+        Durum = sonAg != null && basari == 0 ? "RDAP'a ulaşılamıyor: " + sonAg[3..] + (K["Proxy"] is { Length: > 0 } px ? $" · kullanılan proxy: {px}" : " · DeltaFlow'da IpKurum:Proxy ayarı YOK (doğrudan çıkmaya çalıştı)")
+            : Durum.StartsWith("RDAP sorgu sınırı") ? Durum : $"{_bloklar.Count(x => x.Hata == null)} blok kayıtlı";
         return await BulAsync(liste.Select(Ip), ct);
     }
 
