@@ -102,6 +102,14 @@ if (authEnabled)
     // Sonuç kullanıcı başına Auth:CacheMinutes (varsayılan 5 dk) önbellekte tutulur.
     app.Use(async (context, next) =>
     {
+        // API ANAHTARI (ApiAnahtar.cs): X-Api-Key başlığı varsa Windows kimliği / DokuPanel yerine anahtar + kaynak IP + yol kontrolü
+        if (context.Request.Headers.ContainsKey("X-Api-Key"))
+        {
+            var acfg = context.RequestServices.GetRequiredService<IConfiguration>();
+            if (ApiAnahtar.Dogrula(context, acfg, app.Logger, out var sonuc)) { context.Items["ApiAnahtar"] = sonuc; await next(); }
+            else { context.Response.StatusCode = StatusCodes.Status401Unauthorized; await context.Response.WriteAsJsonAsync(new { error = sonuc }); }
+            return;
+        }
         if (context.User?.Identity?.IsAuthenticated != true)
         {
             await context.ChallengeAsync(NegotiateDefaults.AuthenticationScheme);

@@ -2330,3 +2330,9 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   Kullanıcı: "buton yine gitti" — hepsi alınınca gizleniyordu → düğme tabloda dış IP varken HEP görünür; sorulacak kalmayınca pasif "✓ Netname'ler alındı" (`kurumDugme`).
   "HEPSİ KAYIT YOK" (canlı): 404 dışındaki HTTP hataları (proxy 407 / 403, 5xx) HATA satırı olarak kaydediliyor ve "kayıt yok" görünüyordu → artık yalnız 404 kaydedilir, diğerleri
   "AG HTTP 407 … (proxy kimlik istiyor / hesap yetkisiz)" bağlantı hatası sayılır (kaydedilmez, Durum mesajında). DeltaFlow + servis. Eski yanlış satırlar: DELETE … WHERE HATA <> 'HTTP 404'.
+- **API anahtarı** (`ApiAnahtar.cs`; kullanıcı: "İnternete Açık Servisler" uygulaması domain dışı Ubuntu sunucusundan /api/ipbilgi çağırıyor → 401; "bu API'ye özel anahtar verelim, hatta
+  anahtar yapısı getirelim, başka API isteyen de olacak"): auth ara katmanının başında, `X-Api-Key` başlığı varsa Windows kimliği / DokuPanel YERİNE `ApiAnahtar.Dogrula`: ayar
+  `ApiAnahtarlari` [{Ad, AnahtarHash (anahtarın SHA-256'sı, 64 hex — anahtarın kendisi hiçbir yerde tutulmaz), Ipler (tek IP ya da CIDR; boş = hiçbiri), Yollar (yol öneki; boş = /api/ipbilgi)}]
+  — sabit zamanlı karşılaştırma, üçü birden şart; başarılı / başarısız her deneme loglanır, başarısızda 401 + neden. Birden çok anahtar, anahtar başına farklı yollar. Ayar yalnız sunucudaki
+  appsettings'te (repoda yok). IIS'te bu yollar için anonim kimlik doğrulama açılmalı (yoksa IIS 401'i uygulamaya varmadan verir): appcmd ile applicationHost'a location.
+  Test (Auth açık, Kestrel): anahtarsız 401 Negotiate, doğru anahtar 200, yanlış / izinsiz yol / izinsiz IP 401 + neden, CIDR 127.0.0.0/8 geçti.
