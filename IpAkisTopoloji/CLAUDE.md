@@ -2328,3 +2328,5 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   yutulur (`IpKurumService.AsnHata`, yanıtta `asnHata`, ipucunda), netname / düğme etkilenmez; okuma tümden hata verirse hücrede "— (okunamadı)" (ipucunda neden) ve düğme yine görünür.
   Test: AsnTablo yanlış tabloya yönlendirildi → 200 + asnHata, düğme "Netname getir (3)".
   Kullanıcı: "buton yine gitti" — hepsi alınınca gizleniyordu → düğme tabloda dış IP varken HEP görünür; sorulacak kalmayınca pasif "✓ Netname'ler alındı" (`kurumDugme`).
+  "HEPSİ KAYIT YOK" (canlı): 404 dışındaki HTTP hataları (proxy 407 / 403, 5xx) HATA satırı olarak kaydediliyor ve "kayıt yok" görünüyordu → artık yalnız 404 kaydedilir, diğerleri
+  "AG HTTP 407 … (proxy kimlik istiyor / hesap yetkisiz)" bağlantı hatası sayılır (kaydedilmez, Durum mesajında). DeltaFlow + servis. Eski yanlış satırlar: DELETE … WHERE HATA <> 'HTTP 404'.
