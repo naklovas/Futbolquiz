@@ -927,9 +927,13 @@ async function kurumDoldur() {
     try {
       for (let i = 0; i < eksik.length; i += 300) {
         const j = await getJson("api/ipkurum?ip=" + encodeURIComponent(eksik.slice(i, i + 300).join(",")));
-        st.kurumDurum = j.durum; Object.assign(st.kurum, j.bilgi ?? {});
+        st.kurumDurum = j.durum + (j.asnHata ? " · ASN okunamadı: " + j.asnHata : ""); Object.assign(st.kurum, j.bilgi ?? {});
       }
-    } catch { hucre.forEach(h => { h.innerHTML = `<span class="muted">—</span>`; }); return; }   // uç yok (eski DLL) ya da hata: sessiz
+    } catch (e) {   // okuma hatası: hücrede neden (ipucu), düğme yine görünsün (canlı: hata olunca düğme hiç çıkmıyordu)
+      hucre.forEach(h => { h.innerHTML = `<span class="muted" title="${esc(e.message)}">— (okunamadı)</span>`; });
+      const b = $("#kurumSor"); if (b) { b.hidden = false; b.disabled = false; b.textContent = "🔎 Netname getir"; b.title = "Bilgi okunamadı: " + e.message; }
+      return;
+    }
   }
   hucre.forEach(h => { h.innerHTML = kurumHucre(h.dataset.kurum); });
   kurumDugme();

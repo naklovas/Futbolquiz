@@ -174,6 +174,7 @@ sealed class IpKurumService(IConfiguration cfg)
     // IP → ASN (DF_IP_ASN, gece servisi her gün iptoasn dosyasından yükler): 300'lük parçalarla tek sorgu, BAS <= ip en yakın aralık (PK seek) ve BIT >= ip
     string AsnTablo => T("AsnTablo", "dbo.DF_IP_ASN");
     bool _asnYok;
+    public string? AsnHata { get; private set; }
     async Task<Dictionary<string, (int Asn, string? Ad, string? Ulke)>> AsnAsync(List<string> ipler, CancellationToken ct)
     {
         var d = new Dictionary<string, (int, string?, string?)>();
@@ -195,6 +196,7 @@ sealed class IpKurumService(IConfiguration cfg)
             }
         }
         catch (SqlException ex) when (ex.Number == 208) { _asnYok = true; }   // tablo yok (sql/ip_asn.sql çalışmamış): sessizce yalnız RDAP
+        catch (Exception ex) when (ex is not OperationCanceledException) { AsnHata = ex.Message; }   // ASN okunamazsa netname / düğme bozulmasın (canlı: düğme kayboldu)
         return d;
     }
 

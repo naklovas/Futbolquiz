@@ -2324,3 +2324,6 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
 - **Opinnate /devices** (canlı 400: `"path":"query.virtualAreaID"` — parametre adı büyük "ID"): `CihazlarAsync` önce `?virtualAreaID={area}` (ve `&page=1&per_page=1000`) dener, sonra eskiler.
   NAT NOTU (canlı örnek 10.75.20.37:21648 ← public 194.24.225.180, kural CAK8): Opinnate NAT'ı modellemiyor — iç IP ile sorunca CLEANUP-DROP, public IP ile "yol yok" ({"policyResultData":[]});
   NAT'lı servislerde kanıt firewall logu (kural, NAT kolonları).
+- **Netname düğmesi kayboldu** (canlı, ASN güncellemesinden sonra): `/api/ipkurum` hata verince `kurumDoldur` sessizce dönüyor, düğme hiç açılmıyordu. Artık ASN okuma hatası (208 dışı)
+  yutulur (`IpKurumService.AsnHata`, yanıtta `asnHata`, ipucunda), netname / düğme etkilenmez; okuma tümden hata verirse hücrede "— (okunamadı)" (ipucunda neden) ve düğme yine görünür.
+  Test: AsnTablo yanlış tabloya yönlendirildi → 200 + asnHata, düğme "Netname getir (3)".

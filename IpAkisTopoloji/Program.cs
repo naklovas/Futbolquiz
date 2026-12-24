@@ -1298,7 +1298,7 @@ app.MapPost("/api/ipkurum/sor", async (IpKurumIstek r, IpKurumService k, Cancell
 });
 app.MapGet("/api/ipkurum", async (string? ip, IpKurumService k, CancellationToken ct) =>
 {
-    try { return Results.Ok(new { durum = k.Durum, bilgi = await k.BulAsync((ip ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), ct) }); }
+    try { var bilgi = await k.BulAsync((ip ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), ct); return Results.Ok(new { durum = k.Durum, asnHata = k.AsnHata, bilgi }); }
     catch (InvalidOperationException ex) { return Results.Ok(new { durum = ex.Message, bilgi = new Dictionary<string, object?>() }); }
     catch (Microsoft.Data.SqlClient.SqlException ex) { return Results.BadRequest(new { error = "Veritabanı: " + ex.Message }); }
 });
