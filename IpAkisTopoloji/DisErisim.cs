@@ -447,14 +447,20 @@ sealed partial class DisErisimService(IConfiguration cfg, EnvanterService envant
     // Dış IP (ya da "a.b.c." öneki) → hangi iç servislere erişmiş
     public async Task<object> DisIpAsync(string q, CancellationToken ct)
     {
-        q = q.Trim();
-        bool onek = !System.Net.IPAddress.TryParse(q, out _);
-        if (!Regex.IsMatch(q, @"^[0-9.]{3,15}$")) throw new InvalidOperationException("IP ya da IP öneki girin (ör. 31.10.0.1 ya da 31.10.).");
+        // ÖNEK (kullanıcı: "illa tüm IP istiyor; ilk 3 oktetle de arayabileyim, like olsun"): IPAddress.TryParse "31.10.0"ı geçerli IP (31.10.0.0) sayıyordu → önek araması hiç
+        // çalışmıyordu. Artık: tam 4 oktet = tam eşleşme; 1–3 oktet = önek (oktet sınırında: "31.10.0" → "31.10.0.%"; sonda nokta da olur); * joker (31.10.*.5) LIKE'a çevrilir.
+        q = q.Trim().TrimEnd('%');
+        if (!Regex.IsMatch(q, @"^[0-9.*]{1,15}$") || q.Trim('.', '*').Length == 0) throw new InvalidOperationException("IP ya da IP öneki girin (ör. 31.10.0.1, 31.10.0 ya da 31.10.*.5).");
+        var parca = q.TrimEnd('.').Split('.');
+        bool onek = q.Contains('*') || q.EndsWith('.') || parca.Length < 4;
+        string desen = q.Replace('*', '%');
+        if (onek && !q.Contains('*') && !q.EndsWith('.')) desen += ".";
+        if (onek && !desen.EndsWith('%')) desen += "%";
         var l = await OkuAsync($"""
             SELECT TOP 5000 IP, PORT, DIS_IP, ILK_GORULME, SON_GORULME, TOPLAM_OTURUM, GUN_SAYISI, SON_TARIH FROM {TKaynak}
             WHERE {(onek ? "DIS_IP LIKE @q" : "DIS_IP = @q")} ORDER BY SON_GORULME DESC
             """, r => new DeKaynak(r.GetString(0), r.GetInt32(1), r.GetString(2), Dt(r, 3), Dt(r, 4), r.GetInt64(5), r.GetInt32(6), Dt(r, 7)), ct,
-            ("@q", onek ? q.TrimEnd('%') + "%" : q));
+            ("@q", onek ? desen : q));
         EnvanterSnapshot? env = null;
         try { env = await envanter.GetAsync(false, ct); } catch (Exception ex) when (ex is not OperationCanceledException) { }
         return new

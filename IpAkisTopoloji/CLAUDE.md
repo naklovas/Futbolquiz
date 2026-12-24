@@ -2317,3 +2317,7 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   hesabı, ASPNETCORE_ENVIRONMENT, klasör, ayar kaynakları (JSON dosyaları + var mı), gördüğü IpKurum:* değerleri, sistem varsayılan proxy'si, proxy host:port'a TCP (10 sn), RDAP
   (…/8.8.8.8) için 5 deneme (15 sn): doğrudan, ayardaki proxy + Windows kimliği, ayardaki proxy kimliksiz, sistem varsayılan proxy, uygulamanın Handler'ı → HTTP kodu ya da hata (+ iç hata).
   Tabloya yazmaz. Test ortamında 2 / 3 / 5 başarılı, 1 / 4 ad çözümleme hatası.
+  (Canlı sonuç: prod'a eski sürüm + hatalı appsettings gitmişti; düzeltilince panel düğmesi prod'da çalıştı.)
+- **Dış IP aramada önek** (kullanıcı: "illa tüm IP istiyor; ilk 3 oktetle de arayabileyim, like olsun"): `DisIpAsync` önek kararını `IPAddress.TryParse`'la veriyordu — .NET "31.10.0"ı
+  31.10.0.0 diye GEÇERLİ IP sayıyor → hep tam eşleşme. Artık tam 4 oktet = tam eşleşme; 1–3 oktet ya da sonda nokta = oktet sınırında önek (31.10.0 → LIKE '31.10.0.%');
+  `*` joker (31.10.*.5 → '31.10.%.5'). Test DB: 31.10.0.1 / 31.10.0 / 31.10 / 31.10.0. / 31.10.*.2 / 31 doğru, "abc" hata.
