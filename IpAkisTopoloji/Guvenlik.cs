@@ -562,7 +562,7 @@ sealed class GuvenlikService(IConfiguration cfg, IHttpClientFactory factory, Isl
         Encoding enc = Encoding.UTF8;
         if (resp.Content.Headers.ContentType?.CharSet is { Length: > 0 } cs) try { enc = Encoding.GetEncoding(cs.Trim('"')); } catch (ArgumentException) { }
         string metin = enc.GetString(bayt).TrimStart('\uFEFF');
-        if (!resp.IsSuccessStatusCode) throw new HttpRequestException($"HTTP {(int)resp.StatusCode}: {Kes(Regex.Replace(metin, @"\s+", " "), 200)}");
+        if (!resp.IsSuccessStatusCode) throw new HttpRequestException($"HTTP {(int)resp.StatusCode}{(resp.Headers.Location is { } yer ? $" → yönlendirme: {yer}" : "")}{((int)resp.StatusCode is 302 or 307 or 407 ? " (proxy giriş / uyarı sayfasına yönlendiriyor olabilir — uygulama havuzu hesabının proxy yetkisi?)" : "")}: {Kes(Regex.Replace(metin, @"\s+", " "), 200)}");   // canlı: tüm kaynaklar "HTTP 302:" (gövde boş)
         return (metin, (int)resp.StatusCode, bayt.Length);
     }
 

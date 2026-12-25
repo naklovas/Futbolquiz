@@ -2344,3 +2344,5 @@ sonucu (tarih, K sunucu) korunuyor" notu. Sahte Nessus kapatılarak denendi (2 s
   Prod'a özel ayarlar (DokuPanel https adresi, Guvenlik:Proxy / IgnoreSslErrors, IpKurum:Proxy, ApiAnahtarlari) appsettings.Production.json'da tutulmalı — kopyalamada kaybolmasın.
   TANI: `GET /api/guvenlik/tani?url=` (`GuvenlikService.TaniAsync`): makine / OS / hesap, ayar dosyaları, gördüğü Guvenlik:Proxy / IgnoreSslErrors, IpKurum:Proxy; adrese (varsayılan CISA RSS)
   3 yol: uygulamanın "guvenlik" handler'ı, doğrudan, IpKurum:Proxy — her hata iç hata zinciriyle. Canlı: tüm kaynaklar "SSL ← forcibly closed", aynı sunucuda PowerShell + proxy 200.
+  Sebep: prod appsettings'te Guvenlik bölümü kopyalamada tamamen kaybolmuştu (proxy'siz doğrudan çıkış → firewall RST; OtomatikDakika da varsayılan 0'a düştü). Bölüm eklenince tüm kaynaklar
+  "HTTP 302:" (gövde boş) — proxy, uygulama havuzu hesabını giriş / uyarı sayfasına yönlendiriyor olabilir (kullanıcı hesabıyla PowerShell 200). Hata metnine `Location` + ipucu eklendi.
